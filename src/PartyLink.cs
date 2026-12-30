@@ -81,7 +81,7 @@ sealed class PartyLink : IDisposable {
             other=q;last=now;count++;return true;
         }
     }
-    public void Reset(){other=null;sent+=16;ackMs=-1;ForgetMotion();}
+    public void Reset(){other=null;sent+=8;ackMs=-1;ForgetMotion();}
     public void Exchange(Pose own){
         own.seq=++sent;stamp[sent%stamp.Length]=clock.ElapsedMilliseconds;
         byte[] b=Packet(own);
@@ -106,6 +106,8 @@ sealed class PartyLink : IDisposable {
             }
         }
     }
+    // After a local pause. Skips enough numbers to void every earlier acknowledgement.
+    public void Restart(){Reset();sent+=8;}
     public int ackMs=-1, resumes;
     public string gait="Idle", away="";
     readonly long[] stamp=new long[16];

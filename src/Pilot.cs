@@ -14,7 +14,7 @@ sealed class Pilot {
     // The caller passes the result to Sent once it has been written.
     public float[] Step(Pose me,Pose replica,float ex,float ey,float ez){
         note=null;
-        if(replica.ms-previous>400){link.Reset();Drop();}
+        if(replica.ms-previous>400){link.Restart();Drop();}
         previous=replica.ms;
         link.Exchange(me);
         if(pending!=null){
