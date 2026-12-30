@@ -35,7 +35,7 @@ $meta.Guid='29ae83bf-9b10-4440-b90f-58319aaab051'
 $meta.Name="Lucis Together - Co-op 1.9"
 $meta.Author='Lucis Together'
 $meta.Description='Start LucisTogether.exe on each PC. Requires Steam build 6575095. Enable before launch.'
-$meta.Readme='Use a spare on-foot free roam save with Noctis and Gladio outside battle. Keep Noctis on open level ground. Use matching areas on both PCs. Press F8 to Host or Join. Avoid quests and saving. Quit and disable the mod before regular play.'
+$meta.Readme='Use a spare on-foot free roam save with Noctis and Gladio outside battle. Keep Noctis on open level ground. Use matching areas on both PCs. Open the lobby from the system tray. Avoid quests and saving. Quit and disable the mod before regular play.'
 $meta.Archives=@($archive)
 $meta.Instructions=@()
 $mod=New-Object "$mm.Mod.FlagrumMod"
@@ -88,4 +88,3 @@ $build=[ordered]@{
   Fragment=(Get-FileHash "$pwd/work/check-native.ffg").Hash
 }
 $build | ConvertTo-Json | Set-Content work/NativeBuild.json
-

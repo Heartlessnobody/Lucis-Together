@@ -8,7 +8,7 @@ static class Tests {
     static void Check(bool ok,string what){if(!ok)throw new Exception(what);}
     public static int Run(){
         try{
-            using(var form=new Lobby(Process.GetCurrentProcess()))
+            using(var form=new Lobby(Process.GetCurrentProcess(),true))
             using(var bmp=new Bitmap(form.Width,form.Height)){
                 form.Opacity=0;form.Show();form.DrawToBitmap(bmp,form.ClientRectangle);bmp.Save("Preview.png");
             }
@@ -89,6 +89,3 @@ static class Tests {
         }catch(Exception e){File.WriteAllText("Test.log",e.ToString());return 1;}
     }
 }
-
-
-

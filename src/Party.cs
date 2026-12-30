@@ -46,7 +46,7 @@ class Party {
         get {
             long last=Interlocked.Read(ref lastGame);
             string game=last<0?"No pose":timer.ElapsedMilliseconds-last>1200?"Paused":"Live";
-            return game+"   RX "+rx+"   OK "+commands+"   ACK "+(latency<0 || game!="Live"?"--":latency+"ms")+"   "+activity+"   F8";
+            return game+"   RX "+rx+"   OK "+commands+"   ACK "+(latency<0 || game!="Live"?"--":latency+"ms")+"   "+activity;
         }
     }
 
@@ -268,6 +268,3 @@ class Party {
         }
     }
 }
-
-
-

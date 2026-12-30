@@ -15,19 +15,19 @@ sealed class Lobby : Form {
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr w);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr w,out RECT r);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr w);
-    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [StructLayout(LayoutKind.Sequential)] struct RECT{public int l,t,r,b;}
     static Color bg=Color.FromArgb(12,21,38), aqua=Color.FromArgb(111,230,214), pale=Color.FromArgb(176,198,219);
     readonly Process game;
-    readonly System.Windows.Forms.Timer tick=new System.Windows.Forms.Timer{Interval=40};
+    readonly System.Windows.Forms.Timer tick=new System.Windows.Forms.Timer{Interval=100};
     ComboBox adapter=new ComboBox();
     TextBox code=new TextBox();
     Label info,sub;
     Button host,join,copy,back;
     readonly LinkStrip strip=new LinkStrip();
     string role="";
-    bool keyDown,expanded=true,started;
+    bool expanded=true,started;
+    readonly NotifyIcon tray=new NotifyIcon();
     string invite;
     volatile string failure;
     Label TextAt(string s,int y,int size,Color color){
@@ -38,11 +38,11 @@ sealed class Lobby : Form {
         Button b=new Button{Text=s,FlatStyle=FlatStyle.Flat,Location=new Point(x,y),Size=new Size(w,44),BackColor=primary?aqua:Color.FromArgb(31,52,76),ForeColor=primary?bg:Color.White,Cursor=Cursors.Hand,Font=new Font("Segoe UI",11,FontStyle.Bold)};
         b.FlatAppearance.BorderSize=0;b.Click+=action;Controls.Add(b);return b;
     }
-    public Lobby(Process p){
+    public Lobby(Process p,bool preview=false){
         game=p;Text="Lucis Together";FormBorderStyle=FormBorderStyle.None;
         AutoScaleMode=AutoScaleMode.None;ClientSize=new Size(520,388);BackColor=bg;
         DoubleBuffered=true;ShowInTaskbar=false;StartPosition=FormStartPosition.Manual;
-        Font=new Font("Segoe UI",11);KeyPreview=true;
+        Font=new Font("Segoe UI",11);
         TextAt("L U C I S    T O G E T H E R      /      1.9",22,13,aqua);
         TextAt("Party session",48,29,Color.White);
         sub=TextAt("Host on your LAN or paste an invite to join.",94,15,pale);
@@ -64,8 +64,20 @@ sealed class Lobby : Form {
         back=ActionAt("Return to game",268,250,224,false,delegate{Collapse();});
         copy.Visible=back.Visible=false;
         info=TextAt("Use the same open area on both saves.",309,15,Color.White);
-        TextAt("F8   Show / hide      ·      Esc   Back      ·      Alt+F4   Close link",348,13,pale);
-        KeyDown+=delegate(object sender,KeyEventArgs e){if(e.KeyCode==Keys.Escape)Collapse();};
+        ActionAt("Hide",414,29,78,false,delegate{Collapse();});
+        TextAt("Open the lobby from the Lucis Together system tray icon.",348,13,pale);
+        if(preview)return;
+        var menu=new ContextMenuStrip();
+        menu.Items.Add("Open lobby",null,delegate{OpenLobby();});
+        menu.Items.Add("Return to game",null,delegate{Collapse();});
+        menu.Items.Add("Disconnect and exit",null,delegate{Close();});
+        tray.Icon=SystemIcons.Application;
+        tray.Text="Lucis Together - click to open lobby";
+        tray.ContextMenuStrip=menu;
+        tray.MouseClick+=delegate(object sender,MouseEventArgs e){
+            if(e.Button==MouseButtons.Left)OpenLobby();
+        };
+        tray.Visible=true;
         tick.Tick+=delegate{UpdateWindowState();};tick.Start();
     }
     protected override void OnPaint(PaintEventArgs e){
@@ -102,14 +114,18 @@ sealed class Lobby : Form {
             if(guest)Collapse();
         }catch(Exception e){info.Text=e.Message;}
     }
+    void OpenLobby(){
+        if(game.HasExited){Close();return;}
+        game.Refresh();
+        expanded=true;
+        SetForegroundWindow(game.MainWindowHandle);
+        UpdateWindowState();
+    }
     void Collapse(){expanded=false;Hide();if(!game.HasExited)SetForegroundWindow(game.MainWindowHandle);}
     void UpdateWindowState(){
         if(game.HasExited){Close();return;}
         game.Refresh();IntPtr w=game.MainWindowHandle,fg=GetForegroundWindow();
         bool focused=fg==w || fg==Handle;
-        bool down=(GetAsyncKeyState(119)&0x8000)!=0;
-        if(focused && down && !keyDown){if(expanded)Collapse();else expanded=true;}
-        keyDown=down;
         RECT bounds;
         if(started && !expanded && focused && w!=IntPtr.Zero && !IsIconic(w) && GetWindowRect(w,out bounds)){
             strip.Location=new Point(bounds.l+24,bounds.t+50);
@@ -122,7 +138,7 @@ sealed class Lobby : Form {
         if(started){info.Text=failure??Party.State;if(failure==null)sub.Text=Party.Details;}
         if(!Visible){TopMost=true;Show();Activate();}
     }
-    protected override void OnFormClosed(FormClosedEventArgs e){Party.Stop=true;tick.Stop();strip.Dispose();Application.ExitThread();base.OnFormClosed(e);}
+    protected override void OnFormClosed(FormClosedEventArgs e){Party.Stop=true;tick.Stop();tray.Visible=false;if(tray.ContextMenuStrip!=null)tray.ContextMenuStrip.Dispose();tray.Dispose();strip.Dispose();Application.ExitThread();base.OnFormClosed(e);}
     [STAThread] static int Main(string[] args){
         SetProcessDPIAware();Application.EnableVisualStyles();
         Directory.SetCurrentDirectory(AppDomain.CurrentDomain.BaseDirectory);
@@ -137,5 +153,3 @@ sealed class Lobby : Form {
         return 0;
     }
 }
-
-
