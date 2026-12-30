@@ -68,6 +68,10 @@ Close the game without saving. The overlay exits with it. Closing just the overl
 - **Switch blocked or wrong role** — Exit without saving and relaunch. Use an idle Noctis save. The role is selected once per game session.
 - Keep Session.log and Movement.csv from both PCs for troubleshooting. They are overwritten on the next session. Keep invite codes out of screenshots and reports.
 
+## Testing with two copies on one PC
+
+Experimental and not yet tried with the real game. See [docs/Two-copies.md](docs/Two-copies.md).
+
 ## Building from source
 
 Windows x64, PowerShell 7 and the .NET Framework 4.x C# compiler are required. Run ./BuildUI.ps1 to compile the executable and run offline tests without the game. The preview in dist may show your adapter information. Do not share it.
