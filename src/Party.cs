@@ -52,6 +52,8 @@ class Party {
 
     public static volatile bool Stop;
     static bool joining;
+    // One bridge per PC normally. A same-PC test runs one bridge per game process.
+    public static string BridgeLock=@"Local\LucisTogetherPose09";
     static long previous=-1000;
     static void Tick(Process game,Pose p,int phase){
         Thread.Sleep(3);
@@ -244,7 +246,7 @@ class Party {
     public static void Run(Process game,bool client,PartyLink connection){
         Thread.CurrentThread.CurrentCulture=CultureInfo.InvariantCulture;
         joining=client;
-        using(var mutex=new Mutex(false,@"Local\LucisTogetherPose09")){
+        using(var mutex=new Mutex(false,BridgeLock)){
             if(!mutex.WaitOne(0))throw new Exception("Close the other bridge.");
             try{
                 string root=Path.GetDirectoryName(game.MainModule.FileName);

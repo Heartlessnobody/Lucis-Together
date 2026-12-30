@@ -12,6 +12,7 @@ static class Tests {
             using(var bmp=new Bitmap(form.Width,form.Height)){
                 form.Opacity=0;form.Show();form.DrawToBitmap(bmp,form.ClientRectangle);bmp.Save("Preview.png");
             }
+            Check(Options.SelfTest(),"options");
             Check(Party.CheckMarkers(),"role reattach and battle telemetry");
             string ip="127.0.0.1",key=Lobby.Decode(Lobby.NewInvite(ip))[2];
             bool rejected=false;

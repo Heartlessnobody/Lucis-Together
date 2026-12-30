@@ -16,9 +16,12 @@ sealed class Lobby : Form {
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr w,out RECT r);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr w);
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr w,int msg,IntPtr a,IntPtr b);
     [StructLayout(LayoutKind.Sequential)] struct RECT{public int l,t,r,b;}
     static Color bg=Color.FromArgb(12,21,38), aqua=Color.FromArgb(111,230,214), pale=Color.FromArgb(176,198,219);
     readonly Process game;
+    readonly Options options;
+    int beat;
     readonly System.Windows.Forms.Timer tick=new System.Windows.Forms.Timer{Interval=100};
     ComboBox adapter=new ComboBox();
     TextBox code=new TextBox();
@@ -38,7 +41,8 @@ sealed class Lobby : Form {
         Button b=new Button{Text=s,FlatStyle=FlatStyle.Flat,Location=new Point(x,y),Size=new Size(w,44),BackColor=primary?aqua:Color.FromArgb(31,52,76),ForeColor=primary?bg:Color.White,Cursor=Cursors.Hand,Font=new Font("Segoe UI",11,FontStyle.Bold)};
         b.FlatAppearance.BorderSize=0;b.Click+=action;Controls.Add(b);return b;
     }
-    public Lobby(Process p,bool preview=false){
+    public Lobby(Process p,bool preview=false,Options o=null){
+        options=o??new Options();
         game=p;Text="Lucis Together";FormBorderStyle=FormBorderStyle.None;
         AutoScaleMode=AutoScaleMode.None;ClientSize=new Size(520,388);BackColor=bg;
         DoubleBuffered=true;ShowInTaskbar=false;StartPosition=FormStartPosition.Manual;
@@ -47,6 +51,7 @@ sealed class Lobby : Form {
         TextAt("Party session",48,29,Color.White);
         sub=TextAt("Host on your LAN or paste an invite to join.",94,15,pale);
         adapter.SetBounds(28,132,464,32);adapter.DropDownStyle=ComboBoxStyle.DropDownList;
+        if(options.Local)adapter.Items.Add("127.0.0.1   /   This PC only");
         foreach(var n in NetworkInterface.GetAllNetworkInterfaces()){
             if(n.OperationalStatus!=OperationalStatus.Up)continue;
             foreach(var u in n.GetIPProperties().UnicastAddresses)
@@ -78,7 +83,7 @@ sealed class Lobby : Form {
             if(e.Button==MouseButtons.Left)OpenLobby();
         };
         tray.Visible=true;
-        tick.Tick+=delegate{UpdateWindowState();};tick.Start();
+        tick.Tick+=delegate{AutoStart();KeepActive();UpdateWindowState();};tick.Start();
     }
     protected override void OnPaint(PaintEventArgs e){
         base.OnPaint(e);
@@ -114,6 +119,33 @@ sealed class Lobby : Form {
             if(guest)Collapse();
         }catch(Exception e){info.Text=e.Message;}
     }
+    // Same-PC tests pass the invite through a file, so neither window needs a click.
+    void AutoStart(){
+        if(started || options.Role==null || failure!=null)return;
+        bool guest=options.Role=="join";
+        try{
+            if(guest){
+                if(!File.Exists(options.Invite))return;
+                string text=File.ReadAllText(options.Invite).Trim();
+                if(text.Length==0)return;
+                code.Text=text;
+            }
+            StartRole(guest);
+            if(!started){failure=info.Text;return;}
+            if(!guest)File.WriteAllText(options.Invite,invite);
+            expanded=false;Hide();
+        }catch(IOException){}
+        catch(Exception e){failure=e.Message;info.Text=failure;}
+    }
+    // Experimental. Tells an unfocused game that it is active. Only this game's window is messaged.
+    void KeepActive(){
+        if(!options.KeepActive || game.HasExited || ++beat%5!=0)return;
+        game.Refresh();IntPtr w=game.MainWindowHandle;
+        if(w==IntPtr.Zero || w==GetForegroundWindow())return;
+        PostMessage(w,0x1C,(IntPtr)1,IntPtr.Zero);
+        PostMessage(w,0x06,(IntPtr)1,IntPtr.Zero);
+        PostMessage(w,0x07,IntPtr.Zero,IntPtr.Zero);
+    }
     void OpenLobby(){
         if(game.HasExited){Close();return;}
         game.Refresh();
@@ -127,7 +159,7 @@ sealed class Lobby : Form {
         game.Refresh();IntPtr w=game.MainWindowHandle,fg=GetForegroundWindow();
         bool focused=fg==w || fg==Handle;
         RECT bounds;
-        if(started && !expanded && focused && w!=IntPtr.Zero && !IsIconic(w) && GetWindowRect(w,out bounds)){
+        if(started && !expanded && (focused || options.Local) && w!=IntPtr.Zero && !IsIconic(w) && GetWindowRect(w,out bounds)){
             strip.Location=new Point(bounds.l+24,bounds.t+50);
             strip.UpdateText(role,Party.State,failure);
             if(!strip.Visible)strip.Show();
@@ -143,12 +175,22 @@ sealed class Lobby : Form {
         SetProcessDPIAware();Application.EnableVisualStyles();
         Directory.SetCurrentDirectory(AppDomain.CurrentDomain.BaseDirectory);
         if(args.Length==1 && args[0]=="--test")return Tests.Run();
+        Options options;
+        try{options=Options.Parse(args);}
+        catch(Exception e){MessageBox.Show(e.Message,"Lucis Together");return 2;}
+        string name=@"Local\LucisTogetherLobby18";
+        if(options.Local){
+            name+="-"+options.Pid;Party.BridgeLock+="-"+options.Pid;
+            // Each copy keeps its own Session.log and Movement.csv.
+            string folder=Path.Combine(Directory.GetCurrentDirectory(),"Copy-"+options.Pid);
+            Directory.CreateDirectory(folder);Directory.SetCurrentDirectory(folder);
+        }
         bool first;
-        using(var mutex=new Mutex(true,@"Local\LucisTogetherLobby18",out first)){
+        using(var mutex=new Mutex(true,name,out first)){
             if(!first)return 0;
-            var games=Process.GetProcessesByName("ffxv_s");
-            if(games.Length!=1){MessageBox.Show("Launch FFXV through Flagrum first, then open Lucis Together.","Lucis Together");return 1;}
-            using(var form=new Lobby(games[0])){SetForegroundWindow(games[0].MainWindowHandle);Application.Run();}
+            var games=Array.FindAll(Process.GetProcessesByName("ffxv_s"),g=>options.Pid==0 || g.Id==options.Pid);
+            if(games.Length!=1){MessageBox.Show(games.Length>1?"Two copies of FFXV are running. See docs/Two-copies.md.":"Launch FFXV through Flagrum first, then open Lucis Together.","Lucis Together");return 1;}
+            using(var form=new Lobby(games[0],false,options)){if(options.Role==null)SetForegroundWindow(games[0].MainWindowHandle);Application.Run();}
         }
         return 0;
     }

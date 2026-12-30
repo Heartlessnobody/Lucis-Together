@@ -1,0 +1,29 @@
+name: Two copies on one PC
+on:
+  push:
+    paths: ['src/**','tools/two-copies/**','tests/TwoCopies/**','.github/workflows/two-copies.yml']
+permissions:
+  contents: read
+jobs:
+  simulated:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [Settings, Background, Link]
+        shell: [pwsh, powershell]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Offline tests
+        if: matrix.part == 'Settings' && matrix.shell == 'pwsh'
+        shell: pwsh
+        run: ./BuildUI.ps1
+      - name: Simulated games, PowerShell 7
+        if: matrix.shell == 'pwsh'
+        shell: pwsh
+        run: ./tests/TwoCopies/Run.ps1 -Part ${{ matrix.part }}
+      - name: Simulated games, Windows PowerShell 5.1
+        if: matrix.shell == 'powershell'
+        shell: powershell
+        run: ./tests/TwoCopies/Run.ps1 -Part ${{ matrix.part }}
