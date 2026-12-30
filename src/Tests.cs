@@ -6,6 +6,21 @@ using System.Diagnostics;
 
 static class Tests {
     static void Check(bool ok,string what){if(!ok)throw new Exception(what);}
+    static void CheckLogs(){
+        string dir=Path.Combine(Path.GetTempPath(),"LucisLogs"+Guid.NewGuid().ToString("N"));
+        try{
+            var day=new DateTime(2026,1,1);string first=null,last=null;
+            for(int i=0;i<25;i++){
+                last=SessionFiles.Next(dir,"HOST",day.AddMinutes(i));if(first==null)first=last;
+                File.WriteAllText(last+"-Session.log","x");File.WriteAllText(last+"-Link.csv","x");
+            }
+            File.WriteAllText(Path.Combine(dir,"mine.txt"),"x");
+            string same=SessionFiles.Next(dir,"HOST",day.AddMinutes(24));
+            Check(same!=last,"log name reused");
+            Check(!File.Exists(first+"-Session.log") && File.Exists(last+"-Session.log") && File.Exists(Path.Combine(dir,"mine.txt")),"log rotation");
+            Check(Directory.GetFiles(dir,"*-Session.log").Length==SessionFiles.Kept-1,"log count");
+        }finally{if(Directory.Exists(dir))Directory.Delete(dir,true);}
+    }
     public static int Run(){
         try{
             using(var form=new Lobby(Process.GetCurrentProcess(),true))
@@ -44,7 +59,9 @@ static class Tests {
                 Check(holds>50 && moves>40 && host.connected && client.connected,"movement or idle");
                 Check(Math.Abs(noctis.a[2]-h.a[2])<0.1 && Math.Abs(gladio.a[2]-c.a[2])<0.1,"positions");
                 Thread.Sleep(450);
-                Check(host.Move(h,gladio,200,a)==null && !client.connected,"timeout");
+                Check(!host.connected && !client.connected && host.Move(h,gladio,200,a)[1]==PartyLink.Hold,"hold");
+                Thread.Sleep(850);
+                Check(host.Move(h,gladio,201,null)==null && !host.holding,"timeout");
                 // A late packet after silence must re-establish both directions.
                 for(int i=0;i<14;i++){h.ms+=100;c.ms+=100;host.Exchange(h);client.Exchange(c);Thread.Sleep(5);}
                 Check(host.connected && client.connected && host.resumes>0 && host.ackMs>=0,"reconnect");
@@ -71,19 +88,26 @@ static class Tests {
                 float[] last=null;
                 int air=0;
                 foreach(float height in new float[]{0,0,0,0.35f,0.7f,1.05f,0.7f,0.35f,0,0,0,0}){
-                    q.ms+=100;q.seq++;q.a[1]=height;
+                    c.a[0]=gladio.a[0];c.a[2]=gladio.a[2];c.a[1]=height;c.a[4]=90;
+                    h.ms+=100;c.ms+=100;client.Exchange(c);Thread.Sleep(3);host.Exchange(h);
                     var d=host.Move(h,gladio,330,last);
                     if(last!=null && PartyLink.Vertical(last[1]))gladio.a[1]+=last[1]-2;
                     if(PartyLink.Vertical(d[1]))air++;
                     last=d;
                 }
                 Check(air>=6 && Math.Abs(gladio.a[1])<0.01,"jump landing");
-                q.a[0]+=4;
+                q=host.other;q.a[0]+=4;
                 Check(Math.Abs(host.Move(h,gladio,335,null)[0]-0.9)<0.001,"sprint cap");
-                q.a[0]+=20;
+                q.a[0]=h.a[0];q.a[2]=h.a[2]+30;h.a[4]=0;
                 Check(host.Move(h,gladio,336,null)==null,"range limit");
+                Check(host.away=="Friend 30 units ahead",host.away);
+                h.a[4]=180;host.Move(h,gladio,337,null);
+                Check(host.away=="Friend 30 units behind you",host.away);
+                q.a[2]=h.a[2]+9000;host.Move(h,gladio,338,null);
+                Check(host.away.StartsWith("Different areas"),host.away);
+                CheckLogs();
 
-                File.WriteAllText("Test.log","PASS role reattach, battle telemetry, combat pause, reconnect, ACK, idle facing, jump, sprint, range, invites, wrong key rejected, host "+host.count+", join "+client.count+", moves "+moves+", idle "+holds+", disconnect");
+                File.WriteAllText("Test.log","PASS role reattach, battle telemetry, combat pause, reconnect, ACK, idle facing, jump, sprint, range, directions, log rotation, hold, invites, wrong key rejected, host "+host.count+", join "+client.count+", moves "+moves+", idle "+holds+", disconnect");
             }
             return 0;
         }catch(Exception e){File.WriteAllText("Test.log",e.ToString());return 1;}

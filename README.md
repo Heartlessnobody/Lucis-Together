@@ -45,9 +45,11 @@ After you select a role, return to the game. The panel stays at top left. The tr
 | Game updates stopped | The local pose went stale. Resume gameplay and check your party. |
 | Waiting for player or host packets | The local game is updating. No fresh authenticated peer pose has arrived. Check both panels before changing network settings. |
 | Peer online | The network is working. Move closer on level ground or wait for movement confirmation. |
+| Connection unstable | Packets stopped a moment ago. The companion is held in place until they resume or 1.2 seconds pass. |
+| Move closer | The second line shows how far away your friend is, whether they are ahead or behind, any height difference, and whether the gap is closing. |
 | Movement linked | The local game echoed a movement command and the peer is sending fresh positions. Verify this on both screens. |
 
-RX counts authenticated peer poses. OK counts commands echoed by the game. ACK measures time until the peer acknowledges a pose, including both game update intervals. A stale link drops movement control after 400 ms and retries automatically. A local or peer battle suspends movement commands. A lost game script, player change or missing party member may still require a reload.
+RX counts authenticated peer poses. OK counts commands echoed by the game. ACK measures time until the peer acknowledges a pose, including both game update intervals. If no pose arrives for 400 ms the companion is held in place, and after 1.2 seconds it returns to the party AI. The link retries automatically. A local or peer battle suspends movement commands. A lost game script, player change or missing party member may still require a reload.
 
 ## First 1.9.1 test
 
@@ -66,11 +68,11 @@ Close the game without saving. The overlay exits with it. Closing just the overl
 - **Waiting for player or host** — Check the host adapter and invite. The host listens on UDP 41771 on the selected interface. If needed, allow the executable on your trusted private network only. Do not port-forward. The joiner uses a temporary source port.
 - **Move closer** — Match locations on both saves. There is no automatic teleport or zone matching.
 - **Switch blocked or wrong role** — Exit without saving and relaunch. Use an idle Noctis save. The role is selected once per game session.
-- Keep Session.log and Movement.csv from both PCs for troubleshooting. They are overwritten on the next session. Keep invite codes out of screenshots and reports.
+- Every session writes its own Session.log, Movement.csv and Link.csv in the logs folder next to LucisTogether.exe, named by date, time and role. The newest 20 sessions are kept. Send the matching set from both PCs for troubleshooting. Keep invite codes out of screenshots and reports.
 
 ## Building from source
 
-Windows x64, PowerShell 7 and the .NET Framework 4.x C# compiler are required. Run ./BuildUI.ps1 to compile the executable and run offline tests without the game. The preview in dist may show your adapter information. Do not share it.
+Windows x64, PowerShell 7 and the .NET Framework 4.x C# compiler are required. Run ./BuildUI.ps1 to compile the executable and run offline tests without the game. Run ./tests/NetSim.ps1 to play two simulated players over slow, lossy and interrupted networks. On Linux or macOS with mono-mcs, use ./tests/sim.sh. The simulator runs the real networking and movement code against a model of the game, so it does not replace a live test. GitHub runs both on every push. The preview in dist may show your adapter information. Do not share it.
 
 For the full package use the local game folder, the Flagrum 1.6.5 application directory containing Flagrum.Core.dll and Flagrum.Application.dll, and Flagrum's XmlBinary2Writer.cs source from the Flagrum.Core Entities/Xml2 directory. The builder applies the pointer serialization adjustment in memory and checks the resulting archive. The writer tested locally has SHA-256 D33D6ACCC0FB6E4D02DC061A0053079FFC7408C73D2BB06F0C4C913B62E8FF25.
 

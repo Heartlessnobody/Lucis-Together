@@ -1,0 +1,30 @@
+name: Test
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Build the overlay and run its offline tests
+        shell: pwsh
+        run: ./BuildUI.ps1
+      - name: Simulate two players on poor networks
+        shell: pwsh
+        run: ./tests/NetSim.ps1
+      - name: Check that the build scripts parse
+        shell: pwsh
+        run: |
+          $failed=$false
+          Get-ChildItem -Recurse -Filter *.ps1 | ForEach-Object {
+            $errors=$null
+            [void][Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$null,[ref]$errors)
+            if($errors){$failed=$true;$errors | ForEach-Object {"$($_.Extent.File):$($_.Extent.StartLineNumber) $($_.Message)"}}
+          }
+          if($failed){exit 1}
