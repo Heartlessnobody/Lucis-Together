@@ -1,5 +1,7 @@
 # Two copies of FFXV on one PC
 
+> **Status, 31 December 2026: stopped.** Josh reports that FFXV keeps running without focus, but Steam does not allow two copies of the same game to run. Scripts for tests 1 to 3 were not run on the real game. The rest of this page is kept for reference. The simulated two-game test in `tests/TwoCopies` still works and needs no game.
+
 For testing the mod without a second PC. **No part of this has been tried with the real game yet.** The scripts and the overlay's same-PC mode are tested against two simulated games only (`tests/TwoCopies`).
 
 ## Recommended route
