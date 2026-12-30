@@ -17,6 +17,7 @@ static class NetSim {
         public int delay,jitter;           // one way, milliseconds
         public double loss,repeat;         // chance per packet
         public int outAt=-1,outFor;        // full outage, both directions
+        public int restartAt=-1;           // the joining overlay closes and opens again
         public double burst;               // chance that a loss run of 3 to 6 packets starts
     }
     sealed class Wire:LinkWire {
@@ -70,7 +71,7 @@ static class NetSim {
         public Pose me=new Pose(),puppet=new Pose();
         public float[] inbox; float[] moving;
         Random random; public double next; int seq;
-        public int ticks,active,released,releases,air; bool held;
+        public int ticks,active,released,releases,air,sprint,stalls,back,hops,followed; long jumpWindow; double peak; bool held;
         public double linkedAt=-1;
         public void Place(double t){Array.Clear(me.a,0,6);path(t,me);me.a[0]+=(float)side;}
         public void Tick(long now,Player peer,Random r){
@@ -92,6 +93,15 @@ static class NetSim {
                 if(gap>2)moving=new float[]{x/gap*0.3f,0,z/gap*0.3f};
             }
             if(slope && moving!=null && !PartyLink.Vertical(echo[1]))moving[1]=(puppet.a[2]+moving[2])*0.25f-puppet.a[1];
+            // Smoothness while the peer runs in a straight line at a fixed speed.
+            double t=now/1000.0;
+            if(control && t>11.5 && t<17.5 && peer.me.a[2]>8 && !slope){
+                sprint++;double step=moving==null?0:moving[0]*0.8+moving[2]*0.6;
+                if(step<0.2)stalls++;
+            }
+            if(control && !slope && moving!=null && t>10 && t<20 && moving[0]*0.8+moving[2]*0.6<-0.15)back++;
+            peak=Math.Max(peak,puppet.a[1]);
+            if(now/4000>jumpWindow){if(jumpWindow>=2 && jumpWindow<9){hops++;if(peak>0.6)followed++;}jumpWindow=now/4000;peak=0;}
             var d=pilot.Step(own,seen,echo[0],echo[1],echo[2]);
             if(d!=null && PartyLink.Vertical(d[1]))air++;
             if(linkedAt<0 && link.connected)linkedAt=now;
@@ -111,7 +121,7 @@ static class NetSim {
     }
     sealed class Result {
         public double linked,first,p50,p95,max,control,still,height;
-        public int releases,air,resumes;
+        public int releases,air,resumes,sprint,stalls,back,hops,followed;
     }
     static Result Run(Net net,Path path,int seed,bool slope=false){
         var ta=new Time();var tb=new Time{offset=7654321}; // Peers never share a clock.
@@ -127,6 +137,9 @@ static class NetSim {
         const int end=44000;int measured=0,linkedTicks=0;
         for(long now=0;now<end;now++){
             ta.now=tb.now=now;
+            if(now==net.restartAt){
+                b.link.Dispose();b.link=new PartyLink(true,"127.0.0.1",key,b.wire,tb);b.pilot=new Pilot(b.link);b.inbox=null;
+            }
             if(now>=a.next)a.Tick(now,b,random);
             if(now>=b.next)b.Tick(now,a,random);
             if(now%50!=0)continue;
@@ -145,6 +158,7 @@ static class NetSim {
             result.control=100.0*(a.active+b.active)/Math.Max(1,a.ticks+b.ticks);
         }else result.max=result.p95=result.p50=999;
         result.releases=a.releases+b.releases;result.air=a.air+b.air;result.resumes=a.link.resumes+b.link.resumes;
+        result.sprint=a.sprint+b.sprint;result.stalls=a.stalls+b.stalls;result.back=a.back+b.back;result.hops=a.hops+b.hops;result.followed=a.followed+b.followed;
         result.still=Math.Max(a.Error(b),b.Error(a));
         result.height=Math.Max(Math.Abs(a.puppet.a[1]-b.me.a[1]),Math.Abs(b.puppet.a[1]-a.me.a[1]));
         a.link.Dispose();b.link.Dispose();
@@ -158,6 +172,7 @@ static class NetSim {
             sum.max=Math.Max(sum.max,r.max);sum.first=Math.Max(sum.first,r.first==0?99999:r.first);
             sum.still=Math.Max(sum.still,r.still);sum.height=Math.Max(sum.height,r.height);
             sum.releases+=r.releases;sum.air+=r.air;sum.resumes+=r.resumes;
+            sum.sprint+=r.sprint;sum.stalls+=r.stalls;sum.back+=r.back;sum.hops+=r.hops;sum.followed+=r.followed;
         }
         return sum;
     }
@@ -177,15 +192,28 @@ static class NetSim {
             new Net{name="25% loss",delay=20,jitter=20,loss=0.25},
             new Net{name="1 s outage",delay=20,jitter=10,outAt=13000,outFor=1000},
             new Net{name="6 s outage",delay=20,jitter=10,outAt=13000,outFor=6000},
+            new Net{name="Joiner restarts",delay=20,jitter=10,restartAt=13000},
         };
         Console.WriteLine("{0,-21}{1,-6}{2,8}{3,9}{4,9}{5,7}{6,7}{7,7}{8,7}{9,7}{10,7}","network","path","first ms","linked %","control%","drops","p50","p95","max","end","height");
         foreach(var net in nets)foreach(var path in new Path[]{Walk,Hop,Hill}){
             bool slope=path==Hill;
             var r=Average(net,path,runs,slope);
             string name=path.Method.Name;
-            Console.WriteLine("{0,-21}{1,-6}{2,8:F0}{3,9:F1}{4,9:F1}{5,7}{6,7:F2}{7,7:F2}{8,7:F2}{9,7:F2}{10,7:F2}{11}",net.name,name,r.first,r.linked,r.control,r.releases,r.p50,r.p95,r.max,r.still,r.height,slope?"  air "+r.air:"");
+            Console.WriteLine("{0,-21}{1,-6}{2,8:F0}{3,9:F1}{4,9:F1}{5,7}{6,7:F2}{7,7:F2}{8,7:F2}{9,7:F2}{10,7:F2}{11}",net.name,name,r.first,r.linked,r.control,r.releases,r.p50,r.p95,r.max,r.still,r.height,slope?"  false jumps "+r.air:path==Walk?"  stalls "+(100.0*r.stalls/Math.Max(1,r.sprint)).ToString("F0")+"% back "+r.back:"  jumps "+r.followed+"/"+r.hops);
             if(report)continue;
+            string at=net.name+" / "+name+": ";
+            bool harsh=net.burst>0 || net.loss>0.2 || net.outAt>=0 || net.restartAt>=0;
+            // One planned release per side keeps the game's AI wait alive.
+            int planned=2*runs;
+            Expect(r.first<2000,at+"took "+r.first+" ms to link");
+            Expect(r.still<0.3 && r.height<0.2,at+"characters end apart");
+            Expect(r.releases<=(net.outFor>1200 || net.restartAt>=0?2:1)*planned,at+"companion handed to party AI "+r.releases+" times");
+            if(!harsh)Expect(r.linked>99.5 && r.max<5,at+"unsteady link");
+            if(slope)Expect(r.air==0,at+"slope mistaken for a jump");
+            if(path==Hop && !harsh)Expect(r.followed==r.hops,at+"missed jumps "+r.followed+"/"+r.hops);
+            if(path==Walk && !harsh)Expect(r.stalls*100<=2*r.sprint,at+"stutters while sprinting");
         }
+        if(!report)Console.WriteLine(failures==0?"PASS two simulated players on "+nets.Length+" networks":"FAILED "+failures+" checks");
         return failures==0?0:1;
     }
 }

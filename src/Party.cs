@@ -28,7 +28,7 @@ class Party {
     static Slot local;
     static float L=6517421;
     static long lastGame=-1;
-    static volatile int rx,commands,latency=-1; static volatile string activity="Idle"; static bool wasBattle,wasLinked;
+    static volatile int rx,commands,latency=-1; static volatile string activity="Idle",away=""; static bool wasBattle,wasLinked;
     static volatile bool markers;
     static volatile string stage="Searching for game script";
     public static string State {
@@ -45,6 +45,7 @@ class Party {
         get {
             long last=Interlocked.Read(ref lastGame);
             string game=last<0?"No pose":timer.ElapsedMilliseconds-last>1200?"Paused":"Live";
+            if(game=="Live" && away!="")return away;
             return game+"   RX "+rx+"   OK "+commands+"   ACK "+(latency<0 || game!="Live"?"--":latency+"ms")+"   "+activity;
         }
     }
@@ -77,15 +78,18 @@ class Party {
         if(pilot.note!=null)Log(pilot.note);
         commands=pilot.commands;
         latency=link.connected?link.ackMs:-1;
-        activity=link.gait;
-        if(link.connected!=wasLinked){wasLinked=link.connected;Log(wasLinked?"Peer live, reconnects="+link.resumes:"Peer timed out - releasing companion");}
+        activity=link.gait;away=link.away;
+        if(link.connected!=wasLinked){wasLinked=link.connected;Log(wasLinked?"Peer live, reconnects="+link.resumes:"Peer quiet for 400 ms - holding companion");}
         if(local.battle!=wasBattle){wasBattle=local.battle;Log(wasBattle?"Native battle started":"Native battle ended");}
         rx=link.count;stage=local.battle?"Local battle - sync paused":
-              link.connected && link.other.battle?"Peer battle - sync paused":!link.connected?(joining?"Waiting for host packets":"Waiting for player packets"):
+              link.connected && link.other.battle?"Peer battle - sync paused":link.holding?"Connection unstable - holding":!link.connected?(joining?"Waiting for host packets":"Waiting for player packets"):
               d==null?"Peer online - move closer":!pilot.ready || commands==0?"Peer online - checking commands":
               "Movement linked";
-        if(p.seq%10==1)Log("tx="+p.seq+" rx="+link.count+" ack="+commands+" local="+local.Values()+" replica="+p.a[0]+","+p.a[2]+(link.connected?" peer="+link.other.a[0]+","+link.other.a[2]+(d==null?" out of range":" paired"):" waiting for peer"));
-        if(d!=null)Log("sample="+p.seq+" target="+link.other.a[0].ToString("R")+","+link.other.a[2].ToString("R")+" replica="+p.a[0].ToString("R")+","+p.a[2].ToString("R")+" ack="+commands);
+        Pose q=link.other;
+        trace.WriteLine(string.Join(",",new object[]{p.ms,stage,me.a[0],me.a[1],me.a[2],me.a[4],q==null?"":(object)q.a[0],q==null?"":(object)q.a[1],q==null?"":(object)q.a[2],
+            q==null?"":(object)q.a[4],d==null?"":(object)d[0],d==null?"":(object)d[1],d==null?"":(object)d[2],latency,me.battle?1:0,q!=null && q.battle?1:0}));
+        if(p.seq%10==1)Log("tx="+p.seq+" rx="+link.count+" ack="+commands+" local="+local.Values()+" replica="+p.a[0]+","+p.a[2]+(link.connected?" peer="+link.other.a[0]+","+link.other.a[2]+(d==null?" out of range, "+link.away:" paired"):" waiting for peer"));
+        if(d!=null && link.other!=null)Log("sample="+p.seq+" target="+link.other.a[0].ToString("R")+","+link.other.a[2].ToString("R")+" replica="+p.a[0].ToString("R")+","+p.a[2].ToString("R")+" ack="+commands);
         d=pilot.Prepare(d,p.seq,timer.ElapsedMilliseconds-p.ms>75);
         if(d==null)return;
         bool written=Submit(game,phase,d);
@@ -103,7 +107,7 @@ class Party {
     [DllImport("kernel32.dll")] static extern int VirtualQueryEx(IntPtr h, long at, out Region region, int size);
     [DllImport("kernel32.dll")] static extern bool ReadProcessMemory(IntPtr h,long at,byte[] buffer,IntPtr size,out IntPtr count);
     static IntPtr handle;
-    static StreamWriter status;
+    static StreamWriter status,trace;
     static Stopwatch timer=Stopwatch.StartNew();
     static void Log(string text){Console.WriteLine(text);status.WriteLine(DateTime.Now.ToString("HH:mm:ss")+" "+text);}
     static bool Read(long addr,byte[] bytes,int size){
@@ -223,12 +227,12 @@ class Party {
                     Tick(game,new Pose{seq=total,ms=changed,a=new float[]{p.x,p.y,p.z,r.x,r.y,r.z}},phase);
                     if(local.tag!=L)break;
                     if(changed-report>2000 || total==1){
-                        report=changed;output.Flush();Log("Local samples "+total);
+                        report=changed;output.Flush();trace.Flush();Log("Local samples "+total);
                     }
                 }
                 Thread.Sleep(8);
             }
-            output.Flush();Log("No fresh pair. Waiting for LT19.");
+            output.Flush();trace.Flush();Log("No fresh pair. Waiting for LT19.");
             Thread.Sleep(2500);
         }
     }
@@ -248,9 +252,13 @@ class Party {
                 handle=OpenProcess(0x410,false,game.Id);
                 if(handle==IntPtr.Zero)throw new Exception("Game not readable");
                 try{
-                    using(status=new StreamWriter("Session.log",false))
-                    using(var output=new StreamWriter("Movement.csv",false)){
-                        status.AutoFlush=true;Log(client?"JOIN - looking for local script":"HOST - looking for local script");
+                    string name=SessionFiles.Next("logs",client?"JOIN":"HOST",DateTime.Now);
+                    using(status=new StreamWriter(name+"-Session.log",false))
+                    using(trace=new StreamWriter(name+"-Link.csv",false))
+                    using(var output=new StreamWriter(name+"-Movement.csv",false)){
+                        status.AutoFlush=true;Log("Lucis Together "+FileVersionInfo.GetVersionInfo(typeof(Party).Assembly.Location).ProductVersion);
+                        trace.WriteLine("ms,state,own_x,own_y,own_z,own_yaw,peer_x,peer_y,peer_z,peer_yaw,command_x,command_id,command_z,ack_ms,own_battle,peer_battle");
+                        Log(client?"JOIN - looking for local script":"HOST - looking for local script");
                         output.WriteLine("ms,phase,remote_x,remote_y,remote_z,local_pitch,local_yaw,local_roll");
                         Capture(game,output);
                     }

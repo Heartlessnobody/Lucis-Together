@@ -20,7 +20,15 @@ sealed class PartyLink : IDisposable {
     readonly LinkClock clock;
     public int count, rejected;
     public Pose other;
-    public bool connected {get{return other!=null && clock.ElapsedMilliseconds-last<400;}}
+    // Fresh for 400 ms. For a further 800 ms the companion is held in place, so a
+    // few lost packets do not hand it back to the party AI.
+    const int Fresh=400,Keep=1200;
+    // How many updates old an acknowledgement may be. Four rejected every packet
+    // once the round trip passed about 300 ms. Must stay below stamp.Length.
+    const int Window=12;
+    public bool connected {get{return Heard(Fresh);}}
+    public bool holding {get{return !connected && Heard(Keep);}}
+    bool Heard(int limit){return other!=null && clock.ElapsedMilliseconds-last<limit;}
     public static bool Private(IPAddress ip){
         byte[] a=ip.GetAddressBytes();
         return a.Length==4 && (ip.Equals(IPAddress.Loopback)||a[0]==10||a[0]==192&&a[1]==168||
@@ -64,15 +72,16 @@ sealed class PartyLink : IDisposable {
             }
             if(q.seq<=received)return false;
             received=q.seq;
-            if(echo!=nonce || ack<1 || ack>sent || sent-ack>4)return false;
-                        long now=clock.ElapsedMilliseconds;
-            if(!connected && count>0){resumes++;ForgetMotion();}
+            if(echo!=nonce || ack<1 || ack>sent || sent-ack>Window)return false;
+            long now=clock.ElapsedMilliseconds;
+            if(!connected && count>0){resumes++;if(!holding)ForgetMotion();}
             ackMs=(int)Math.Min(9999,now-stamp[ack%stamp.Length]);
             q.battle=battle;
+            Track(q,now);
             other=q;last=now;count++;return true;
         }
     }
-    public void Reset(){other=null;sent+=8;ackMs=-1;ForgetMotion();}
+    public void Reset(){other=null;sent+=16;ackMs=-1;ForgetMotion();}
     public void Exchange(Pose own){
         own.seq=++sent;stamp[sent%stamp.Length]=clock.ElapsedMilliseconds;
         byte[] b=Packet(own);
@@ -97,52 +106,116 @@ sealed class PartyLink : IDisposable {
             }
         }
     }
-    // Observe the sender's height relative to its takeoff point. Flat terrain
-    // offsets between the two saves must never look like a jump.
-    float floor, replicaFloor, lastYaw=float.NaN;
-    int observed, grounded, still;
-    long lastSample, takeoff=-1;
-    bool tracking;
     public int ackMs=-1, resumes;
-    public string gait="Idle";
+    public string gait="Idle", away="";
     readonly long[] stamp=new long[16];
     public const int Face=999997, Hold=999998;
     public static bool Vertical(float id){return id>=1.5f && id<=2.5f;}
+    float lastYaw=float.NaN;
+    int still;
+
+    // Peer motion. The two updates rarely line up, so some of ours see no new pose
+    // and some see two. Carrying the last velocity over that age keeps steps even.
+    // It covers time since the pose was due, never the network delay itself.
+    float vx, vz;
+    long offset=long.MaxValue;
+    void Track(Pose q,long now){
+        long gap=other==null?0:q.ms-other.ms;
+        vx=vz=0;
+        if(gap>0 && gap<=400){
+            float x=(q.a[0]-other.a[0])*1000/gap,z=(q.a[2]-other.a[2])*1000/gap;
+            if(x*x+z*z<=144){vx=x;vz=z;}
+        }
+        // Smallest receive minus send time seen lately. It rises slowly to follow
+        // clock drift and starts again if the peer's clock restarts.
+        long seen=now-q.ms;
+        offset=offset==long.MaxValue || seen-offset>2000?seen:Math.Min(offset+1,seen);
+        WatchHeight(q,gap);
+    }
+    float Age(){
+        return Math.Max(0,Math.Min(200,clock.ElapsedMilliseconds-other.ms-offset))/1000f;
+    }
+
+    // Jumps. Heights are relative to each side's own takeoff point, so terrain
+    // offsets between two saves never look like a jump. Slopes and stairs rise
+    // in proportion to ground covered. A jump rises faster than that.
+    float floor, replicaFloor;
+    int grounded;
+    long takeoff=-1;
+    bool rising, landing;
+    void WatchHeight(Pose q,long gap){
+        float y=q.a[1];
+        if(gap<=0 || gap>400){
+            // Height history is broken. A jump in progress is over by now or
+            // ends on its own time limit.
+            if(takeoff<0){floor=y;grounded=0;rising=false;}
+            return;
+        }
+        if(takeoff>=0)return;
+        float dx=q.a[0]-other.a[0],dz=q.a[2]-other.a[2],dy=y-other.a[1];
+        float run=(float)Math.Sqrt(dx*dx+dz*dz);
+        bool climb=dy>0.03f*gap/100 && dy>0.5f*run;
+        if(!climb){grounded++;rising=false;return;}
+        // The first airborne sample can land just after takeoff and barely rise.
+        if(!rising)floor=other.a[1];
+        rising=true;
+        if(grounded>=2 && y-floor>0.16f && y-floor<1.6f){takeoff=other.ms;landing=false;starting=true;}
+    }
+    bool starting;
     void ForgetMotion(){
-        lastYaw=float.NaN;tracking=false;takeoff=-1;still=grounded=0;gait="Idle";
+        lastYaw=float.NaN;still=0;gait="Idle";
+        vx=vz=0;
+        if(takeoff>=0 && !starting)landing=true;
+        takeoff=-1;grounded=0;rising=starting=false;
+    }
+    // Null releases the companion to the party AI.
+    float[] Release(){ForgetMotion();landing=false;return null;}
+    static float[] Lift(float x,float dy,float z){
+        return new float[]{x,2+Math.Max(-0.5f,Math.Min(0.5f,dy)),z};
+    }
+    // A companion left above its takeoff point is lowered before anything else.
+    float[] Lower(Pose replica,float[] prior,float x,float z){
+        float dy=replicaFloor-replica.a[1];
+        if(prior!=null && Vertical(prior[1]))dy-=prior[1]-2;
+        if(dy>-0.035f || dy<-2.5f){landing=false;return null;}
+        gait="Air";still=0;lastYaw=float.NaN;
+        return Lift(x,dy,z);
     }
     public float[] Move(Pose local,Pose replica,int seq,float[] prior){
-        if(!connected || local.battle || other.battle){ForgetMotion();return null;}
+        away="";
+        if(local.battle)return Release();
+        if(holding && !other.battle){
+            if(takeoff>=0 && !starting){landing=true;takeoff=-1;}
+            gait="Holding";still=0;lastYaw=float.NaN;
+            return (landing?Lower(replica,prior,0,0):null)??new float[]{0,Hold,0};
+        }
+        if(!connected || other.battle)return Release();
         float x=other.a[0]-replica.a[0],z=other.a[2]-replica.a[2];
         float dx=other.a[0]-local.a[0],dz=other.a[2]-local.a[2];
         if(dx*dx+dz*dz>225 || x*x+z*z>144 || Math.Abs(other.a[1]-local.a[1])>3 ||
-           Math.Abs(other.a[1]-replica.a[1])>2.8f){ForgetMotion();return null;}
+           Math.Abs(other.a[1]-replica.a[1])>2.8f){away=Directions(local,replica);return Release();}
+        trend=float.NaN;
+        float age=Age()*0.4f; // Full age overshoots when the peer stops.
+        x+=vx*age;z+=vz*age;
         if(prior!=null && prior[1]>0 && prior[1]<Face){x-=prior[0];z-=prior[2];}
         float distance=(float)Math.Sqrt(x*x+z*z);
         float scale=distance<0.085f?0:Math.Min(1,0.9f/distance);
-        float y=other.a[1];
-        if(!tracking || other.ms-lastSample>400 || other.ms<lastSample){
-            ForgetMotion();tracking=true;floor=y;lastSample=other.ms;observed=other.seq;
-        }
-        if(observed!=other.seq){
-            if(takeoff<0){
-                if(grounded>=2 && y-floor>0.16f && y-floor<1.15f && other.ms-lastSample<=250){
-                    takeoff=other.ms;replicaFloor=replica.a[1];
-                }else{grounded=Math.Abs(y-floor)<0.09f?grounded+1:0;floor=y;}
-            }
-            observed=other.seq;lastSample=other.ms;
-        }
         if(takeoff>=0){
+            if(starting){replicaFloor=replica.a[1];starting=false;}
             long elapsed=other.ms-takeoff;
-            float rise=elapsed>1300?0:Math.Max(0,Math.Min(2.1f,y-floor));
+            float rise=Math.Max(0,Math.Min(2.1f,other.a[1]-floor));
             float dy=replicaFloor+rise-replica.a[1];
             if(prior!=null && Vertical(prior[1]))dy-=prior[1]-2;
-            if(elapsed>1900 || (rise<0.07f && Math.Abs(dy)<0.07f)){
-                takeoff=-1;grounded=0;floor=y;
+            if(elapsed>1300 || (rise<0.07f && Math.Abs(dy)<0.07f)){
+                takeoff=-1;grounded=0;rising=false;landing=true;
             }else if(Math.Abs(dy)>0.035f){
                 gait="Air";still=0;lastYaw=float.NaN;
-                return new float[]{x*scale,2+Math.Max(-0.5f,Math.Min(0.5f,dy)),z*scale};
+                return Lift(x*scale,dy,z*scale);
             }
+        }
+        if(landing){
+            var down=Lower(replica,prior,x*scale,z*scale);
+            if(down!=null)return down;
         }
         if(scale!=0){
             still=0;lastYaw=float.NaN;gait=distance>0.55f?"Fast":"Moving";
@@ -158,8 +231,30 @@ sealed class PartyLink : IDisposable {
         return new float[]{0,Hold,0};
     }
 
+    // Tells the player how to get back in range. Left and right are not named
+    // because the game's axis handedness has not been checked live.
+    float trend=float.NaN;
+    long trendAt;
+    string way="";
+    string Directions(Pose local,Pose replica){
+        float dx=other.a[0]-local.a[0],dz=other.a[2]-local.a[2],up=other.a[1]-local.a[1];
+        float far=(float)Math.Sqrt(dx*dx+dz*dz);
+        if(far>3000)return "Different areas. Load matching saves";
+        if(far<=15 && Math.Abs(up)<=3)return "Friend is near. Bring your companion closer";
+        if(float.IsNaN(trend)){trend=far;trendAt=clock.ElapsedMilliseconds;way="";}
+        else if(clock.ElapsedMilliseconds-trendAt>=1000){
+            way=far<trend-0.5f?", closer":far>trend+0.5f?", farther":"";
+            trend=far;trendAt=clock.ElapsedMilliseconds;
+        }
+        string side="";
+        if(far>3){
+            double yaw=local.a[4]*Math.PI/180;
+            double facing=(dx*Math.Sin(yaw)+dz*Math.Cos(yaw))/far;
+            side=facing>0.85?" ahead":facing>0.3?" ahead, to one side":facing>-0.3?" to one side":facing>-0.85?" behind, to one side":" behind you";
+        }
+        string height=Math.Abs(up)<=3?"":", "+Math.Abs(up).ToString("F0")+(up>0?" up":" down");
+        return "Friend "+far.ToString("F0")+" units"+side+height+way;
+    }
+
     public void Dispose(){socket.Close();mac.Dispose();}
 }
-
-
-
