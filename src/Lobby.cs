@@ -43,7 +43,7 @@ sealed class Lobby : Form {
         AutoScaleMode=AutoScaleMode.None;ClientSize=new Size(520,388);BackColor=bg;
         DoubleBuffered=true;ShowInTaskbar=false;StartPosition=FormStartPosition.Manual;
         Font=new Font("Segoe UI",11);
-        TextAt("L U C I S    T O G E T H E R      /      1.9.2 dev",22,13,aqua);
+        TextAt("L U C I S    T O G E T H E R      /      1.9.2",22,13,aqua);
         TextAt("Party session",48,29,Color.White);
         sub=TextAt("Host on your LAN or paste an invite to join.",94,15,pale);
         adapter.SetBounds(28,132,464,32);adapter.DropDownStyle=ComboBoxStyle.DropDownList;
@@ -139,10 +139,9 @@ sealed class Lobby : Form {
         if(!Visible){TopMost=true;Show();Activate();}
     }
     protected override void OnFormClosed(FormClosedEventArgs e){Party.Stop=true;tick.Stop();tray.Visible=false;if(tray.ContextMenuStrip!=null)tray.ContextMenuStrip.Dispose();tray.Dispose();strip.Dispose();Application.ExitThread();base.OnFormClosed(e);}
-    [STAThread] static int Main(string[] args){
+    [STAThread] static int Main(){
         SetProcessDPIAware();Application.EnableVisualStyles();
         Directory.SetCurrentDirectory(AppDomain.CurrentDomain.BaseDirectory);
-        if(args.Length==1 && args[0]=="--test")return Tests.Run();
         bool first;
         using(var mutex=new Mutex(true,@"Local\LucisTogetherLobby18",out first)){
             if(!first)return 0;

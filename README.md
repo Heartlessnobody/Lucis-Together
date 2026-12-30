@@ -1,10 +1,18 @@
-﻿# Lucis Together 1.9.1
+﻿# Lucis Together 1.9.2
 
 Two-player movement prototype for Final Fantasy XV Windows Edition. Both PCs use the same mod and overlay. The host controls Noctis. The joining player controls Gladio with the game's own camera. Each copy moves its local companion toward the other player's position.
 
-## Upgrading to 1.9.1
+## Upgrading to 1.9.2
 
-Close the game and old overlay on both PCs. Extract the complete ZIP into a new folder. Replace the previous Flagrum mod with the included 1.9.1 mod and run the new executable after launching through Flagrum. F8 has been retired. Use Hide and the Lucis Together notification icon to reopen the lobby. Generate a fresh invite for each new host session.
+Only LucisTogether.exe has changed since 1.9.1. The game mod is the same file, so if you already have the 1.9.1 mod in Flagrum, leave it. Otherwise replace the old mod with the included one. Update both PCs. Close the game and old overlay, extract the complete ZIP into a new folder, and run the new executable after launching through Flagrum. F8 has been retired. Use Hide and the Lucis Together notification icon to reopen the lobby. Generate a fresh invite for each new host session.
+
+## If Windows Defender warns you
+
+Some copies of versions 1.8 and 1.9.1 were reported as Trojan:Script/Wacatac.B!ml or Trojan:Win32/Wacatac.B!ml. The "!ml" means a machine-learning guess, not a match with a known virus. We believe it is a mistake, but Microsoft has not confirmed that.
+
+- Do not turn Defender off or add an exclusion. If it blocks the app, leave it blocked and open an issue with the exact detection name, the file it names and the version.
+- The app is not signed. Compare the ZIP's SHA-256 with the one on the release page: `Get-FileHash LucisTogether-1.9.2.zip`.
+- What it does that can look suspicious: while a session is running it reads the memory of ffxv_s.exe to find this mod's own fields, and writes one 12-byte movement command to a field the mod provides. It also exchanges UDP packets with the other player's private address. It never runs as administrator, starts with Windows, changes Defender or downloads anything.
 
 ## Before you start
 
@@ -15,7 +23,7 @@ Close the game and old overlay on both PCs. Extract the complete ZIP into a new 
 
 ## Install on both PCs
 
-1. Extract the entire LucisTogether-1.9.1.zip to a writable folder. Close FFXV and any older Lucis Together viewers or bridges.
+1. Extract the entire LucisTogether-1.9.2.zip to a writable folder. Close FFXV and any older Lucis Together viewers or bridges.
 2. In Flagrum, remove the old Lucis Together entry if you have one. Install LucisTogether-1.9.1.fmod and enable it. Both roles are in this one file.
 3. Launch the game **through Flagrum**. Once the game window is open, run LucisTogether.exe from the extracted folder. Return to the game window. Click Hide to dismiss the lobby. Click the Lucis Together icon in the Windows notification area to reopen it.
 4. Load the spare save. You can select a role before loading. Return focus to the game so its clock advances. No mod changes are needed to switch roles on the next launch.
@@ -34,7 +42,7 @@ Close the game and old overlay on both PCs. Extract the complete ZIP into a new 
 
 ## Reading the live panel
 
-Both computers need version 1.9.1 of the mod and overlay. Generate a fresh LT9 invite. Older invites and 1.8 game fields are intentionally incompatible.
+Both computers need the 1.9.1 mod and the 1.9.2 overlay. Generate a fresh LT9 invite. Older invites and 1.8 game fields are intentionally incompatible.
 
 After you select a role, return to the game. The panel stays at top left. The tray icon opens invite controls and shows the same counters.
 
@@ -51,7 +59,7 @@ After you select a role, return to the game. The panel stays at top left. The tr
 
 RX counts authenticated peer poses. OK counts commands echoed by the game. ACK measures time until the peer acknowledges a pose, including both game update intervals. If no pose arrives for 400 ms the companion is held in place, and after 1.2 seconds it returns to the party AI. The link retries automatically. A local or peer battle suspends movement commands. A lost game script, player change or missing party member may still require a reload.
 
-## First 1.9.1 test
+## First 1.9.2 test
 
 1. Start with both characters still. Turn on the spot and verify the other screen settles without spinning. Take turns sprinting in a straight line and jumping on flat open ground. Jump height is estimated from a fast rise and landing. Check for visible vertical drift.
 2. Briefly interrupt the session by closing the joining overlay using **Disconnect and exit** on the tray icon context menu. Reopen the overlay and join with the same live host invite. A client already controlling Gladio can reattach. A restarted host generates a new invite.
@@ -72,7 +80,7 @@ Close the game without saving. The overlay exits with it. Closing just the overl
 
 ## Building from source
 
-Windows x64, PowerShell 7 and the .NET Framework 4.x C# compiler are required. Run ./BuildUI.ps1 to compile the executable and run offline tests without the game. Run ./tests/NetSim.ps1 to play two simulated players over slow, lossy and interrupted networks. On Linux or macOS with mono-mcs, use ./tests/sim.sh. The simulator runs the real networking and movement code against a model of the game, so it does not replace a live test. GitHub runs both on every push. The preview in dist may show your adapter information. Do not share it.
+Windows x64, PowerShell 7 and the .NET Framework 4.x C# compiler are required. Run ./BuildUI.ps1 to compile the executable and run offline tests without the game. Run ./tests/NetSim.ps1 to play two simulated players over slow, lossy and interrupted networks. On Linux or macOS with mono-mcs, use ./tests/sim.sh. The simulator runs the real networking and movement code against a model of the game, so it does not replace a live test. GitHub runs both on every push. GitHub also scans the finished ZIP with Microsoft Defender. The preview in work may show your adapter information. Do not share it.
 
 For the full package use the local game folder, the Flagrum 1.6.5 application directory containing Flagrum.Core.dll and Flagrum.Application.dll, and Flagrum's XmlBinary2Writer.cs source from the Flagrum.Core Entities/Xml2 directory. The builder applies the pointer serialization adjustment in memory and checks the resulting archive. The writer tested locally has SHA-256 D33D6ACCC0FB6E4D02DC061A0053079FFC7408C73D2BB06F0C4C913B62E8FF25.
 

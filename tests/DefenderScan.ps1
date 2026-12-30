@@ -1,7 +1,7 @@
-# Scans the built app, and optionally a published release, with Microsoft Defender.
+# Scans files with Microsoft Defender, first on demand and then as fresh downloads with real-time protection on.
 # Reports only. It changes nothing in the files and adds no exclusions for them.
 # Meant for a throwaway GitHub machine: it updates Defender and turns its protection on.
-param([string]$Release)
+param([Parameter(Mandatory)][string[]]$Files)
 $ErrorActionPreference='Stop'
 if(!$env:GITHUB_ACTIONS){throw 'This script changes Defender settings. Run it on GitHub Actions only.'}
 Set-Location (Split-Path $PSScriptRoot)
@@ -41,16 +41,25 @@ $eicar="$env:RUNNER_TEMP\eicar.txt"
 $caught=$false
 try{Scan 'control file' $eicar;$caught=$last -eq 2}catch{"Control file blocked: $_";$caught=$true}
 if(!$caught){throw 'Defender missed the control file.'}
-Scan 'this build' dist/LucisTogether.exe
-if($last){$failed=$true}
-if($Release){
-    $dir="$env:RUNNER_TEMP\release"
-    gh release download $Release --dir $dir --repo $env:GITHUB_REPOSITORY
-    foreach($zip in Get-ChildItem $dir -Filter *.zip){
-        Scan "$Release $($zip.Name)" $zip.FullName
-        Expand-Archive $zip.FullName "$dir\files"
-        foreach($f in Get-ChildItem "$dir\files" -File){Scan "$Release $($f.Name)" $f.FullName}
+foreach($f in $Files){Scan $f $f;if($last){$failed=$true}}
+# Real-time protection judges downloads more strictly than a manual scan, so mark copies as downloaded and open them.
+Set-MpPreference -DisableRealtimeMonitoring $false
+for($i=0;$i -lt 12 -and !(Get-MpComputerStatus).RealTimeProtectionEnabled;$i++){Start-Sleep 5}
+if((Get-MpComputerStatus).RealTimeProtectionEnabled){
+    $dir="$env:RUNNER_TEMP\downloads";New-Item -ItemType Directory $dir |Out-Null
+    foreach($f in $Files){
+        $name=$f -replace '[\\/]','_'
+        try{
+            Copy-Item $f "$dir\$name"
+            Set-Content "$dir\$name" -Stream Zone.Identifier -Value "[ZoneTransfer]`nZoneId=3"
+            [void][IO.File]::ReadAllBytes("$dir\$name")
+        }catch{"Blocked: $name $_"}
     }
-}
-if($failed){throw 'Defender flagged this build.'}
+    Start-Sleep 30
+    foreach($f in $Files){$name=$f -replace '[\\/]','_';if(!(Test-Path "$dir\$name")){"REMOVED $name";$failed=$true}else{"Real-time protection left $name alone"}}
+}else{'Real-time protection could not be turned on here, so that check was skipped.'}
+$found=Get-MpThreatDetection | Where-Object {"$($_.Resources)" -notmatch 'eicar'}
+if($found){$found | Format-List ThreatID,Resources,ProcessName;Get-MpThreat | Format-List ThreatName,ThreatID;$failed=$true}
+if($failed){throw 'Defender flagged a file.'}
+"PASS Defender found nothing in $($Files.Count) files"
 $global:LASTEXITCODE=0

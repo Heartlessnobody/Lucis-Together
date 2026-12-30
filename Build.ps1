@@ -7,9 +7,10 @@ Set-Location $PSScriptRoot
 ./BuildUI.ps1
 ./src/Graph.ps1 $GameDir $FlagrumDir $WriterPath
 ./src/Package.ps1 $FlagrumDir
+# The app is 1.9.2. It uses the unchanged 1.9.1 game mod.
 $files=@('dist/LucisTogether.exe','dist/LucisTogether-1.9.1.fmod','README.md')
-Compress-Archive -LiteralPath $files -DestinationPath dist/LucisTogether-1.9.1.zip -Force
-$zip=[IO.Compression.ZipFile]::OpenRead("$PSScriptRoot/dist/LucisTogether-1.9.1.zip")
+Compress-Archive -LiteralPath $files -DestinationPath dist/LucisTogether-1.9.2.zip -Force
+$zip=[IO.Compression.ZipFile]::OpenRead("$PSScriptRoot/dist/LucisTogether-1.9.2.zip")
 try{
   if($zip.Entries.Count -ne 3){throw 'Unexpected release contents'}
   foreach($name in $files){

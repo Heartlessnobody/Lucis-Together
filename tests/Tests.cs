@@ -21,7 +21,12 @@ static class Tests {
             Check(Directory.GetFiles(dir,"*-Session.log").Length==SessionFiles.Kept-1,"log count");
         }finally{if(Directory.Exists(dir))Directory.Delete(dir,true);}
     }
-    public static int Run(){
+    [STAThread] static int Main(){
+        System.Windows.Forms.Application.EnableVisualStyles();
+        Directory.SetCurrentDirectory(AppDomain.CurrentDomain.BaseDirectory);
+        return Run();
+    }
+    static int Run(){
         try{
             using(var form=new Lobby(Process.GetCurrentProcess(),true))
             using(var bmp=new Bitmap(form.Width,form.Height)){

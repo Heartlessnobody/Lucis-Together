@@ -1,22 +1,35 @@
-name: Defender scan
+name: Player ZIP and Defender scan
 on:
   push:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  scan:
+  package:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           persist-credentials: false
-      - name: Build
+      - name: Build the player ZIP
         shell: pwsh
-        run: ./BuildUI.ps1
-      - name: Scan this build and the published release
+        run: ./PackagePlayer.ps1
+      - name: Check that the app starts and asks for the game
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: ./tests/DefenderScan.ps1 -Release v1.9.1
+        run: |
+          $p=Start-Process dist/LucisTogether.exe -PassThru
+          for($i=0;$i -lt 20 -and !$p.HasExited -and $p.MainWindowTitle -ne 'Lucis Together';$i++){Start-Sleep 1;$p.Refresh()}
+          if($p.HasExited -or $p.MainWindowTitle -ne 'Lucis Together'){throw 'The app did not show its message'}
+          'PASS app starts without the game'
+          $p.Kill()
+      - name: Scan it with Microsoft Defender
+        shell: pwsh
+        run: ./tests/DefenderScan.ps1 dist/LucisTogether-1.9.2.zip,dist/LucisTogether.exe,dist/LucisTogether-1.9.1.fmod,work/LucisTogether-1.9.1.zip,work/old/LucisTogether.exe
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: LucisTogether-1.9.2
+          path: |
+            dist/LucisTogether-1.9.2.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
