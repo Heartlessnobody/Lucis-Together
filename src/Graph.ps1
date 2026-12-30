@@ -124,7 +124,7 @@ $once=New-ControlGate $false
 $wait=New-Delay 5
 Connect-Pins $start out_ $once activateAndClose_
 Connect-Pins $once out_ $wait in_
-Connect-Pins $once out_ (New-Notice 'Lucis Together 1.9 - Open the lobby to Host / Join') in_
+Connect-Pins $once out_ (New-Notice 'Lucis Together 1.9.1 - Open the lobby to Host / Join') in_
 $first=New-SafePath $wait out_ (New-Notice 'LT skipped - need idle Noctis and Gladio outside battle')
 
 

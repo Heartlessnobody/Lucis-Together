@@ -1,6 +1,10 @@
-# Lucis Together 1.9
+﻿# Lucis Together 1.9.1
 
 Two-player movement prototype for Final Fantasy XV Windows Edition. Both PCs use the same mod and overlay. The host controls Noctis. The joining player controls Gladio with the game's own camera. Each copy moves its local companion toward the other player's position.
+
+## Upgrading to 1.9.1
+
+Close the game and old overlay on both PCs. Extract the complete ZIP into a new folder. Replace the previous Flagrum mod with the included 1.9.1 mod and run the new executable after launching through Flagrum. F8 has been retired. Use Hide and the Lucis Together notification icon to reopen the lobby. Generate a fresh invite for each new host session.
 
 ## Before you start
 
@@ -11,8 +15,8 @@ Two-player movement prototype for Final Fantasy XV Windows Edition. Both PCs use
 
 ## Install on both PCs
 
-1. Extract the entire LucisTogether-1.9.zip to a writable folder. Close FFXV and any older Lucis Together viewers or bridges.
-2. In Flagrum, remove the old Lucis Together entry if you have one. Install LucisTogether-1.9.fmod and enable it. Both roles are in this one file.
+1. Extract the entire LucisTogether-1.9.1.zip to a writable folder. Close FFXV and any older Lucis Together viewers or bridges.
+2. In Flagrum, remove the old Lucis Together entry if you have one. Install LucisTogether-1.9.1.fmod and enable it. Both roles are in this one file.
 3. Launch the game **through Flagrum**. Once the game window is open, run LucisTogether.exe from the extracted folder. Return to the game window. Click Hide to dismiss the lobby. Click the Lucis Together icon in the Windows notification area to reopen it.
 4. Load the spare save. You can select a role before loading. Return focus to the game so its clock advances. No mod changes are needed to switch roles on the next launch.
 
@@ -30,7 +34,7 @@ Two-player movement prototype for Final Fantasy XV Windows Edition. Both PCs use
 
 ## Reading the live panel
 
-Both computers need version 1.9 of the mod and overlay. Generate a fresh LT9 invite. Older invites and 1.8 game fields are intentionally incompatible.
+Both computers need version 1.9.1 of the mod and overlay. Generate a fresh LT9 invite. Older invites and 1.8 game fields are intentionally incompatible.
 
 After you select a role, return to the game. The panel stays at top left. The tray icon opens invite controls and shows the same counters.
 
@@ -45,7 +49,7 @@ After you select a role, return to the game. The panel stays at top left. The tr
 
 RX counts authenticated peer poses. OK counts commands echoed by the game. ACK measures time until the peer acknowledges a pose, including both game update intervals. A stale link drops movement control after 400 ms and retries automatically. A local or peer battle suspends movement commands. A lost game script, player change or missing party member may still require a reload.
 
-## First 1.9 test
+## First 1.9.1 test
 
 1. Start with both characters still. Turn on the spot and verify the other screen settles without spinning. Take turns sprinting in a straight line and jumping on flat open ground. Jump height is estimated from a fast rise and landing. Check for visible vertical drift.
 2. Briefly interrupt the session by closing the joining overlay using **Disconnect and exit** on the tray icon context menu. Reopen the overlay and join with the same live host invite. A client already controlling Gladio can reattach. A restarted host generates a new invite.
