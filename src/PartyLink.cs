@@ -9,7 +9,7 @@ using System.Globalization;
 
 // Pose exchange only. The receiving game computes all actor movement locally.
 sealed class PartyLink : IDisposable {
-    readonly UdpClient socket;
+    readonly LinkWire socket;
     IPEndPoint endpoint;
     readonly HMACSHA256 mac;
     readonly Guid nonce=Guid.NewGuid();
@@ -17,7 +17,7 @@ sealed class PartyLink : IDisposable {
     readonly bool client;
     int received, sent;
     long last=-10000;
-    readonly Stopwatch clock=Stopwatch.StartNew();
+    readonly LinkClock clock;
     public int count, rejected;
     public Pose other;
     public bool connected {get{return other!=null && clock.ElapsedMilliseconds-last<400;}}
@@ -26,21 +26,18 @@ sealed class PartyLink : IDisposable {
         return a.Length==4 && (ip.Equals(IPAddress.Loopback)||a[0]==10||a[0]==192&&a[1]==168||
             a[0]==172&&a[1]>=16&&a[1]<=31||a[0]==100&&a[1]>=64&&a[1]<=127);
     }
-    public PartyLink(bool client,string peer,string key){
+    const int Port=41771;
+    // The simulator supplies its own wire and clock. Normal play uses the defaults.
+    public PartyLink(bool client,string peer,string key,LinkWire wire=null,LinkClock time=null){
         this.client=client;
         var address=IPAddress.Parse(peer);
         if(!Private(address))throw new Exception("Select a private IPv4 address.");
         var secret=Convert.FromBase64String(key);
         if(secret.Length!=16)throw new Exception("Invalid invite.");
+        clock=time??new LinkClock();
+        endpoint=client?new IPEndPoint(address,Port):null;
+        socket=wire??new LinkWire(client,new IPEndPoint(address,Port));
         mac=new HMACSHA256(secret);
-        socket=new UdpClient(AddressFamily.InterNetwork);
-        socket.ExclusiveAddressUse=true;
-        try{
-            if(client){
-                endpoint=new IPEndPoint(address,41771);
-                socket.Connect(endpoint);
-            }else socket.Client.Bind(new IPEndPoint(address,41771));
-        }catch{socket.Close();mac.Dispose();throw;}
     }
     byte[] Packet(Pose own){
         using(var stream=new MemoryStream())using(var w=new BinaryWriter(stream)){

@@ -22,9 +22,8 @@ class Party {
             return WriteProcessMemory(writer,inbox.address,bytes,(IntPtr)12,out n) && n.ToInt64()==12;
         }finally{CloseHandle(writer);}
     }
-    static float[] pending;
-    static bool ready;
-    static int acknowledged;
+    static float[] pending; // Only for the check before the switch to Gladio.
+    static Pilot pilot;
     static PartyLink link;
     static Slot local;
     static float L=6517421;
@@ -52,15 +51,12 @@ class Party {
 
     public static volatile bool Stop;
     static bool joining;
-    static long previous=-1000;
     static void Tick(Process game,Pose p,int phase){
         Thread.Sleep(3);
         if(!local.Sample() || local.phase!=phase || !echo.Sample() || echo.phase!=phase || !inbox.Sample() || inbox.phase!=phase){
-            ready=false;pending=null;return;
+            pilot.Drop();pending=null;return;
         }
         Pose me=new Pose{battle=local.battle,ms=p.ms,a=new float[]{local.x,local.y,local.z,p.a[3],p.a[4],p.a[5]}};
-        if(p.ms-previous>400){link.Reset();pending=null;ready=false;}
-        previous=p.ms;
         Interlocked.Exchange(ref lastGame,timer.ElapsedMilliseconds);
         if(joining && L==6517421){
             if(local.battle){stage="End battle to join";pending=null;return;}
@@ -69,7 +65,7 @@ class Party {
             if(pending!=null && echo.y==pending[1] && echo.x==0 && echo.z==0){
                 if(Submit(game,phase,new float[]{0,999999,0})){
                     stage="Switching to Gladio";Log(stage);
-                    L=6617421;pending=null;ready=false;
+                    L=6617421;pending=null;pilot.Drop();
                 }
             }else{
                 pending=new float[]{0,-p.seq,0};
@@ -77,29 +73,24 @@ class Party {
             }
             return;
         }
-        link.Exchange(me);
-        if(pending!=null){
-            bool ok=echo.y==pending[1] && echo.x==pending[0] && echo.z==pending[2];
-            if(ok && !ready)Log("Command echo verified");
-            if(!ok)Log("Missing echo "+pending[1]);
-            ready=ok;if(ok && echo.y>0){acknowledged++;commands++;}
-        }
-        float[] d=link.Move(me,p,p.seq,ready?pending:null);
-        pending=null;
+        float[] d=pilot.Step(me,p,echo.x,echo.y,echo.z);
+        if(pilot.note!=null)Log(pilot.note);
+        commands=pilot.commands;
         latency=link.connected?link.ackMs:-1;
         activity=link.gait;
         if(link.connected!=wasLinked){wasLinked=link.connected;Log(wasLinked?"Peer live, reconnects="+link.resumes:"Peer timed out - releasing companion");}
         if(local.battle!=wasBattle){wasBattle=local.battle;Log(wasBattle?"Native battle started":"Native battle ended");}
         rx=link.count;stage=local.battle?"Local battle - sync paused":
               link.connected && link.other.battle?"Peer battle - sync paused":!link.connected?(joining?"Waiting for host packets":"Waiting for player packets"):
-              d==null?"Peer online - move closer":!ready || commands==0?"Peer online - checking commands":
+              d==null?"Peer online - move closer":!pilot.ready || commands==0?"Peer online - checking commands":
               "Movement linked";
-        if(p.seq%10==1)Log("tx="+p.seq+" rx="+link.count+" ack="+acknowledged+" local="+local.Values()+" replica="+p.a[0]+","+p.a[2]+(link.connected?" peer="+link.other.a[0]+","+link.other.a[2]+(d==null?" out of range":" paired"):" waiting for peer"));
-        if(d!=null)Log("sample="+p.seq+" target="+link.other.a[0].ToString("R")+","+link.other.a[2].ToString("R")+" replica="+p.a[0].ToString("R")+","+p.a[2].ToString("R")+" ack="+acknowledged);if(d==null || timer.ElapsedMilliseconds-p.ms>75){ready=false;return;}
-        if(acknowledged>=300 && ready){ready=false;acknowledged=0;return;}
-        if(!ready)d=new float[]{0,-(1+p.seq%990000),0};
-        if(!Submit(game,phase,d)){Log("Inbox unavailable");ready=false;return;}
-        pending=d;
+        if(p.seq%10==1)Log("tx="+p.seq+" rx="+link.count+" ack="+commands+" local="+local.Values()+" replica="+p.a[0]+","+p.a[2]+(link.connected?" peer="+link.other.a[0]+","+link.other.a[2]+(d==null?" out of range":" paired"):" waiting for peer"));
+        if(d!=null)Log("sample="+p.seq+" target="+link.other.a[0].ToString("R")+","+link.other.a[2].ToString("R")+" replica="+p.a[0].ToString("R")+","+p.a[2].ToString("R")+" ack="+commands);
+        d=pilot.Prepare(d,p.seq,timer.ElapsedMilliseconds-p.ms>75);
+        if(d==null)return;
+        bool written=Submit(game,phase,d);
+        if(!written)Log("Inbox unavailable");
+        pilot.Sent(d,written);
     }
 
     const float P=6317421, R=8439513;
@@ -207,7 +198,7 @@ class Party {
                                         var commands=slots.FindAll(s=>s.tag==C && s.flips>=3 && s.phase==p.phase && s.y==Idle && s.x==0 && s.z==0);
                     echo=slots.Find(s=>s.tag==E && s.flips>=3 && s.phase==p.phase && s.y==Idle && s.x==0 && s.z==0);
                     local=slots.Find(s=>IsOwn(s.tag) && s.flips>=3 && s.phase==p.phase);if(local==null || commands.Count!=1 || echo==null)continue;
-                    L=local.tag;inbox=commands[0];pending=null;ready=false;
+                    L=local.tag;inbox=commands[0];pending=null;pilot.Drop();
                     pos=p;rot=r;return true;
                 }
         }
@@ -253,7 +244,7 @@ class Party {
                     if(BitConverter.ToString(sha.ComputeHash(f)).Replace("-","")!="53C634A6F69B5C148999303D5664E447915DE05E4D02C415EF04AF7C891B1276")throw new Exception("Game build mismatch");
                 }
                 if(game.ProcessName!="ffxv_s" || game.HasExited)throw new Exception("Game closed");
-                link=connection;
+                link=connection;pilot=new Pilot(connection);
                 handle=OpenProcess(0x410,false,game.Id);
                 if(handle==IntPtr.Zero)throw new Exception("Game not readable");
                 try{
