@@ -1,0 +1,17 @@
+﻿/dist/
+/work/
+*.log
+*.csv
+*.zip
+*.bundle
+*.exe
+*.dll
+*.fmod
+*.earc
+*.ffg
+*.png
+pair.txt
+.env*
+.vs/
+obj/
+bin/

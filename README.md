@@ -1,0 +1,54 @@
+﻿# Lucis Together 1.8
+
+Two-player movement prototype for Final Fantasy XV Windows Edition. Both PCs use the same mod and overlay. The host controls Noctis. The joining player controls Gladio with the game's own camera. Each copy moves its local companion toward the other player's position.
+
+## Before you start
+
+- Both players need their own Steam installation on build 6575095, Flagrum 1.6.5 and a spare free-roam save with Noctis and Gladio. Use the same open, flat location outside combat. Start on foot as Noctis.
+- Use a trusted LAN or a private VPN with direct IPv4 connectivity. Choose windowed or borderless display mode. The clickable menu is a Windows overlay aligned with the game. Exclusive fullscreen can hide it.
+- This test synchronizes horizontal movement. Combat, quests, zones, terrain, idle facing, exact animation timing and saves are independent. Avoid vehicles, cutscenes, combat, ledges and saving. Do not use this with public matchmaking.
+- The bridge reads the active game's custom telemetry fields and writes a bounded command to the mod's own alternating inbox. Only run a build you trust.
+
+## Install on both PCs
+
+1. Extract the entire LucisTogether-1.8.zip to a writable folder. Close FFXV and any older Lucis Together viewers or bridges.
+2. In Flagrum, remove the old Lucis Together entry if you have one. Install LucisTogether-1.8.fmod and enable it. Both roles are in this one file.
+3. Launch the game **through Flagrum**. Once the game window is open, run LucisTogether.exe from the extracted folder. Return to the game window. Press F8 to show or hide the menu.
+4. Load the spare save. You can select a role before loading. Return focus to the game so its clock advances. No mod changes are needed to switch roles on the next launch.
+
+## Host as Noctis
+
+1. Pick the adapter your friend can reach. For a shared home network use your LAN address. For a shared private VPN use that adapter.
+2. Click **Host / Noctis**, then **Copy invite**. Send the entire code privately. It contains the selected address and a temporary session key.
+3. Click **Return to game**. Stay near the other player's starting area. Press F8 to check status or copy the invite again.
+
+## Join as Gladio
+
+1. Paste the complete invite in **Invite code**. Click **Join / Gladio**. The adapter selector only applies to hosting.
+2. Keep FFXV focused and wait for the native player change. Discovery and the fallback can take several seconds. Check F8 for **Gladio / Connected**.
+3. When both players are connected, take turns walking a short line, stopping and turning. Confirm each screen shows the other player's movement. Stay within 12 game units on level ground.
+
+## Disconnect or change roles
+
+Close the game without saving. The overlay exits with it. Closing just the overlay stops sending commands but does not switch the player back. Restart FFXV and the overlay for a new role or invite. Disable the mod in Flagrum before normal play.
+
+## Troubleshooting
+
+- **No menu** — Bring FFXV to the foreground, use borderless mode and tap F8. Launch LucisTogether.exe once after the game window appears. Esc hides the menu. Use the mouse and keyboard for the overlay.
+- **Waiting for free roam** — Check the mod is enabled, the game started through Flagrum and both party members are present. Load on foot outside combat. Close older tools.
+- **Waiting for player or host** — Check the host adapter and invite. The host listens on UDP 41771 on the selected interface. If needed, allow the executable on your trusted private network only. Do not port-forward. The joiner uses a temporary source port.
+- **Move closer** — Match locations on both saves. There is no automatic teleport or zone matching.
+- **Switch blocked or wrong role** — Exit without saving and relaunch. Use an idle Noctis save. The role is selected once per game session.
+- Keep Session.log and Movement.csv from both PCs for troubleshooting. They are overwritten on the next session. Keep invite codes out of screenshots and reports.
+
+## Building from source
+
+Windows x64, PowerShell 7 and the .NET Framework 4.x C# compiler are required. Run ./BuildUI.ps1 to compile the executable and run offline tests without the game. The preview in dist may show your adapter information. Do not share it.
+
+For the full package use the local game folder, the Flagrum 1.6.5 application directory containing Flagrum.Core.dll and Flagrum.Application.dll, and Flagrum's XmlBinary2Writer.cs source from the Flagrum.Core Entities/Xml2 directory. The builder applies the pointer serialization adjustment in memory and checks the resulting archive. The writer tested locally has SHA-256 D33D6ACCC0FB6E4D02DC061A0053079FFC7408C73D2BB06F0C4C913B62E8FF25.
+
+```powershell
+./Build.ps1 -GameDir 'D:\SteamLibrary\steamapps\common\FINAL FANTASY XV' -FlagrumDir 'D:\Flagrum\app' -WriterPath 'D:\FlagrumSource\XmlBinary2Writer.cs'
+```
+
+The generated player ZIP is under dist. The repository excludes game files, third-party dependencies, generated archives, logs and credentials. Do not commit a generated package to the source repository.
