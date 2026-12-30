@@ -43,7 +43,7 @@ sealed class Lobby : Form {
         AutoScaleMode=AutoScaleMode.None;ClientSize=new Size(520,388);BackColor=bg;
         DoubleBuffered=true;ShowInTaskbar=false;StartPosition=FormStartPosition.Manual;
         Font=new Font("Segoe UI",11);KeyPreview=true;
-        TextAt("L U C I S    T O G E T H E R      /      1.8.1",22,13,aqua);
+        TextAt("L U C I S    T O G E T H E R      /      1.9",22,13,aqua);
         TextAt("Party session",48,29,Color.White);
         sub=TextAt("Host on your LAN or paste an invite to join.",94,15,pale);
         adapter.SetBounds(28,132,464,32);adapter.DropDownStyle=ComboBoxStyle.DropDownList;
@@ -75,12 +75,12 @@ sealed class Lobby : Form {
     }
     public static string NewInvite(string ip){
         byte[] key=new byte[16];using(var rng=RandomNumberGenerator.Create())rng.GetBytes(key);
-        return "LT8-"+ip+"-"+Convert.ToBase64String(key);
+        return "LT9-"+ip+"-"+Convert.ToBase64String(key);
     }
     public static string[] Decode(string text){
         string[] part=text.Trim().Split('-');IPAddress ip;
-        if(part.Length!=3 || part[0]!="LT8" || !IPAddress.TryParse(part[1],out ip) || !PartyLink.Private(ip) || ip.ToString()!=part[1] || Convert.FromBase64String(part[2]).Length!=16)
-            throw new Exception("Paste the full LT8 invite from your host.");
+        if(part.Length!=3 || part[0]!="LT9" || !IPAddress.TryParse(part[1],out ip) || !PartyLink.Private(ip) || ip.ToString()!=part[1] || Convert.FromBase64String(part[2]).Length!=16)
+            throw new Exception("Paste the full LT9 invite from your host.");
         return part;
     }
     void StartRole(bool guest){
@@ -137,4 +137,5 @@ sealed class Lobby : Form {
         return 0;
     }
 }
+
 

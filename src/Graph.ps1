@@ -1,4 +1,4 @@
-param($GameDir,$FlagrumDir,$WriterPath)
+﻿param($GameDir,$FlagrumDir,$WriterPath)
 $ErrorActionPreference='Stop'
 Set-Location (Split-Path $PSScriptRoot)
 $g=$GameDir; $lib=$FlagrumDir; Get-ChildItem $lib -Filter '*.dll' | Where-Object Name -match '^(Flagrum\.(Abstractions|Core)|Ionic|CommunityToolkit|K4os|Zstd|MemoryPack|Serilog|SixLabors)' | ForEach-Object {[Reflection.Assembly]::LoadFrom($_.FullName) | Out-Null}; 
@@ -124,7 +124,7 @@ $once=New-ControlGate $false
 $wait=New-Delay 5
 Connect-Pins $start out_ $once activateAndClose_
 Connect-Pins $once out_ $wait in_
-Connect-Pins $once out_ (New-Notice 'Lucis Together 1.8 - F8 for Host / Join') in_
+Connect-Pins $once out_ (New-Notice 'Lucis Together 1.9 - F8 for Host / Join') in_
 $first=New-SafePath $wait out_ (New-Notice 'LT skipped - need idle Noctis and Gladio outside battle')
 
 
@@ -215,6 +215,21 @@ function New-CommandComparison($id){
   Connect-Pins $idNode out_ $eq in2_
   return $eq
 }
+# Positive commands below three carry a small relative Y step biased by two.
+# 999997 carries a nonzero facing vector. Neither uses the ground move path.
+$faceCmp=New-CommandComparison 999997
+$three=New-TestNode "$framework.Variable.SequenceConstFloat" '<value_ type="float">3</value_>'
+$airCmp=New-TestNode "$framework.Variable.SequenceOperatorCompare" '<operator_ value="4" type="enum">GREATER_THAN</operator_>'
+Connect-Pins $three out_ $airCmp in1_
+Connect-Pins $split y_ $airCmp in2_
+$bias=New-TestNode "$framework.Variable.SequenceConstVector" '<value_ type="float4">0,-2,0,0</value_>'
+$airVector=New-TestNode "$framework.Variable.Conversion.SequenceConversionFloatToVector" ''
+foreach($axis in 'x_','y_','z_'){Connect-Pins $split $axis $airVector $axis}
+Connect-Pins $zero out_ $airVector w_
+$airDelta=New-SumVector $airVector out_ $bias out_
+$airTarget=New-SumVector $position vector_ $airDelta outputPin_
+$airGoal=New-VectorSlot
+$faceGoal=New-VectorSlot
 $idleCmp=New-CommandComparison 999998
 if(!$isClient){$joinCmp=New-CommandComparison 999999}
 $engage=New-ControlGate $false
@@ -229,12 +244,19 @@ Connect-Pins $release out_ $engage open_
 function New-Phase($phase) {
   $p=New-TaggedWrite $position $pos (6317421+$phase)
   $r=New-TaggedWrite $rotation $rot (8439513+$phase)
-  $ack=New-TaggedWrite $inbox $echo (7423621+$phase) get_
-  $empty=New-TestNode "$framework.Variable.SequenceConstVector" ('<value_ type="float4">0,-4567123,0,'+(7543281+$phase)+'</value_>')
+  $ack=New-TaggedWrite $inbox $echo (7423721+$phase) get_
+  $empty=New-TestNode "$framework.Variable.SequenceConstVector" ('<value_ type="float4">0,-4567123,0,'+(7543381+$phase)+'</value_>')
   $reset=New-VectorWrite $empty out_ $inbox
   $delay=New-Delay '0.1'
   $publish=New-TaggedWrite $local $own ($localTag+$phase)
-  Connect-Pins $p out_ $publish in_
+  $battle=New-TestNode 'Black.Sequence.Actor.SequenceActionGetBattleMode' ($isolated+'<updateStatusFlag_ type="bool">True</updateStatusFlag_><changeActivate_ type="bool">True</changeActivate_>')
+  $inBattle=New-Branch $battle bool_
+  $combatPose=New-TaggedWrite $local $own ($localTag+10000+$phase)
+  Connect-Pins $p out_ $battle in_
+  Connect-Pins $battle out_ $inBattle in_
+  Connect-Pins $inBattle true_ $combatPose in_
+  Connect-Pins $inBattle false_ $publish in_
+  Connect-Pins $combatPose out_ $r in_
   Connect-Pins $publish out_ $r in_
   Connect-Pins $r out_ $ack in_
   Connect-Pins $ack out_ $reset in_
@@ -261,7 +283,15 @@ function New-Phase($phase) {
   Connect-Pins $safe false_ $engage activateAndClose_
   $hold=New-Branch $idleCmp out_
   Connect-Pins $safe false_ $hold in_
-  Connect-Pins $hold false_ $capture in_
+  $face=New-Branch $faceCmp out_
+  $air=New-Branch $airCmp out_
+  Connect-Pins $hold false_ $face in_
+  Connect-Pins $face false_ $air in_
+  Connect-Pins $air false_ $capture in_
+  $aim=New-VectorWrite $target outputPin_ $faceGoal
+  $lift=New-VectorWrite $airTarget outputPin_ $airGoal
+  Connect-Pins $face true_ $aim in_
+  Connect-Pins $air true_ $lift in_
   $duration='0.098'
   $mode='True'
     $turn=New-TestNode 'Black.Sequence.Actor.SequenceActionActorRotationTarget' ('<Isolated_ type="bool">False</Isolated_><spendUpdate_ type="bool">True</spendUpdate_><onlyYAxis_ type="bool">True</onlyYAxis_><ownerUpdate_ type="bool">True</ownerUpdate_><timeOut_ type="float">'+$duration+'</timeOut_><maxRotateAngle_ type="float">360</maxRotateAngle_><targetAngle_ type="float">0</targetAngle_>')
@@ -273,7 +303,16 @@ function New-Phase($phase) {
   Connect-Pins $goal get_ $motion vector_
   Connect-Pins $capture out_ $motion in_
   Connect-Pins $release out_ $motion stop_
-  return @{hold=$hold;capture=$capture;turn=$turn;begin=$p;end=$check;reset=$reset;ack=$ack;move=$motion}
+    $airMove=New-TestNode 'Black.Sequence.Actor.SequenceActionActorMove' ('<Isolated_ type="bool">False</Isolated_><move_target_ value="0" type="enum">ACTOR_MOVE_CONTROL_POSITION</move_target_><acceleration_time_ type="float">0</acceleration_time_><uniform_time_ type="float">'+$duration+'</uniform_time_><deceleration_time_ type="float">0</deceleration_time_><move_only_flag_ type="bool">False</move_only_flag_><move_3d_flag_ type="bool">True</move_3d_flag_><velocity_clear_flag_ type="bool">False</velocity_clear_flag_><overwrite_flag_ type="bool">True</overwrite_flag_><overwrite_motion_ type="bool">'+$mode+'</overwrite_motion_><target_min_distance_ type="float">0.01</target_min_distance_><valueX_ type="float">0</valueX_><valueY_ type="float">0</valueY_><valueZ_ type="float">0</valueZ_><valueW_ type="float">0</valueW_>')
+    $faceTurn=New-TestNode 'Black.Sequence.Actor.SequenceActionActorRotationTarget' ('<Isolated_ type="bool">False</Isolated_><spendUpdate_ type="bool">True</spendUpdate_><onlyYAxis_ type="bool">True</onlyYAxis_><ownerUpdate_ type="bool">True</ownerUpdate_><timeOut_ type="float">'+$duration+'</timeOut_><maxRotateAngle_ type="float">360</maxRotateAngle_><targetAngle_ type="float">0</targetAngle_>')
+  Connect-Pins $party $puppet $faceTurn inValueOwner_
+  Connect-Pins $faceGoal get_ $faceTurn inValueTarget_
+  Connect-Pins $aim out_ $faceTurn in_
+  Connect-Pins $party $puppet $airMove inValue_
+  Connect-Pins $airGoal get_ $airMove vector_
+  Connect-Pins $lift out_ $airMove in_
+  Connect-Pins $release out_ $airMove stop_
+  return @{face=$face;air=$air;aim=$aim;lift=$lift;airMove=$airMove;faceTurn=$faceTurn;hold=$hold;capture=$capture;turn=$turn;begin=$p;end=$check;reset=$reset;ack=$ack;move=$motion}
 }
 $s1=New-Phase 0
 $s2=New-Phase 1
@@ -340,7 +379,15 @@ Assert-Links $request inPin_ @($joinSafe)
 Assert-Links $direct in_ @($second)
 foreach($side in $hostSide,$clientSide){
   foreach($phase in $side.a,$side.b){
-    Assert-Links $phase.capture in_ @($phase.hold)
+    Assert-Links $phase.face in_ @($phase.hold)
+    Assert-Links $phase.aim in_ @($phase.face)
+    Assert-Links $phase.faceTurn in_ @($phase.aim)
+    Assert-Links $phase.aim out_ @($phase.faceTurn)
+    Assert-Links $phase.air in_ @($phase.face)
+    Assert-Links $phase.lift in_ @($phase.air)
+    Assert-Links $phase.airMove in_ @($phase.lift)
+    if($phase.airMove.move_3d_flag_.InnerText -ne 'True'){throw 'Missing vertical motion'}
+    Assert-Links $phase.capture in_ @($phase.air)
     Assert-Links $phase.turn in_ @($phase.capture)
     Assert-Links $phase.move in_ @($phase.capture)
     Assert-Links $phase.move vector_ @($side.goal)
@@ -351,4 +398,5 @@ foreach($side in $hostSide,$clientSide){
 }
 "PASS shared role graph, guarded idle, $($edges/2) links, sibling integrity"
 }finally{$b.Dispose();$c.Dispose()}
+
 

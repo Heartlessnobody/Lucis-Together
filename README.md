@@ -1,4 +1,4 @@
-# Lucis Together 1.8
+# Lucis Together 1.9
 
 Two-player movement prototype for Final Fantasy XV Windows Edition. Both PCs use the same mod and overlay. The host controls Noctis. The joining player controls Gladio with the game's own camera. Each copy moves its local companion toward the other player's position.
 
@@ -6,13 +6,13 @@ Two-player movement prototype for Final Fantasy XV Windows Edition. Both PCs use
 
 - Both players need their own Steam installation on build 6575095, Flagrum 1.6.5 and a spare free-roam save with Noctis and Gladio. Use the same open, flat location outside combat. Start on foot as Noctis.
 - Use a trusted LAN or a private VPN with direct IPv4 connectivity. Choose windowed or borderless display mode. The clickable menu is a Windows overlay aligned with the game. Exclusive fullscreen can hide it.
-- This test synchronizes horizontal movement. Combat, quests, zones, terrain, idle facing, exact animation timing and saves are independent. Avoid vehicles, cutscenes, combat, ledges and saving. Do not use this with public matchmaking.
+- Movement includes sprint catch-up, stationary facing and experimental jump height on flat ground. Native jump animations, attacks, enemies, quests, zones, terrain and saves are independent. Avoid vehicles, cutscenes, slopes, ledges and saving. Do not use this with public matchmaking.
 - The bridge reads the active game's custom telemetry fields and writes a bounded command to the mod's own alternating inbox. Only run a build you trust.
 
 ## Install on both PCs
 
-1. Extract the entire LucisTogether-1.8.1.zip to a writable folder. Close FFXV and any older Lucis Together viewers or bridges.
-2. In Flagrum, remove the old Lucis Together entry if you have one. Install LucisTogether-1.8.fmod and enable it. Both roles are in this one file.
+1. Extract the entire LucisTogether-1.9.zip to a writable folder. Close FFXV and any older Lucis Together viewers or bridges.
+2. In Flagrum, remove the old Lucis Together entry if you have one. Install LucisTogether-1.9.fmod and enable it. Both roles are in this one file.
 3. Launch the game **through Flagrum**. Once the game window is open, run LucisTogether.exe from the extracted folder. Return to the game window. Press F8 to show or hide the menu.
 4. Load the spare save. You can select a role before loading. Return focus to the game so its clock advances. No mod changes are needed to switch roles on the next launch.
 
@@ -30,7 +30,7 @@ Two-player movement prototype for Final Fantasy XV Windows Edition. Both PCs use
 
 ## Reading the live panel
 
-The 1.8.1 overlay works with the 1.8 game mod and network protocol. If 1.8 is already installed, close the old overlay and replace only LucisTogether.exe between sessions. You can keep the other PC on 1.8.
+Both computers need version 1.9 of the mod and overlay. Generate a fresh LT9 invite. Older invites and 1.8 game fields are intentionally incompatible.
 
 After you select a role, return to the game. The panel stays at top left. F8 opens invite controls and shows the same counters.
 
@@ -43,11 +43,17 @@ After you select a role, return to the game. The panel stays at top left. F8 ope
 | Peer online | The network is working. Move closer on level ground or wait for movement confirmation. |
 | Movement linked | The local game echoed a movement command and the peer is sending fresh positions. Verify this on both screens. |
 
-Received counts accepted remote poses. Confirmed counts locally echoed movement or hold commands, not distance traveled. Counts are cumulative. A frozen count alone does not prove a current connection.
+RX counts authenticated peer poses. OK counts commands echoed by the game. ACK measures time until the peer acknowledges a pose, including both game update intervals. A stale link drops movement control after 400 ms and retries automatically. A local or peer battle suspends movement commands. A lost game script, player change or missing party member may still require a reload.
+
+## First 1.9 test
+
+1. Start with both characters still. Turn on the spot and verify the other screen settles without spinning. Take turns sprinting in a straight line and jumping on flat open ground. Jump height is estimated from a fast rise and landing. Check for visible vertical drift.
+2. Briefly interrupt the session by closing the joining overlay via F8 then Alt+F4 while the overlay has focus. Reopen the overlay and join with the same live host invite. A client already controlling Gladio can reattach. A restarted host generates a new invite.
+3. Optional local attack diagnostic on a spare save only. Leave the service station, enter a real low-risk encounter as Gladio and wait for the local battle indicator. Try a normal attack. Check whether Gladio remains controlled, draws his weapon and can hit an enemy. End the encounter and check for automatic recovery. Do not save. Damage and enemies are local, so each player must avoid danger independently.
 
 ## Disconnect or change roles
 
-Close the game without saving. The overlay exits with it. Closing just the overlay stops sending commands but does not switch the player back. Restart FFXV and the overlay for a new role or invite. Disable the mod in Flagrum before normal play.
+Close the game without saving. The overlay exits with it. Closing just the overlay stops sending commands but does not switch the player back. Restart both for a role change. A joining player can reopen the overlay for a fresh invite while Gladio remains active. Disable the mod in Flagrum before normal play.
 
 ## Troubleshooting
 
@@ -69,4 +75,5 @@ For the full package use the local game folder, the Flagrum 1.6.5 application di
 ```
 
 The generated player ZIP is under dist. The repository excludes game files, third-party dependencies, generated archives, logs and credentials. Do not commit a generated package to the source repository.
+
 

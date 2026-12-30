@@ -6,13 +6,13 @@ using System.Globalization;
 using System.Threading;
 using System.Runtime.InteropServices;
 
-// Only the alternating LT18 command vector is writable.
+// Only the alternating LT19 command vector is writable.
 class Party {
-    const float C=7543281,E=7423621,Idle=-4567123;
+    const float C=7543381,E=7423721,Idle=-4567123;
     static Slot inbox,echo;
     [DllImport("kernel32.dll")] static extern bool WriteProcessMemory(IntPtr h,long at,byte[] buffer,IntPtr size,out IntPtr count);
     static bool Submit(Process game,int phase,float[] d){
-        if(!(d[0]*d[0]+d[2]*d[2]<=0.303f && Math.Abs(d[1])<=999999 && d[1]!=0))return false;
+        if(!(d[0]*d[0]+d[2]*d[2]<=0.811f && Math.Abs(d[1])<=999999 && d[1]!=0))return false;
         byte[] bytes=new byte[12];Buffer.BlockCopy(d,0,bytes,0,12);
         IntPtr writer=OpenProcess(0x28,false,game.Id);
         if(writer==IntPtr.Zero)return false;
@@ -29,7 +29,7 @@ class Party {
     static Slot local;
     static float L=6517421;
     static long lastGame=-1;
-    static volatile int rx,commands;
+    static volatile int rx,commands,latency=-1; static volatile string activity="Idle"; static bool wasBattle,wasLinked;
     static volatile bool markers;
     static volatile string stage="Searching for game script";
     public static string State {
@@ -46,7 +46,7 @@ class Party {
         get {
             long last=Interlocked.Read(ref lastGame);
             string game=last<0?"No pose":timer.ElapsedMilliseconds-last>1200?"Paused":"Live";
-            return "Game  "+game+"     Received  "+rx+"     Confirmed  "+commands+"     F8  Menu";
+            return game+"   RX "+rx+"   OK "+commands+"   ACK "+(latency<0 || game!="Live"?"--":latency+"ms")+"   "+activity+"   F8";
         }
     }
 
@@ -58,11 +58,12 @@ class Party {
         if(!local.Sample() || local.phase!=phase || !echo.Sample() || echo.phase!=phase || !inbox.Sample() || inbox.phase!=phase){
             ready=false;pending=null;return;
         }
-        Pose me=new Pose{ms=p.ms,a=new float[]{local.x,local.y,local.z,p.a[3],p.a[4],p.a[5]}};
+        Pose me=new Pose{battle=local.battle,ms=p.ms,a=new float[]{local.x,local.y,local.z,p.a[3],p.a[4],p.a[5]}};
         if(p.ms-previous>400){link.Reset();pending=null;ready=false;}
         previous=p.ms;
         Interlocked.Exchange(ref lastGame,timer.ElapsedMilliseconds);
         if(joining && L==6517421){
+            if(local.battle){stage="End battle to join";pending=null;return;}
             stage="Verifying local game script";
             // Confirm the private inbox by echo before requesting the local switch.
             if(pending!=null && echo.y==pending[1] && echo.x==0 && echo.z==0){
@@ -85,13 +86,18 @@ class Party {
         }
         float[] d=link.Move(me,p,p.seq,ready?pending:null);
         pending=null;
-        rx=link.count;stage=!link.connected?(joining?"Waiting for host packets":"Waiting for player packets"):
+        latency=link.connected?link.ackMs:-1;
+        activity=link.gait;
+        if(link.connected!=wasLinked){wasLinked=link.connected;Log(wasLinked?"Peer live, reconnects="+link.resumes:"Peer timed out - releasing companion");}
+        if(local.battle!=wasBattle){wasBattle=local.battle;Log(wasBattle?"Native battle started":"Native battle ended");}
+        rx=link.count;stage=local.battle?"Local battle - sync paused":
+              link.connected && link.other.battle?"Peer battle - sync paused":!link.connected?(joining?"Waiting for host packets":"Waiting for player packets"):
               d==null?"Peer online - move closer":!ready || commands==0?"Peer online - checking commands":
               "Movement linked";
         if(p.seq%10==1)Log("tx="+p.seq+" rx="+link.count+" ack="+acknowledged+" local="+local.Values()+" replica="+p.a[0]+","+p.a[2]+(link.connected?" peer="+link.other.a[0]+","+link.other.a[2]+(d==null?" out of range":" paired"):" waiting for peer"));
         if(d!=null)Log("sample="+p.seq+" target="+link.other.a[0].ToString("R")+","+link.other.a[2].ToString("R")+" replica="+p.a[0].ToString("R")+","+p.a[2].ToString("R")+" ack="+acknowledged);if(d==null || timer.ElapsedMilliseconds-p.ms>75){ready=false;return;}
         if(acknowledged>=300 && ready){ready=false;acknowledged=0;return;}
-        if(!ready)d=new float[]{0,-p.seq,0};
+        if(!ready)d=new float[]{0,-(1+p.seq%990000),0};
         if(!Submit(game,phase,d)){Log("Inbox unavailable");ready=false;return;}
         pending=d;
     }
@@ -113,16 +119,23 @@ class Party {
         IntPtr count;
         return ReadProcessMemory(handle,addr,bytes,(IntPtr)size,out count) && count.ToInt64()==size;
     }
+    // A re-opened joining overlay may find Gladio already under local control.
+    static bool IsOwn(float tag){return tag==L || (joining && tag==6617421);}
+    static float LocalTag(float w){
+        if(w==L || w==L+1 || w==L+10000 || w==L+10001)return L;
+        if(joining && (w==6617421 || w==6617422 || w==6627421 || w==6627422))return 6617421;
+        return 0;
+    }
     class Slot {
         public long address;
-        public float tag,x,y,z;
+        public float tag,x,y,z; public bool battle;
         public int phase=-1, flips;
         public byte[] bytes=new byte[16];
         public bool Decode(){
             float w=BitConverter.ToSingle(bytes,12);
-            if(w!=tag && w!=tag+1)return false;
+            battle=IsOwn(tag) && (w==tag+10000 || w==tag+10001);if(battle)w-=10000;if(w!=tag && w!=tag+1)return false;
             x=BitConverter.ToSingle(bytes,0); y=BitConverter.ToSingle(bytes,4); z=BitConverter.ToSingle(bytes,8);
-            float limit=(tag==C || tag==E)?5000000:(tag==P || tag==L?1000000:3600);
+            float limit=(tag==C || tag==E)?5000000:(tag==P || IsOwn(tag)?1000000:3600);
             if(!(Math.Abs(x)<limit && Math.Abs(y)<limit && Math.Abs(z)<limit))return false;
             int next=(int)(w-tag);
             if(phase>=0 && next!=phase) flips++;
@@ -132,6 +145,16 @@ class Party {
         public bool Sample(){return Read(address,bytes,16) && Decode();}
         public string Values(){return x.ToString("R")+","+y.ToString("R")+","+z.ToString("R");}
     }
+    public static bool CheckMarkers(){
+        var s=new Slot{tag=6617421};
+        joining=true;
+        Buffer.BlockCopy(new float[]{21924,73,13725,6627421},0,s.bytes,0,16);
+        bool ok=LocalTag(6627421)==6617421 && s.Decode() && s.battle;
+        Buffer.BlockCopy(BitConverter.GetBytes(6617422f),0,s.bytes,12,4);
+        ok=ok && s.Decode() && !s.battle && s.flips==1;
+        joining=false;
+        return ok && LocalTag(6617421)==0 && LocalTag(6527422)==6517421 && LocalTag(7543281)==0;
+    }
     static bool Fresh(Slot p,Slot r,int last){
         return p.flips>=3 && r.flips>=3 && p.phase==r.phase && p.phase!=last;
     }
@@ -140,8 +163,8 @@ class Party {
         for(int i=15;i<length;i+=4){
             if(b[i]!=bp && b[i]!=br)continue;
             float w=BitConverter.ToSingle(b,i-3);
-            if(w!=P && w!=P+1 && w!=R && w!=R+1 && w!=C && w!=C+1 && w!=E && w!=E+1 && w!=L && w!=L+1)continue;
-            Slot s=new Slot{address=start+i-15,tag=w>=R?R:w>=C?C:w>=E?E:w>=L?L:P};
+            if(w!=P && w!=P+1 && w!=R && w!=R+1 && w!=C && w!=C+1 && w!=E && w!=E+1 && LocalTag(w)==0)continue;
+            Slot s=new Slot{address=start+i-15,tag=w>=R?R:w>=C?C:w>=E?E:w>=L?LocalTag(w):P};
             Buffer.BlockCopy(b,i-15,s.bytes,0,16);
             if(s.Decode() && slots.Count<2048)slots.Add(s);
         }
@@ -159,7 +182,7 @@ class Party {
                 int size=(int)Math.Min(data.Length,addr-a);
                 int previous=slots.Count;
                 if(Read(a,data,size))Candidates(data,size,a,slots);
-                if(slots.Count>previous && slots.Exists(s=>s.tag==P) && slots.Exists(s=>s.tag==R) && slots.Exists(s=>s.tag==C) && slots.Exists(s=>s.tag==E) && slots.Exists(s=>s.tag==L)
+                if(slots.Count>previous && slots.Exists(s=>s.tag==P) && slots.Exists(s=>s.tag==R) && slots.Exists(s=>s.tag==C) && slots.Exists(s=>s.tag==E) && slots.Exists(s=>IsOwn(s.tag))
                     && Confirm(slots,35,out pos,out rot)){
                     Array.Clear(data,0,data.Length);
                     return true;
@@ -169,7 +192,7 @@ class Party {
         }
         Array.Clear(data,0,data.Length);
         markers=slots.Count>0;int pc=slots.FindAll(s=>s.tag==P).Count;
-        Log("LT18 marker candidates P="+pc+" total="+slots.Count);
+        Log("LT19 marker candidates P="+pc+" total="+slots.Count);
         if(Confirm(slots,150,out pos,out rot))return true;
         if(pc>0 || slots.Count>0)Log("Markers present but no live pair yet. Retrying.");
         return false;
@@ -183,8 +206,8 @@ class Party {
                 foreach(Slot r in slots)if(r.tag==R && Fresh(p,r,-1)){
                                         var commands=slots.FindAll(s=>s.tag==C && s.flips>=3 && s.phase==p.phase && s.y==Idle && s.x==0 && s.z==0);
                     echo=slots.Find(s=>s.tag==E && s.flips>=3 && s.phase==p.phase && s.y==Idle && s.x==0 && s.z==0);
-                    local=slots.Find(s=>s.tag==L && s.flips>=3 && s.phase==p.phase);if(local==null || commands.Count!=1 || echo==null)continue;
-                    inbox=commands[0];pending=null;ready=false;
+                    local=slots.Find(s=>IsOwn(s.tag) && s.flips>=3 && s.phase==p.phase);if(local==null || commands.Count!=1 || echo==null)continue;
+                    L=local.tag;inbox=commands[0];pending=null;ready=false;
                     pos=p;rot=r;return true;
                 }
         }
@@ -214,7 +237,7 @@ class Party {
                 }
                 Thread.Sleep(8);
             }
-            output.Flush();Log("No fresh pair. Waiting for LT18.");
+            output.Flush();Log("No fresh pair. Waiting for LT19.");
             Thread.Sleep(2500);
         }
     }
@@ -245,4 +268,6 @@ class Party {
         }
     }
 }
+
+
 

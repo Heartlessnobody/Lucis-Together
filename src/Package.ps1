@@ -1,4 +1,4 @@
-param($FlagrumDir)
+﻿param($FlagrumDir)
 $ErrorActionPreference='Stop'
 Set-Location (Split-Path $PSScriptRoot)
 $lib=$FlagrumDir; Get-ChildItem $lib -Filter '*.dll' | Where-Object Name -match '^(Flagrum\.(Abstractions|Core)|Ionic|CommunityToolkit|K4os|Zstd|MemoryPack|Serilog|SixLabors)' | ForEach-Object {[Reflection.Assembly]::LoadFrom($_.FullName) | Out-Null}; [void][Reflection.Assembly]::LoadFrom("$lib\Flagrum.Application.dll"); $mm='Flagrum.Application.Features.ModManager'; 
@@ -32,7 +32,7 @@ $archive.Instructions.Add($instruction)
 }finally{$a.Dispose()}
 $meta=New-Object "$mm.Mod.FlagrumModMetadata"
 $meta.Guid='29ae83bf-9b10-4440-b90f-58319aaab051'
-$meta.Name="Lucis Together - Co-op 1.8"
+$meta.Name="Lucis Together - Co-op 1.9"
 $meta.Author='Lucis Together'
 $meta.Description='Start LucisTogether.exe on each PC. Requires Steam build 6575095. Enable before launch.'
 $meta.Readme='Use a spare on-foot free roam save with Noctis and Gladio outside battle. Keep Noctis on open level ground. Use matching areas on both PCs. Press F8 to Host or Join. Avoid quests and saving. Quit and disable the mod before regular play.'
@@ -47,12 +47,12 @@ $canvas.Clear([Drawing.Color]::FromArgb(14,25,43))
 $canvas.TextRenderingHint='AntiAliasGridFit'
 $canvas.DrawString('LUCIS',[Drawing.Font]::new('Georgia',54),[Drawing.Brushes]::White,38,57)
 $canvas.DrawString('TOGETHER',[Drawing.Font]::new('Georgia',54),[Drawing.Brushes]::White,38,135)
-$canvas.DrawString("CO-OP   /   1.8",[Drawing.Font]::new('Segoe UI',17),[Drawing.Brushes]::Turquoise,48,253)
+$canvas.DrawString("CO-OP   /   1.9",[Drawing.Font]::new('Segoe UI',17),[Drawing.Brushes]::Turquoise,48,253)
 $img.Save($mod.ThumbnailPath,[Drawing.Imaging.ImageFormat]::Png)
 $canvas.Dispose();$img.Dispose()
 $pack=New-Object "$mm.Mod.FlagrumModPack"
 $pack.Mods.Add($mod)
-$path="$pwd\dist\LucisTogether-1.8.fmod"
+$path="$pwd\dist\LucisTogether-1.9.fmod"
 $pack.Write($path)
 Add-Type -CompilerOptions "/nowarn:1701" -ReferencedAssemblies "$lib\Flagrum.Abstractions.dll" -TypeDefinition 'using Flagrum.Abstractions.ModManager.Instructions;
 public class ReadOnlyFactory:IModBuildInstructionFactory{
@@ -88,3 +88,4 @@ $build=[ordered]@{
   Fragment=(Get-FileHash "$pwd/work/check-native.ffg").Hash
 }
 $build | ConvertTo-Json | Set-Content work/NativeBuild.json
+

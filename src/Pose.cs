@@ -6,7 +6,7 @@ using System.Collections.Generic;
 using System.Threading;
 
 internal class Pose {
-    public long ms;
+    public long ms; public bool battle;
     public int seq;
     public float[] a=new float[6];
     public static Pose Parse(string row,int seq){
@@ -50,4 +50,5 @@ internal class Pose {
         }
     }
 }
+
 
