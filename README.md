@@ -1,4 +1,4 @@
-﻿# Lucis Together 1.8
+# Lucis Together 1.8
 
 Two-player movement prototype for Final Fantasy XV Windows Edition. Both PCs use the same mod and overlay. The host controls Noctis. The joining player controls Gladio with the game's own camera. Each copy moves its local companion toward the other player's position.
 
@@ -11,7 +11,7 @@ Two-player movement prototype for Final Fantasy XV Windows Edition. Both PCs use
 
 ## Install on both PCs
 
-1. Extract the entire LucisTogether-1.8.zip to a writable folder. Close FFXV and any older Lucis Together viewers or bridges.
+1. Extract the entire LucisTogether-1.8.1.zip to a writable folder. Close FFXV and any older Lucis Together viewers or bridges.
 2. In Flagrum, remove the old Lucis Together entry if you have one. Install LucisTogether-1.8.fmod and enable it. Both roles are in this one file.
 3. Launch the game **through Flagrum**. Once the game window is open, run LucisTogether.exe from the extracted folder. Return to the game window. Press F8 to show or hide the menu.
 4. Load the spare save. You can select a role before loading. Return focus to the game so its clock advances. No mod changes are needed to switch roles on the next launch.
@@ -27,6 +27,23 @@ Two-player movement prototype for Final Fantasy XV Windows Edition. Both PCs use
 1. Paste the complete invite in **Invite code**. Click **Join / Gladio**. The adapter selector only applies to hosting.
 2. Keep FFXV focused and wait for the native player change. Discovery and the fallback can take several seconds. Check F8 for **Gladio / Connected**.
 3. When both players are connected, take turns walking a short line, stopping and turning. Confirm each screen shows the other player's movement. Stay within 12 game units on level ground.
+
+## Reading the live panel
+
+The 1.8.1 overlay works with the 1.8 game mod and network protocol. If 1.8 is already installed, close the old overlay and replace only LucisTogether.exe between sessions. You can keep the other PC on 1.8.
+
+After you select a role, return to the game. The panel stays at top left. F8 opens invite controls and shows the same counters.
+
+| Panel | Meaning |
+| --- | --- |
+| Searching or no script data | No local poses yet. Use Flagrum, load free roam and keep the game focused. If the message persists after loading, restart through Flagrum. |
+| Switching to Gladio | The local character change was requested. No poses are sent until Gladio is verified. |
+| Game updates stopped | The local pose went stale. Resume gameplay and check your party. |
+| Waiting for player or host packets | The local game is updating. No fresh authenticated peer pose has arrived. Check both panels before changing network settings. |
+| Peer online | The network is working. Move closer on level ground or wait for movement confirmation. |
+| Movement linked | The local game echoed a movement command and the peer is sending fresh positions. Verify this on both screens. |
+
+Received counts accepted remote poses. Confirmed counts locally echoed movement or hold commands, not distance traveled. Counts are cumulative. A frozen count alone does not prove a current connection.
 
 ## Disconnect or change roles
 
@@ -52,3 +69,4 @@ For the full package use the local game folder, the Flagrum 1.6.5 application di
 ```
 
 The generated player ZIP is under dist. The repository excludes game files, third-party dependencies, generated archives, logs and credentials. Do not commit a generated package to the source repository.
+

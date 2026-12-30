@@ -20,11 +20,13 @@ sealed class Lobby : Form {
     [StructLayout(LayoutKind.Sequential)] struct RECT{public int l,t,r,b;}
     static Color bg=Color.FromArgb(12,21,38), aqua=Color.FromArgb(111,230,214), pale=Color.FromArgb(176,198,219);
     readonly Process game;
-    readonly System.Windows.Forms.Timer tick=new System.Windows.Forms.Timer{Interval=100};
+    readonly System.Windows.Forms.Timer tick=new System.Windows.Forms.Timer{Interval=40};
     ComboBox adapter=new ComboBox();
     TextBox code=new TextBox();
     Label info,sub;
     Button host,join,copy,back;
+    readonly LinkStrip strip=new LinkStrip();
+    string role="";
     bool keyDown,expanded=true,started;
     string invite;
     volatile string failure;
@@ -41,7 +43,7 @@ sealed class Lobby : Form {
         AutoScaleMode=AutoScaleMode.None;ClientSize=new Size(520,388);BackColor=bg;
         DoubleBuffered=true;ShowInTaskbar=false;StartPosition=FormStartPosition.Manual;
         Font=new Font("Segoe UI",11);KeyPreview=true;
-        TextAt("L U C I S    T O G E T H E R      /      1.8",22,13,aqua);
+        TextAt("L U C I S    T O G E T H E R      /      1.8.1",22,13,aqua);
         TextAt("Party session",48,29,Color.White);
         sub=TextAt("Host on your LAN or paste an invite to join.",94,15,pale);
         adapter.SetBounds(28,132,464,32);adapter.DropDownStyle=ComboBoxStyle.DropDownList;
@@ -58,7 +60,7 @@ sealed class Lobby : Form {
         Controls.Add(code);
         host=ActionAt("Host    /    Noctis",28,250,224,true,delegate{StartRole(false);});
         join=ActionAt("Join    /    Gladio",268,250,224,false,delegate{StartRole(true);});
-        copy=ActionAt("Copy invite",28,250,224,true,delegate{try{Clipboard.SetText(invite);sub.Text="Invite copied. Send it privately to your friend.";}catch{sub.Text="Select the code and press Ctrl+C.";}});
+        copy=ActionAt("Copy invite",28,250,224,true,delegate{try{Clipboard.SetText(invite);copy.Text="Copied";}catch{sub.Text="Select the code and press Ctrl+C.";}});
         back=ActionAt("Return to game",268,250,224,false,delegate{Collapse();});
         copy.Visible=back.Visible=false;
         info=TextAt("Use the same open area on both saves.",309,15,Color.White);
@@ -88,7 +90,7 @@ sealed class Lobby : Form {
             invite=guest?code.Text.Trim():NewInvite(adapter.Text.Split(' ')[0]);
             var parts=Decode(invite);
             var wire=new PartyLink(guest,parts[1],parts[2]);
-            started=true;
+            role=guest?"JOIN":"HOST";started=true;
             code.Text=invite;code.ReadOnly=true;adapter.Enabled=false;
             host.Visible=join.Visible=false;back.Visible=true;copy.Visible=!guest;
             sub.Text=guest?"Joining as Gladio. Return to the game to switch.":"Hosting as Noctis. Share the code privately.";
@@ -108,13 +110,19 @@ sealed class Lobby : Form {
         bool down=(GetAsyncKeyState(119)&0x8000)!=0;
         if(focused && down && !keyDown){if(expanded)Collapse();else expanded=true;}
         keyDown=down;
+        RECT bounds;
+        if(started && !expanded && focused && w!=IntPtr.Zero && !IsIconic(w) && GetWindowRect(w,out bounds)){
+            strip.Location=new Point(bounds.l+24,bounds.t+50);
+            strip.UpdateText(role,Party.State,failure);
+            if(!strip.Visible)strip.Show();
+        }else if(strip.Visible)strip.Hide();
         if(!expanded || !focused || w==IntPtr.Zero || IsIconic(w)){if(Visible)Hide();return;}
         RECT r;if(!GetWindowRect(w,out r))return;
         Location=new Point((r.l+r.r-Width)/2,(r.t+r.b-Height)/2);
-        if(started)info.Text=failure??Party.State;
+        if(started){info.Text=failure??Party.State;if(failure==null)sub.Text=Party.Details;}
         if(!Visible){TopMost=true;Show();Activate();}
     }
-    protected override void OnFormClosed(FormClosedEventArgs e){Party.Stop=true;tick.Stop();Application.ExitThread();base.OnFormClosed(e);}
+    protected override void OnFormClosed(FormClosedEventArgs e){Party.Stop=true;tick.Stop();strip.Dispose();Application.ExitThread();base.OnFormClosed(e);}
     [STAThread] static int Main(string[] args){
         SetProcessDPIAware();Application.EnableVisualStyles();
         Directory.SetCurrentDirectory(AppDomain.CurrentDomain.BaseDirectory);
@@ -129,3 +137,4 @@ sealed class Lobby : Form {
         return 0;
     }
 }
+

@@ -28,7 +28,28 @@ class Party {
     static PartyLink link;
     static Slot local;
     static float L=6517421;
-    public static volatile string State="Waiting for free roam";
+    static long lastGame=-1;
+    static volatile int rx,commands;
+    static volatile bool markers;
+    static volatile string stage="Searching for game script";
+    public static string State {
+        get {
+            long last=Interlocked.Read(ref lastGame);
+            long age=timer.ElapsedMilliseconds-last;
+            if(last<0)return markers?"Script found, waiting for updates":timer.ElapsedMilliseconds<15000?"Searching for game script":"No script data - check Flagrum";
+            if(stage=="Switching to Gladio" && age<30000)return stage;
+            if(age>1200)return "Game updates stopped";
+            return stage;
+        }
+    }
+    public static string Details {
+        get {
+            long last=Interlocked.Read(ref lastGame);
+            string game=last<0?"No pose":timer.ElapsedMilliseconds-last>1200?"Paused":"Live";
+            return "Game  "+game+"     Received  "+rx+"     Confirmed  "+commands+"     F8  Menu";
+        }
+    }
+
     public static volatile bool Stop;
     static bool joining;
     static long previous=-1000;
@@ -40,11 +61,13 @@ class Party {
         Pose me=new Pose{ms=p.ms,a=new float[]{local.x,local.y,local.z,p.a[3],p.a[4],p.a[5]}};
         if(p.ms-previous>400){link.Reset();pending=null;ready=false;}
         previous=p.ms;
+        Interlocked.Exchange(ref lastGame,timer.ElapsedMilliseconds);
         if(joining && L==6517421){
+            stage="Verifying local game script";
             // Confirm the private inbox by echo before requesting the local switch.
             if(pending!=null && echo.y==pending[1] && echo.x==0 && echo.z==0){
                 if(Submit(game,phase,new float[]{0,999999,0})){
-                    State="Switching to Gladio";
+                    stage="Switching to Gladio";Log(stage);
                     L=6617421;pending=null;ready=false;
                 }
             }else{
@@ -58,13 +81,13 @@ class Party {
             bool ok=echo.y==pending[1] && echo.x==pending[0] && echo.z==pending[2];
             if(ok && !ready)Log("Command echo verified");
             if(!ok)Log("Missing echo "+pending[1]);
-            ready=ok;if(ok && echo.y>0)acknowledged++;
+            ready=ok;if(ok && echo.y>0){acknowledged++;commands++;}
         }
         float[] d=link.Move(me,p,p.seq,ready?pending:null);
         pending=null;
-        State=!link.connected?(joining?"Gladio  /  Waiting for host":"Noctis  /  Waiting for player"):
-              d==null?"Move closer on level ground":!ready?"Checking movement link":
-              (joining?"Gladio":"Noctis")+"  /  Connected";
+        rx=link.count;stage=!link.connected?(joining?"Waiting for host packets":"Waiting for player packets"):
+              d==null?"Peer online - move closer":!ready || commands==0?"Peer online - checking commands":
+              "Movement linked";
         if(p.seq%10==1)Log("tx="+p.seq+" rx="+link.count+" ack="+acknowledged+" local="+local.Values()+" replica="+p.a[0]+","+p.a[2]+(link.connected?" peer="+link.other.a[0]+","+link.other.a[2]+(d==null?" out of range":" paired"):" waiting for peer"));
         if(d!=null)Log("sample="+p.seq+" target="+link.other.a[0].ToString("R")+","+link.other.a[2].ToString("R")+" replica="+p.a[0].ToString("R")+","+p.a[2].ToString("R")+" ack="+acknowledged);if(d==null || timer.ElapsedMilliseconds-p.ms>75){ready=false;return;}
         if(acknowledged>=300 && ready){ready=false;acknowledged=0;return;}
@@ -145,7 +168,7 @@ class Party {
             if(Stop || game.HasExited)return false;
         }
         Array.Clear(data,0,data.Length);
-        int pc=slots.FindAll(s=>s.tag==P).Count;
+        markers=slots.Count>0;int pc=slots.FindAll(s=>s.tag==P).Count;
         Log("LT18 marker candidates P="+pc+" total="+slots.Count);
         if(Confirm(slots,150,out pos,out rot))return true;
         if(pc>0 || slots.Count>0)Log("Markers present but no live pair yet. Retrying.");
@@ -213,7 +236,7 @@ class Party {
                 try{
                     using(status=new StreamWriter("Session.log",false))
                     using(var output=new StreamWriter("Movement.csv",false)){
-                        status.AutoFlush=true;
+                        status.AutoFlush=true;Log(client?"JOIN - looking for local script":"HOST - looking for local script");
                         output.WriteLine("ms,phase,remote_x,remote_y,remote_z,local_pitch,local_yaw,local_roll");
                         Capture(game,output);
                     }
@@ -222,3 +245,4 @@ class Party {
         }
     }
 }
+

@@ -8,8 +8,8 @@ Set-Location $PSScriptRoot
 ./src/Graph.ps1 $GameDir $FlagrumDir $WriterPath
 ./src/Package.ps1 $FlagrumDir
 $files=@('dist/LucisTogether.exe','dist/LucisTogether-1.8.fmod','README.md')
-Compress-Archive -LiteralPath $files -DestinationPath dist/LucisTogether-1.8.zip -Force
-$zip=[IO.Compression.ZipFile]::OpenRead("$PSScriptRoot/dist/LucisTogether-1.8.zip")
+Compress-Archive -LiteralPath $files -DestinationPath dist/LucisTogether-1.8.1.zip -Force
+$zip=[IO.Compression.ZipFile]::OpenRead("$PSScriptRoot/dist/LucisTogether-1.8.1.zip")
 try{
   if($zip.Entries.Count -ne 3){throw 'Unexpected release contents'}
   foreach($name in $files){
@@ -21,3 +21,4 @@ try{
   }
 }finally{$zip.Dispose()}
 'PASS player ZIP readback'
+
