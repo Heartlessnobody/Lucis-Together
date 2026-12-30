@@ -41,14 +41,14 @@ The Flagrum mod is unchanged. The overlay refused to start with two games runnin
 
 ## Before starting
 
-1. Close the game. Run `LowGraphics.ps1`. It copies the save folder, then sets 1280x720 windowed at 30 FPS and half render resolution. `-Restore` undoes the settings. The lowest valid value of some settings is a guess. If the game rejects the file, restore it.
+1. Check that the 1.9.1 mod, not an LT test build, is enabled in Flagrum. Close the game. Run `LowGraphics.ps1`. It copies the save folder, then sets 1280x720 windowed at 30 FPS and half render resolution. `-Restore` undoes the settings. The lowest valid value of some settings is a guess. If the game rejects the file, restore it.
 2. Copy the game's `datas\patch` folder somewhere safe.
 3. Turn off autosave in the game's options. Do not save in either copy, because they share one save folder.
 4. Build the overlay from this branch with `BuildUI.ps1`. The released 1.9.1 executable does not have these options.
 
 ## Test 1, one copy
 
-Launch through Flagrum, load free roam on open level ground, then run:
+Launch with the Flagrum command from test 3, load free roam on open level ground, then run:
 
     ./tools/two-copies/CheckBackground.ps1 -App <LucisTogether.exe>
 
@@ -70,7 +70,11 @@ If the second copy is refused, stop. Do not patch the game or replace Steam file
 
    To remove it later, use `cmd /c rmdir E:\LucisSecond`. Do not delete it recursively.
 2. In Flagrum, add a second FFXV profile whose game path is `E:\LucisSecond\ffxv_s.exe`. **Do not enable, disable, install or reset mods in this profile.** It writes to the same patch folder as the first.
-3. Launch from the first profile, switch to the second and launch again. Load the same spare save in both.
+3. With the first profile selected in Flagrum, start copy one with the command below. Switch Flagrum to the second profile, close Flagrum, and run the same command for copy two. Load the same spare save in both.
+
+       Start-Process <Flagrum folder>\Flagrum.exe -ArgumentList '--launch' -WorkingDirectory <Flagrum folder>
+
+   The working folder matters. On the test PC, Flagrum's own launch button gives a Steam API error and loads no mods, while a shortcut with this command and folder works. The likely reason is that the folder holds `steam_appid.txt`, which the game inherits.
 4. Run `LinkCopies.ps1 -App <LucisTogether.exe>`, adding `-KeepActive` if test 1 needed it. The older copy hosts as Noctis. The newer one becomes Gladio.
 5. Walk in one window, then the other. Each companion should follow the other window's player.
 
