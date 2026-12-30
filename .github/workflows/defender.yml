@@ -1,0 +1,22 @@
+name: Defender scan
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Build
+        shell: pwsh
+        run: ./BuildUI.ps1
+      - name: Scan this build and the published release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./tests/DefenderScan.ps1 -Release v1.9.1
