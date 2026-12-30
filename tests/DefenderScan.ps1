@@ -13,8 +13,17 @@ $pref=Get-MpPreference
 foreach($path in $pref.ExclusionPath){Remove-MpPreference -ExclusionPath $path}
 Set-MpPreference -MAPSReporting Advanced -SubmitSamplesConsent NeverSend -CloudBlockLevel Default -DisableArchiveScanning $false
 try{Update-MpSignature}catch{"Signature update: $_"}
+# The update restarts Defender, and its commands fail until it is back.
+$state=$null
+for($i=0;$i -lt 30 -and !($state -and $state.AMServiceEnabled);$i++){
+    Start-Sleep 10
+    try{Start-Service WinDefend -ErrorAction Stop}catch{}
+    try{$state=Get-MpComputerStatus -ErrorAction Stop}catch{"Waiting for Defender: $_"}
+}
+if(!$state){throw 'Defender did not come back after its update.'}
+$mp=Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform\*\MpCmdRun.exe" -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1 -ExpandProperty FullName
+if(!$mp){$mp="$env:ProgramFiles\Windows Defender\MpCmdRun.exe"}
 & $mp -ValidateMapsConnection
-$state=Get-MpComputerStatus
 "Engine $($state.AMEngineVersion), signatures $($state.AntivirusSignatureVersion), real-time $($state.RealTimeProtectionEnabled), service $($state.AMServiceEnabled)"
 if(!$state.AMServiceEnabled){throw 'Defender is not running, so a scan would prove nothing.'}
 $failed=$false
