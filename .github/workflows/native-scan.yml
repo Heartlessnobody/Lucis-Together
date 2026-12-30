@@ -1,0 +1,60 @@
+name: DLL Defender scan
+on:
+  push:
+    branches: [claude/project-thread-ecu54j]
+permissions:
+  contents: read
+env:
+  NATIVE_REF: claude/project-thread-91ybca
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ env.NATIVE_REF }}
+          persist-credentials: false
+      - run: git log -1 --format='Building %H %s'
+      - run: sudo apt-get update -q && sudo apt-get install -yq g++-mingw-w64-x86-64-posix
+      - run: sh native/build.sh && sha256sum native/out/*
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: native
+          path: native/out
+  scan:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: native
+          path: native
+      - name: Scan the DLL and a ZIP of it
+        shell: pwsh
+        run: |
+          Compress-Archive native/dinput8.dll native/LucisTogether-native.zip
+          ./tests/DefenderScan.ps1 native/dinput8.dll,native/LucisTogether-native.zip
+      - name: Run the DLL in the stand-in game with real-time protection on
+        if: always()
+        shell: pwsh
+        run: |
+          $dir="$env:RUNNER_TEMP\game";New-Item -ItemType Directory $dir |Out-Null
+          Copy-Item native/ffxv_s.exe,native/dinput8.dll $dir
+          Set-Content "$dir\dinput8.dll" -Stream Zone.Identifier -Value "[ZoneTransfer]`nZoneId=3"
+          Set-Content "$dir\LucisTogether.ini" "[LucisTogether]`r`nCheckGame=0`r`nMode=probe`r`nSecondCopy=1" -Encoding Ascii
+          "Real-time protection: $((Get-MpComputerStatus).RealTimeProtectionEnabled)"
+          Push-Location $dir;./ffxv_s.exe --seconds 18 --import 1 --ballast 512 | Select-Object -Last 3;Pop-Location
+          Start-Sleep 20
+          $log=if(Test-Path "$dir\LucisTogether.log"){Get-Content "$dir\LucisTogether.log" -Raw}
+          $log
+          $found=Get-MpThreatDetection | Where-Object {"$($_.Resources)" -notmatch 'eicar'}
+          $found | Format-List ThreatID,Resources,ProcessName
+          if($found -or !(Test-Path "$dir\dinput8.dll")){Get-MpThreat | Format-List ThreatName,ThreatID;throw 'Defender flagged the DLL.'}
+          if($log -notmatch 'PROBE PASS'){throw 'The probe did not pass.'}
+          'PASS probe ran and Defender stayed quiet'
+          $global:LASTEXITCODE=0
