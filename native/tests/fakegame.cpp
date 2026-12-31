@@ -87,7 +87,19 @@ static DWORD WINAPI menuThread(void* opens) { // each menu: closed, first page, 
     }
 }
 
+// The way FFXV finds its saves: below USERPROFILE. Prints the first bytes of each slot, and saves into slot 2 as an autosave would.
+static void story(bool write) {
+    char home[512]{}, at[1024], b[17]{}; GetEnvironmentVariableA("USERPROFILE", home, sizeof home);
+    for (int i = 0; i < 3; i++) {
+        snprintf(at, sizeof at, "%s\\Documents\\My Games\\FINAL FANTASY XV\\Steam\\76561197960265729\\savestorage\\gameplay\\slot%d", home, i); if (write && i == 2) CreateDirectoryA(at, nullptr);
+        strcat(at, "\\gameplay0.save"); memset(b, 0, sizeof b);
+        if (write && i == 2) { if (FILE* f = fopen(at, "wb")) { fputs("AUTOSAVE", f); fclose(f); } }
+        if (FILE* f = fopen(at, "rb")) { fread(b, 1, 16, f); fclose(f); printf("SLOT%d %s\n", i, b); }
+    }
+}
+
 int main(int c, char** v) {
+    if (option(c, v, "--story", 0)) { setvbuf(stdout, nullptr, _IONBF, 0); LoadLibraryW(L"steam_api64.dll"); LoadLibraryW(L"flagrum\\Drautos.dll"); story(option(c, v, "--autosave", 0) != 0); }
     stealAt = option(c, v, "--steal", 0);
     if (const int h = option(c, v, "--window", 0)) CreateThread(nullptr, 0, windowThread, reinterpret_cast<void*>(INT_PTR(h)), 0, nullptr);
     setvbuf(stdout, nullptr, _IONBF, 0);
@@ -120,8 +132,8 @@ int main(int c, char** v) {
     const bool mod2 = option(c, v, "--mod2", 0) != 0, requests = option(c, v, "--requests", 1) != 0, directs = option(c, v, "--direct", 1) != 0, events = option(c, v, "--events", 1) != 0;
     const int features = option(c, v, "--features", 59), stuck = option(c, v, "--stuck", 0), out = option(c, v, "--out", 0); // out: the second from which Gladio walks out
     bool whole = true; int undo = option(c, v, "--undo", 0); // stuck: past this x, a character taken directly stops answering
-    // --story: the second from which the story leaves only --story-party. --insist: how often it takes them out again.
-    int party = option(c, v, "--party", 15), partyTo = 0, partyAt = -1, insist = option(c, v, "--insist", 0), insistAt = -1; const int story = option(c, v, "--story", 0), storyParty = option(c, v, "--story-party", 1);
+    // --solo: the second from which the story leaves only --solo-party. --insist: how often it takes them out again.
+    int party = option(c, v, "--party", 15), partyTo = 0, partyAt = -1, insist = option(c, v, "--insist", 0), insistAt = -1; const int story = option(c, v, "--solo", 0), storyParty = option(c, v, "--solo-party", 1);
     const int menuAt = option(c, v, "--menu-at", 0), menuTo = option(c, v, "--menu-to", 0), deaf = option(c, v, "--deaf", 0); // deaf: the second from which every change is ignored
     int player = option(c, v, "--player", 0), stale = 0, lane = 1, changeAt = -1, changeTo = 0;
     Actor cast[4] = {{100, 73, 200, 37}, {102, 73, 200, 0}, {101, 73, 202, 0}, {99, 73, 202, 0}};

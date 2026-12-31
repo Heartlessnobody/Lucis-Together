@@ -6,6 +6,7 @@
 #include "bridge.h"
 #include "menus.h"
 #include "roster.h"
+#include "story.h"
 #include "ui_draw.h"
 #include "ui_pad.h"
 #include <iphlpapi.h>
@@ -24,13 +25,15 @@ class Lobby {
     // Positions are those of FFXV's menus on a 1280x720 screen. Everything scales with the game's height.
     static constexpr float RowX = 64, RowY = 142, RowW = 402, RowH = 27.5f, RowStep = 31.3f, PlateY = 540;
     enum { InviteId = 10, NameId = 12, Tick = 1, PadTick = 2, Hotkey = 1, Tray = WM_APP + 1, Draw = WM_APP + 2, MenuOpen = 20, MenuEnd = 21 };
-    enum Target { None = -1, HostB, JoinB, InviteE, NameE, NetB, BackB, CopyB, GoB, EndB, Pick0, Pick3 = Pick0 + 3, NetPrev, NetNext, Yes, No, Count };
+    enum Target { None = -1, HostB, JoinB, InviteE, NameE, NetB, BackB, CopyB, GoB, StoryB, EndB, Pick0, Pick3 = Pick0 + 3, NetPrev, NetNext, Yes, No, Count };
     struct Address { std::string ip; std::wstring name; };
     HINSTANCE module_{}; HWND window_{}, panel_{}, entry_{}, invite_{}, name_{}, game_{};
     ui::Canvas ui_; ui::Sheet page_, strip_, line_; Pad pad_;
     std::vector<Address> addresses_; int address_{};
     const wchar_t* ini_ = L""; std::string saved_;
-    char blocked_[128]{}, box_[160]{}; bool asking_{};         // box_: text of the open dialog. asking_: it offers to leave
+    enum Question { Told, Quit, Give, Restart };
+    char blocked_[160]{}, box_[200]{}; int asking_{};          // box_: text of the open dialog. asking_: the Question it asks, 0 for a plain notice
+    char tale_[120]{}; bool offered_{}, met_{}, resumed_{};    // tale_: news about the shared story. offered_: its question was shown. met_: the host was asked. resumed_: joined again after the restart
     View view_{}; int64_t since_{}, unsteady_{}, copiedAt_ = -9999, startedAt_{};
     std::string drawn_, shown_, lined_;                                // what the panel and the menu last showed
     float scale_ = 1, wide_ = 1280; bool open_{}, started_{}, join_{}, gladio_{}, hotkey_{}, loopback_{}, seen_{}, dirty_{};
@@ -46,8 +49,7 @@ class Lobby {
     // ---- layout ---------------------------------------------------------
     std::vector<int> rows() const {
         if (!started_) return {HostB, JoinB, InviteE, NameE, NetB, BackB};
-        if (join_ && view_.canGo) return {BackB, GoB, EndB};
-        if (join_) return {BackB, EndB};
+        if (join_) { std::vector<int> r{BackB}; if (view_.canGo) r.push_back(GoB); if (view_.live && (story.on() || (view_.state == State::Title && view_.fresh))) r.push_back(StoryB); r.push_back(EndB); return r; }
         return {BackB, CopyB, EndB};
     }
     float plateX(int i) const { return wide_ - 1280 + 541 + 199.f * float(i); }
@@ -67,6 +69,7 @@ class Lobby {
         const RECT r = rect(t); if (r.right <= r.left) return false;
         if (t == BackB) return true;
         if (blocked_[0]) return false;
+        if (t == StoryB) { const auto g = share.guest(); return g != Share::Guest::Asking && g != Share::Guest::Getting; }
         if (t == HostB) return !gladio_ && !addresses_.empty();
         if (t == NetB || t == NetPrev || t == NetNext) return !gladio_ && addresses_.size() > 1;
         if (t >= Pick0 && t <= Pick3) return started_;
@@ -80,7 +83,7 @@ class Lobby {
     // ---- painting -------------------------------------------------------
     const char* label(int t) const {
         switch (t) { case HostB: return "Host a session"; case JoinB: return "Join a friend"; case InviteE: return "Invite"; case NameE: return "Your name"; case NetB: return "Network";
-                     case BackB: return started_ ? "Resume" : "Return to game"; case CopyB: return "Copy invite"; case GoB: return "Go to your friend"; case EndB: return "Leave session"; default: return ""; }
+                     case BackB: return started_ ? "Resume" : "Return to game"; case CopyB: return "Copy invite"; case GoB: return "Go to your friend"; case StoryB: return story.on() ? "Newest save" : "Join their story"; case EndB: return "Leave session"; default: return ""; }
     }
     std::string help(int t) const {
         if (blocked_[0]) return blocked_;
@@ -91,12 +94,13 @@ class Lobby {
         }
         switch (t) {
         case HostB: return gladio_ ? "Restart FFXV to host. You are Gladiolus until then." : addresses_.empty() ? "No private network found. Connect to one first." : "Start a session and invite a friend. You begin as Noctis.";
-        case JoinB: return "Copy the invite first. At the main menu, any open world save will do: you are taken to your friend.";
+        case JoinB: return "Copy the invite first. Join from the main menu to play in your friend's story.";
         case InviteE: return "Type or paste your friend's invite here, if you can't copy it.";
         case NameE: return "Choose the name your friend sees.";
         case BackB: return started_ ? "Continue playing. Your session stays open." : "Close this menu and play alone.";
         case CopyB: return "Copy the invite and send it to your friend privately.";
         case GoB: return "FFXV loads the world again beside your friend, and stops saving on this PC.";
+        case StoryB: return story.on() ? "Ask your friend for their newest save. Then load it at the main menu." : "Play from a copy of your friend's save. Your own saves stay as they are.";
         case EndB: return "End co-op and go back to playing alone.";
         }
         return "";
@@ -156,17 +160,17 @@ class Lobby {
     }
     void paintDialog() {
         const float x = wide_ / 2 - 300, y = 278; ui_.dialog(x, y, 600, 154); ui_.text(box_, x + 62, y + 30, 476, ui::Menu, 15, ui::White, ui::Left, true, 70);
-        for (int t : {Yes, No}) if (usable(t)) { float rx, ry, w, h; place(t, rx, ry, w, h); if (focus_ == t) ui_.glow(rx, ry + h / 2, w); ui_.text(t == Yes ? "Leave" : asking_ ? "Stay" : "Close", rx, ry + h / 2, w, ui::Menu, 15, focus_ == t ? ui::White : ui::Soft, ui::Centre); if (focus_ == t) ui_.hand(rx + 36, ry + h / 2); }
+        for (int t : {Yes, No}) if (usable(t)) { float rx, ry, w, h; place(t, rx, ry, w, h); if (focus_ == t) ui_.glow(rx, ry + h / 2, w); ui_.text(t == Yes ? (asking_ == Give ? "Send a copy" : asking_ == Restart ? "Restart" : "Leave") : !asking_ ? "Close" : asking_ == Quit ? "Stay" : "Not now", rx, ry + h / 2, w, ui::Menu, 15, focus_ == t ? ui::White : ui::Soft, ui::Centre); if (focus_ == t) ui_.hand(rx + 36, ry + h / 2); }
     }
     // Everything the menu shows, to skip drawing when nothing changed.
     std::string content() const {
         char k[512]; snprintf(k, sizeof k, "%d|%d|%d|%s|%d|%d|%d|%d|%d|%d|%d|%d|%s|%d|%d|%d|%d|%d|", focus_, started_, address_, box_, int(view_.state), int(view_.metres), int(view_.climb), int(view_.bearing / 4), signalBars(view_), view_.live + 2 * view_.placed,
             now() - copiedAt_ < 4000, writing() ? int(now() / 500 % 2) : 2, view_.friendName, myCharacter(), friendCharacter(), pad_.present(), gladio_, started_ ? int((now() - startedAt_) / 1000) : 0);
-        return k + textOf(name_) + "|" + textOf(invite_) + advice(view_, waited());
+        return k + std::string(tale_) + std::to_string(int(share.guest())) + "|" + textOf(name_) + "|" + textOf(invite_) + advice(view_, waited());
     }
     void paint(Gdiplus::Graphics& g) {
         ui_.begin(g, scale_); char title[96] = "PLAY TOGETHER"; std::string below = help(focus_);
-        if (blocked_[0]) snprintf(title, sizeof title, "CO-OP IS OFF"); else if (started_) headline(view_, title, sizeof title);
+        if (blocked_[0]) snprintf(title, sizeof title, "CO-OP IS OFF"); else if (started_) headline(view_, title, sizeof title); else if (story.on()) snprintf(title, sizeof title, "CO-OP COPY OF YOUR FRIEND'S STORY");
         ui_.page(wide_, "CO-OP", nullptr, below.c_str());
         ui_.text(title, RowX, RowY - 18, RowW, ui::Menu, 14, blocked_[0] ? ui::Red : started_ && ui::toneColour(tone(view_.state)) != ui::White ? ui::toneColour(tone(view_.state)) : ui::Gold);
         const auto list = rows(); for (int t : list) paintRow(t);
@@ -196,6 +200,7 @@ class Lobby {
         const bool settled = view_.state == State::Linked && waited() >= 6;
         char title[96] = "", away[64]; View flat = view_; flat.climb = 0; distanceText(flat, away, sizeof away); if (!settled) headline(view_, title, sizeof title);
         std::string news = title; const Tone feel = tone(view_.state); if (!settled && feel != Tone::Good && waited() >= 4) news = advice(view_, waited());
+        if (urgent()[0]) news = urgent();
         const int n = signalBars(view_); const char* who = view_.friendName[0] ? view_.friendName : view_.live ? "Friend" : "Co-op";
         char key[400]; snprintf(key, sizeof key, "%s|%s|%s|%d|%d|%d|%d|%ld,%ld,%ld,%ld", news.c_str(), who, away, n, view_.live, int(view_.bearing / 3), int(view_.metres * 2), o.x, o.y, r.right, r.bottom);
         if (drawn_ == key) return;
@@ -230,8 +235,8 @@ class Lobby {
     }
 
     // ---- actions --------------------------------------------------------
-    void say(const char* text, bool asking = false) { snprintf(box_, sizeof box_, "%s", text); asking_ = asking; SetFocus(window_); focus_ = No; redraw(); }
-    void closeBox() { const bool was = asking_; box_[0] = 0; asking_ = false; focus_ = was ? int(EndB) : started_ ? int(BackB) : gladio_ ? int(JoinB) : int(HostB); redraw(); }
+    void say(const char* text, int asking = Told) { snprintf(box_, sizeof box_, "%s", text); asking_ = asking; SetFocus(window_); focus_ = No; redraw(); }
+    void closeBox() { const int was = asking_; if (was == Give) share.refuse(); box_[0] = 0; asking_ = Told; focus_ = was == Quit ? int(EndB) : started_ ? int(BackB) : gladio_ ? int(JoinB) : int(HostB); redraw(); }
     static std::string textOf(HWND w) {
         wchar_t t[96]{}; char u[288]{}; GetWindowTextW(w, t, 96); WideCharToMultiByte(CP_UTF8, 0, t, -1, u, sizeof u, nullptr, nullptr); return u;
     }
@@ -263,11 +268,73 @@ class Lobby {
         case CopyB: copy(); break;
         case BackB: show(false); break;
         case GoB: goToFriend(); show(false); break;
-        case EndB: say(view_.moved ? "Leave this session? FFXV doesn't save after you were taken to your friend. Restart it before you play alone." : "Leave this session? Your friend stops seeing you, and joining again needs a new invite.", true); break;
-        case Yes: box_[0] = 0; asking_ = false; disconnect(); break;
+        case EndB: say(story.on() ? "Leave this session? To get back to your own saves, close FFXV and start it again as usual." : view_.moved ? "Leave this session? FFXV doesn't save after you were taken to your friend. Restart it before you play alone." : "Leave this session? Your friend stops seeing you, and joining again needs a new invite.", Quit); break;
+        case StoryB: askStory(); break;
+        case Yes: { const int was = asking_; box_[0] = 0; asking_ = Told; focus_ = started_ ? BackB : HostB; if (was == Give) giveStory(); else if (was == Restart) playStory(); else disconnect(); break; }
         case No: closeBox(); break;
         }
         redraw();
+    }
+    // ---- the shared story, see share.h and story.h -----------------------
+    void askStory() {
+        const char* no = story.on() ? nullptr : Story::refusal();
+        if (no) { say(no); return; }
+        offered_ = false; if (!story.on() && share.guest() == Share::Guest::Ready) return; // already here: tell() asks again
+        met_ = true; share.ask(GetTickCount() | 1); log("STORY: asked the host");
+    }
+    void giveStory() {
+        std::vector<uint8_t> save; int age = 0; const bool found = story.newest(&save, age);
+        log(found ? "STORY: sending a copy of the newest save, %u bytes, %d min old" : "STORY: no save found", unsigned(save.size()), age);
+        if (!found) save.clear();
+        share.give(std::move(save)); if (!found) say("No save was found on this PC. Save your game, then let your friend ask again.");
+    }
+    void playStory() {
+        const char* no = Story::refusal(); const std::vector<uint8_t> save = share.take();
+        if (!no && (save.empty() || status.get().state != State::Title || !status.get().fresh)) no = "Restart FFXV and join from the main menu, so that nothing of your own game is lost.";
+        if (!no && !story.backup()) no = "Your own saves could not be backed up, so nothing was changed. Is the disk full?";
+        if (!no) no = story.install(save);
+        if (!no) no = story.restart(textOf(invite_).c_str());
+        if (no) { log("STORY: %s", no); say(no); }
+    }
+    const char* urgent() const { // shown in play, while the menu is closed
+        static char t[120]; if (!started_) return "";
+        if (tale_[0] == '!') return tale_ + 1;
+        if (!join_ && share.host() == Share::Host::Asked) { snprintf(t, sizeof t, "%s asks to play in your story. Press %s", friendLabel(view_), menuKeyName()); return t; }
+        if (join_ && !story.on() && share.guest() == Share::Guest::Ready) { snprintf(t, sizeof t, "Your friend's story is here. Press %s", menuKeyName()); return t; }
+        return "";
+    }
+    void tell() {
+        tale_[0] = 0; const auto g = share.guest(); const char* who = friendLabel(view_); const bool title = view_.state == State::Title && (!join_ || view_.fresh);
+        if (story.changed(now())) { snprintf(tale_, sizeof tale_, "!One of your own saves changed. Close FFXV and check them"); return; }
+        if (!started_) return;
+        if (!join_) {
+            const auto h = share.host();
+            if (h == Share::Host::Asked && open_ && !dialog()) {
+                char q[200]; int age = 0; const bool any = story.newest(nullptr, age);
+                snprintf(q, sizeof q, any ? "%s wants to play in your story. Send a copy of your newest save, made %d min ago? Yours stays as it is. To share this moment, save first." : "%s wants to play in your story, but no save was found on this PC.", who, age); say(q, Give);
+            }
+            if (h == Share::Host::Sending) snprintf(tale_, sizeof tale_, "Sending a copy of your save."); else if (h == Share::Host::Sent && title) snprintf(tale_, sizeof tale_, "%s has your save and joins again in a minute.", who);
+            return;
+        }
+        if (title && view_.live && !met_ && !story.on()) { met_ = true; if (const char* no = Story::refusal()) { log("STORY: %s", no); say(no); } else askStory(); }
+        if (g == Share::Guest::Ready && story.on()) { const char* no = story.install(share.take()); share.reset(); if (no) say(no); else say("The newest save is here. At the main menu, choose Load and pick the first slot."); }
+        else if (g == Share::Guest::Ready && open_ && title && !offered_ && !dialog()) { offered_ = true; char q[200]; snprintf(q, sizeof q, "%s's story is here. FFXV closes and opens again with a separate co-op folder. Your own saves are not used.", who); say(q, Restart); }
+        if (g == Share::Guest::Asking) snprintf(tale_, sizeof tale_, "Asked %s to share their story. They answer in their co-op menu.", who);
+        else if (g == Share::Guest::Getting) snprintf(tale_, sizeof tale_, "Getting your friend's story: %d%%", share.percent());
+        else if (g == Share::Guest::Refused) snprintf(tale_, sizeof tale_, "%s didn't share their story. You can load an open world save of your own.", who);
+        else if (g == Share::Guest::NoSave) snprintf(tale_, sizeof tale_, "No save was found on your friend's PC. They need to save once.");
+        else if (g == Share::Guest::Damaged) snprintf(tale_, sizeof tale_, "The save arrived damaged. Ask for it again.");
+        else if (g == Share::Guest::Ready) snprintf(tale_, sizeof tale_, "%s's story is here. Choose Join their story to open it.", who);
+        else if (story.on() && title) snprintf(tale_, sizeof tale_, "Choose Load and pick the first slot. It is your friend's save.");
+        if (tale_[0] && (title || g == Share::Guest::Asking || g == Share::Guest::Getting)) snprintf(view_.note, sizeof view_.note, "%s", tale_);
+    }
+    // After the restart: join the same session again without a word.
+    void resume() {
+        if (resumed_ || !story.on()) return;
+        const int c = Story::cloud(); if (c < 0) return;   // Steam is still starting
+        resumed_ = true;
+        if (c) { snprintf(blocked_, sizeof blocked_, "Steam Cloud is on for FFXV, so your own saves may be open. Close FFXV and turn Steam Cloud off."); log("STOP: %s", blocked_); show(true); return; }
+        log("STORY: playing from the co-op folder"); char invite[96]; if (!started_ && tidy(story.invite(), invite)) begin(true, invite);
     }
     void network(int way) { const int n = int(addresses_.size()); if (n) address_ = (address_ + n + way) % n; focus_ = NetB; }
     void host() {
@@ -288,7 +355,7 @@ class Lobby {
         const std::string name = textOf(name_); keepName(name);
         char error[128] = "Could not start the session.";
         if (!beginSession(join, invite, name.c_str(), error, sizeof error)) { say(error); return; }
-        menus.session(true); started_ = true; join_ = join; copiedAt_ = -9999; view_ = status.get(); since_ = startedAt_ = now();
+        menus.session(true); started_ = true; join_ = join; met_ = offered_ = false; copiedAt_ = -9999; view_ = status.get(); since_ = startedAt_ = now();
         SetWindowTextA(invite_, invite); SendMessageW(invite_, EM_SETREADONLY, TRUE, 0);
         SetFocus(window_); focus_ = join ? BackB : CopyB; redraw();
     }
@@ -383,7 +450,7 @@ class Lobby {
         open_ = open;
         if (open) {
             if (!started_) listAdapters();
-            box_[0] = 0; asking_ = false; focus_ = started_ ? (join_ || view_.live ? int(BackB) : int(CopyB)) : usable(HostB) ? int(HostB) : int(JoinB); if (blocked_[0]) focus_ = BackB;
+            box_[0] = 0; asking_ = Told; focus_ = started_ ? (join_ || view_.live ? int(BackB) : int(CopyB)) : usable(HostB) ? int(HostB) : int(JoinB); if (blocked_[0]) focus_ = BackB;
             shown_.clear(); draw(); SetWindowPos(window_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW); ClipCursor(nullptr);
             // Allowed only while this process owns the foreground, which the key, the controller and the tray all ensure.
             SetForegroundWindow(window_); SetFocus(window_); SetTimer(window_, PadTick, 33, nullptr);
@@ -413,7 +480,7 @@ class Lobby {
         const bool focused = owner == GetCurrentProcessId(), minimized = IsIconic(game_) != 0;
         key(focused);
         if (status.get().gladio && !gladio_) { gladio_ = true; redraw(); } // the script cannot switch back until a restart
-        follow();
+        follow(); tell(); resume();
         if (!seen_ && focused) { seen_ = true; show(true); }     // first launch: offer the choice once
         if (focused && !open_) controller();                     // while open, its own timer reads faster
         const bool lobby = open_ && focused && !minimized, clear = !open_ && focused && !minimized, panel = started_ && clear && !menus.open() && !(view_.state == State::Stopped && view_.live && waited() < 60), entry = clear && menus.top() && !blocked_[0];

@@ -55,6 +55,31 @@ void startLink(bool join) {
 DWORD WINAPI bridgeThread(void*) { bridge.run(); return 0; }
 DWORD WINAPI menuThread(void*) { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); lt::menus.run(); return 0; }
 
+// Mode=story, one PC: the player's own newest save stands in for the host's. Shows whether FFXV really
+// keeps to the co-op folder, and leaves the player's own saves alone.
+void storyTest() {
+    using namespace lt;
+    if (!story.on()) {
+        for (int i = 0; i < 120 && Story::cloud() < 0; i++) Sleep(1000);
+        Sleep(20000);                                      // let the main menu come up
+        std::vector<uint8_t> save; int age = 0; const char* no = Story::refusal();
+        if (!no && !story.newest(&save, age)) no = "No save was found on this PC.";
+        if (!no && !story.backup()) no = "The backup failed.";
+        if (!no) no = story.install(save);
+        if (!no) no = story.restart("");
+        log("STOP: %s", no); return;
+    }
+    log("STORY: playing from the co-op folder. Choose Load: only one save should be there. Load it");
+    if (Story::cloud() == 1) { log("STOP: Steam Cloud is on"); return; }
+    bridge.start(Mode::Probe, nullptr, trace); if (HANDLE t = CreateThread(nullptr, 0, bridgeThread, nullptr, 0, nullptr)) CloseHandle(t);
+    for (int i = 0; ; i++) {
+        Sleep(1000); const bool bad = story.changed(int64_t(GetTickCount64()));
+        if (i % 10 == 9) log("STORY: %d files in the co-op folder were written since the start", story.touched());
+        if (bad) { log("STORY DONE: FAIL, one of your own saves changed"); return; }
+        if (bridge.passed()) { Sleep(15000); const bool late = story.changed(int64_t(GetTickCount64())); log("STORY DONE: %s, the save loaded, %d co-op files written, own saves %s", late ? "FAIL" : "PASS", story.touched(), late ? "CHANGED" : "unchanged"); return; }
+    }
+}
+
 DWORD WINAPI work(void*) {
     using namespace lt;
     wchar_t path[MAX_PATH], old[MAX_PATH], ini[MAX_PATH];
@@ -66,7 +91,8 @@ DWORD WINAPI work(void*) {
     besidePath(L"LucisTogether.log", path); besidePath(L"LucisTogether-previous.log", old);
     MoveFileExW(path, old, MOVEFILE_REPLACE_EXISTING);
     logFile = _wfopen(path, L"w");
-    log("Lucis Together native 2.0-alpha6-party, protocol LT19, mode %s", mode);
+    log("Lucis Together native 2.0-alpha7-party, protocol LT19, mode %s", mode);
+    story.begin();
     const char* problem = "";
     char who[16]; iniText(ini, L"Character", who, sizeof who);
     for (int c = 0; c < 4; c++) if (!_stricmp(who, Roster::name(c))) prefer = c;
@@ -80,7 +106,7 @@ DWORD WINAPI work(void*) {
     // The desktop overlay takes the same lock, so only one of them can drive the script.
     else if (!second) {
         const HANDLE lock = CreateMutexW(nullptr, FALSE, L"Local\\LucisTogetherPose09");
-        const DWORD got = lock ? WaitForSingleObject(lock, 0) : WAIT_FAILED;
+        const DWORD got = lock ? WaitForSingleObject(lock, story.on() ? 15000 : 0) : WAIT_FAILED;
         if (got != WAIT_OBJECT_0 && got != WAIT_ABANDONED) problem = "The old overlay is running. Close it and restart FFXV.";
     }
     const bool window = !_stricmp(mode, "lobby");
@@ -92,12 +118,13 @@ DWORD WINAPI work(void*) {
         lobby.run(self, problem, second, ini); return 0;
     }
 
+    if (!_stricmp(mode, "story")) { storyTest(); return 0; }
     if (!_stricmp(mode, "all")) { bridge.startAll(); bridge.run(); return 0; }
     if (!_stricmp(mode, "short")) { bridge.startShort(); bridge.run(); return 0; }
     const struct { const char* name; Mode mode; } alone[] = {{"probe", Mode::Probe}, {"demo", Mode::Demo}, {"moves", Mode::Moves}, {"roam", Mode::Roam}, {"swap", Mode::Swap}, {"smooth", Mode::Smooth}, {"leave", Mode::Leave}, {"go", Mode::Go}, {"party", Mode::Party}};
     for (const auto& a : alone) if (!_stricmp(mode, a.name)) { bridge.start(a.mode, nullptr, trace); bridge.run(); return 0; }
     const bool join = !_stricmp(mode, "join");
-    if (!join && _stricmp(mode, "host")) { log("STOP: Mode must be lobby, probe, demo, moves, roam, swap, leave, go, party, smooth, all, short, host, join or off"); return 0; }
+    if (!join && _stricmp(mode, "host")) { log("STOP: Mode must be lobby, probe, demo, moves, roam, swap, leave, go, story, party, smooth, all, short, host, join or off"); return 0; }
     uint32_t ip = 0; uint8_t key[16];
     if (!decodeInvite(invite, ip, key)) {
         in_addr a{};
@@ -146,7 +173,7 @@ bool lt::beginSession(bool join, const char* invite, const char* name, char* err
         snprintf(error, size_t(size), e == WSAEADDRINUSE || e == WSAEACCES ? "Another host is already running on this PC. Close it first." : "Windows would not open the network (%d). Try another network.", e);
         return false;
     }
-    cleanName(name, 48, link_.me.name);
+    share.reset(); cleanName(name, 48, link_.me.name);
     log(join ? "Joining" : "Hosting");
     bridge.title = lt::menus.open() != lt::Menus::Esc;
     startLink(join);
@@ -162,7 +189,7 @@ void lt::endSession() {
     bridge.stop(); lt::roster.end();
     WaitForSingleObject(session, INFINITE);                     // every bridge loop checks stop within a scan
     CloseHandle(session); session = nullptr;
-    link_.close(); log("Disconnected");
+    link_.close(); share.reset(); log("Disconnected");
 }
 
 BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {

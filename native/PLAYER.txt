@@ -8,14 +8,16 @@ one of the two PCs does not work properly with this one.
 WHAT WORKS
   You see each other walk, run, stop, turn and jump.
   You can switch character in the co-op menu, outside battle.
-  The friend can join from the main menu. After loading any save made in
-  the open world, they are taken to the host with a loading screen.
+  The friend can join from the main menu and play in the host's story,
+  from a copy of the host's save. The friend's own saves stay closed.
+  After loading it, they are taken to the host with a loading screen.
   You can walk up to about 100 metres apart. Farther than that, the
   character that stands in for your friend goes back to being a normal
   party member until you meet again.
 WHAT DOES NOT
-  Each player keeps their own story. The friend stands where the host is,
-  but sees their own quests, story characters and time of day.
+  Quests do not stay in step while you play. The friend starts from a copy
+  of the host's save. When the stories drift apart, the friend asks for the
+  newest save and loads it.
   The friend cannot be taken into story areas such as Altissia.
   Fights, enemies, quests, items and saves are not shared.
   Party members nobody plays act on their own on each PC, so they can
@@ -28,9 +30,10 @@ WHAT DOES NOT
 YOU BOTH NEED
   - Final Fantasy XV Windows Edition on Steam, up to date
   - Flagrum 1.6.5, the FFXV mod manager
-  - A spare save that starts as Noctis, on foot, outside combat, with all
-    four characters in the party. The host's is best near Hammerhead. The
-    friend's can be anywhere in Leide, Duscae or Cleigne.
+  - HOST: a spare save that starts as Noctis, on foot, outside combat, with
+    all four characters in the party, best near Hammerhead.
+  - FRIEND: Steam Cloud turned off for FFXV. In Steam, right-click the game >
+    Properties > General. You can turn it on again when you stop testing.
   - Windowed or borderless display mode. Fullscreen hides the menu.
 
 
@@ -99,11 +102,15 @@ YOU BOTH NEED
      Check it, because the first one may be wrong. Choose Host a session,
      then Copy invite. Send the code to your friend privately.
   d. FRIEND: copy the code, press F10 and choose Join a friend.
-     When it says that the host is ready for you, choose Resume, then
-     Continue, and load any save from Leide, Duscae or Cleigne. After a
-     few seconds a second loading screen takes you to the host, and your
-     game switches to Gladio by itself. Stay out of battle until then.
-     Your game does not save from here on.
+     HOST: press F10 when you see that your friend asks to play in your
+     story, and choose Send a copy. It sends your newest save, so save first.
+     FRIEND: after a few seconds, choose Restart. FFXV closes, opens again
+     and joins by itself. At the main menu choose Load and pick the first
+     slot. That is the host's save. A second loading screen may take you to
+     the host, and your game switches to Gladio by itself. Stay out of
+     battle until then. Your own saves are not open, and are not changed.
+     To catch up with the host's story later, choose Newest save in the
+     co-op menu, go to the main menu and load the first slot again.
      If you had a save loaded already and are far from the host, press F10
      and choose Go to your friend.
   e. Walk close to each other. The bar above your party's health at the
@@ -122,8 +129,9 @@ YOU BOTH NEED
 
 5. STOP AND REMOVE
 
-  FRIEND: always close the game before you play alone. It may not save
-  your progress until you restart it.
+  FRIEND: always close the game before you play alone. The next normal
+  start opens your own saves. The co-op copy and a backup of your saves
+  are in the LucisTogether folder inside your Windows user folder.
   Close the game WITHOUT saving, and restore your backup if you want to
   undo any autosave. To remove everything, delete dinput8.dll
   and the LucisTogether files from the game folder, and disable the mod
