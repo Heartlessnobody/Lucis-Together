@@ -10,7 +10,7 @@ using System.Threading;
 static class Peer {
     static int Main(string[] args){
         Thread.CurrentThread.CurrentCulture=CultureInfo.InvariantCulture;
-        if(args[0]=="trace")return Trace();
+        if(args[0]=="trace" || args[0]=="place")return Trace(args[0]=="place");
         if(args[0]=="live")return Live(args[1]=="join",args[2]);
         bool join=args[0]=="join";
         using(var link=new PartyLink(join,"127.0.0.1",args[1])){
@@ -55,9 +55,10 @@ static class Peer {
     }
     sealed class FixedClock:LinkClock{public long at;public override long ElapsedMilliseconds{get{return at;}}}
     sealed class NoWire:LinkWire{public override int Available{get{return 0;}}public override void Close(){}}
-    static int Trace(){
+    static int Trace(bool place){
         var clock=new FixedClock();
         using(var link=new PartyLink(true,"127.0.0.1",Convert.ToBase64String(new byte[16]),new NoWire(),clock)){
+            link.canPlace=place;
             var hidden=BindingFlags.NonPublic|BindingFlags.Instance;
             var last=typeof(PartyLink).GetField("last",hidden);
             Action forget=()=>typeof(PartyLink).GetMethod("ForgetMotion",hidden).Invoke(link,null);
@@ -73,7 +74,7 @@ static class Peer {
                     link.other=q;last.SetValue(link,clock.at);
                 }
                 prior=link.Move(new Pose{battle=f[15]!="0",a=new[]{v(11),v(12),v(13),0,v(14),0}},new Pose{a=new[]{v(16),v(17),v(18),0,0,0}},++n,prior);
-                Console.WriteLine(prior==null?"none "+link.away:prior[0].ToString("F5")+" "+prior[1].ToString("F5")+" "+prior[2].ToString("F5")+" "+link.gait);
+                Console.WriteLine(prior==null?"none "+link.away:((double)prior[0]).ToString("F5")+" "+((double)prior[1]).ToString("F5")+" "+((double)prior[2]).ToString("F5")+" "+link.gait);
             }
             return 0;
         }

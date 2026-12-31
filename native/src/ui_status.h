@@ -121,24 +121,6 @@ inline void cleanName(const char* in, size_t length, char out[48]) {
     out[bytes > 0 ? bytes : 0] = 0;
 }
 
-// The nearest target in a direction, for arrow keys and controllers. -1 if there is none.
-inline int nextTarget(const RECT* r, const bool* usable, int count, int from, int dx, int dy) {
-    if (from < 0 || from >= count || !usable[from]) { for (int i = 0; i < count; i++) if (usable[i]) return i; return -1; }
-    const RECT& a = r[from]; int best = -1; long low = 0;
-    for (int i = 0; i < count; i++) {
-        if (i == from || !usable[i]) continue;
-        const long gap = dx > 0 ? r[i].left - a.right : dx < 0 ? a.left - r[i].right : dy > 0 ? r[i].top - a.bottom : a.top - r[i].bottom;
-        if (gap < 0) continue;
-        // Sideways distance between the two boxes, zero when they overlap.
-        const long side = dx ? (r[i].top > a.bottom ? r[i].top - a.bottom : a.top > r[i].bottom ? a.top - r[i].bottom : 0)
-                             : (r[i].left > a.right ? r[i].left - a.right : a.left > r[i].right ? a.left - r[i].right : 0);
-        if (dx && side) continue;               // left and right stay in the row
-        const long cost = gap + side * 2;
-        if (best < 0 || cost < low) { best = i; low = cost; }
-    }
-    return best;
-}
-
 struct Status { // written by the bridge thread, read by the window thread
     SRWLOCK lock = SRWLOCK_INIT; View view;
     void set(const View& v) { AcquireSRWLockExclusive(&lock); view = v; ReleaseSRWLockExclusive(&lock); }

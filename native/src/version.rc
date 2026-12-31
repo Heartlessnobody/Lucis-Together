@@ -26,3 +26,5 @@ BEGIN
     VALUE "Translation", 0x409, 1200
   END
 END
+101 RCDATA "../assets/Outfit-Regular.ttf"
+102 RCDATA "../assets/Outfit-Medium.ttf"

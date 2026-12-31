@@ -12,8 +12,8 @@
 
 namespace lt {
 constexpr float TagReplica = 6317421, TagHost = 6517421, TagJoin = 6617421, TagEcho = 7423721,
-                TagInbox = 7543381, TagRotation = 8439513, TagStatus = 6817421, Idle = -4567123, Combat = 10000;
-enum class Mode { Probe, Demo, Moves, Swap, Host, Join };
+                TagInbox = 7543381, TagRotation = 8439513, TagStatus = 6817421, TagFacing = 6917421, Idle = -4567123, Combat = 10000;
+enum class Mode { Probe, Demo, Moves, Roam, Smooth, Swap, Host, Join };
 
 inline FILE* logFile;
 inline void log(const char* format, ...) {
@@ -25,7 +25,8 @@ inline void log(const char* format, ...) {
 }
 
 } // namespace lt
-#include "trace.h"
+#include "roam.h"
+#include "smooth.h"
 namespace lt {
 struct Slot {
     uint8_t* at; float tag; Vec v; int phase, flips; bool battle;
@@ -53,19 +54,20 @@ class Bridge {
     static constexpr size_t Chunk = 256 * 1024;
     Slot slots_[MaxSlots]; int slotCount_;
     alignas(16) uint8_t buffer_[Chunk + 16];
-    Slot pos_, rot_, own_, inbox_, echo_, state_; bool modded_; // modded_: mod 2.0, which reports its state
+    Slot pos_, rot_, own_, inbox_, echo_, state_, face_; bool modded_; // modded_: mod 2.0, which reports its state
     Mode mode_; Link* link_; Motion demo_; std::atomic<bool> stop_;
     float ownTag_ = TagHost;
-    bool ready_, havePending_; float pending_[3];
+    bool ready_, havePending_, canPlace_, facing_, chain_; float pending_[3];
+    Roam roam_;
     int seq_, refresh_, verified_, commands_, misses_, demoStart_;
     int64_t previous_, lastReport_; bool wasLinked_, wasBattle_;
-    float anchor_[3], target_[3]; bool trace_; Tracer tracer_;
+    float anchor_[3], target_[3]; bool trace_; Smooth smooth_;
     int step_, stepAt_; float want_, topUp_; int topAt_, upAt_, downAt_; bool turnsOk_, jumpsOk_;
-    int swapStep_, swapAt_, swaps_, pairs_, tried_, toward_; bool swapDirect_; int swapShot_; float away_[2];
+    int swapStep_, swapAt_, swaps_, pairs_, spots_, tried_, toward_; bool swapDirect_; int swapShot_; float away_[2];
     static int64_t now() { return int64_t(GetTickCount64()); }
 
     float tagOf(float w) const {
-        for (float t : {TagReplica, TagEcho, TagInbox, TagRotation, TagStatus}) if (w == t || w == t + 1) return t;
+        for (float t : {TagReplica, TagEcho, TagInbox, TagRotation, TagStatus, TagFacing}) if (w == t || w == t + 1) return t;
         for (float t : {TagHost, TagJoin})
             if ((t == ownTag_ || mode_ == Mode::Join) && (w == t || w == t + 1 || w == t + Combat || w == t + Combat + 1)) return t;
         return 0;
@@ -135,15 +137,22 @@ class Bridge {
                 bool coming = false;
                 for (int j = 0; j < slotCount_; j++) coming |= slots_[j].tag == TagStatus && slots_[j].flips > 0;
                 if (!s && coming) continue;
+                const int features = s ? int(s->v.x) : 0; // older scripts have none, and would walk to a place command
+                const Slot* f = live(TagFacing, phase, false);
+                if ((features & 8) && !f) continue;
                 modded_ = s != nullptr; if (s) state_ = *s;
+                facing_ = f && (features & 8); if (facing_) face_ = *f;
                 pos_ = *p; rot_ = *r; own_ = *o; echo_ = *e; inbox_ = *c; ownTag_ = own_.tag;
+                canPlace_ = features & 1; demo_.canPlace = canPlace_; if (link_) link_->motion.canPlace = canPlace_;
+                log("Script features: %d", features);
                 return true;
             }
         }
         return false;
     }
     bool submit(int phase, const float d[3]) {
-        if (!(d[0] * d[0] + d[2] * d[2] <= 0.811f && std::fabs(d[1]) <= JoinRequest && d[1] != 0)) return false;
+        const bool put = canPlace_ && d[1] > PlaceLow && d[1] <= PlaceLow + 40000 && std::fabs(d[0]) < PlaceLow && std::fabs(d[2]) < PlaceLow;
+        if (!put && !(d[0] * d[0] + d[2] * d[2] <= 0.811f && std::fabs(d[1]) <= JoinRequest && d[1] != 0)) return false;
         alignas(16) Vec expected{0, Idle, 0, TagInbox + float(phase)}, value{d[0], d[1], d[2], TagInbox + float(phase)};
         if (!(reinterpret_cast<uintptr_t>(inbox_.at) & 15)) return lt_swap(inbox_.at, &expected, &value) == 1;
         // An unaligned slot cannot be swapped atomically. Check, then write xyz, as 1.9.1 did.
@@ -160,7 +169,7 @@ class Bridge {
     void tick(int phase, int64_t started) {
         Sleep(3); // the graph writes all five vectors within one update
         if (!own_.sample() || own_.phase != phase || !echo_.sample() || echo_.phase != phase || !inbox_.sample() || inbox_.phase != phase ||
-            (modded_ && (!state_.sample() || state_.phase != phase))) {
+            (modded_ && (!state_.sample() || state_.phase != phase)) || (facing_ && (!face_.sample() || face_.phase != phase))) {
             ready_ = havePending_ = false; return;
         }
         if (started - previous_ > 400) { if (link_) link_->restart(); demo_.drop(); havePending_ = ready_ = false; }
@@ -201,7 +210,9 @@ class Bridge {
         const float* prior = ready_ && havePending_ ? pending_ : nullptr;
         if (mode_ == Mode::Demo) go = demoMove(me, replica, prior, d);
         else if (mode_ == Mode::Moves) go = moves(me, replica, prior, d);
+        else if (mode_ == Mode::Roam) { go = roam_.tick(demo_, me, replica, seq_, prior, d, misses_); if (roam_.done()) advance(); }
         else if (mode_ == Mode::Swap) go = swapTest(me, replica, prior, d);
+        else if (mode_ == Mode::Smooth) { go = smooth_.run(me, replica, prior, seq_, d); if (smooth_.over()) advance(); }
         else {
             const int mine = character(roster.me()), wants = character(roster.want());
             link_->me.character = mine < 0 ? 255 : uint8_t(mine); link_->me.wants = wants < 0 ? 255 : uint8_t(wants);
@@ -218,7 +229,10 @@ class Bridge {
         if (order != 0) { go = true; d[0] = d[2] = 0; d[1] = order; }
         havePending_ = false;
         if (!go || now() - started > 75) { ready_ = false; return; }
-        if (refresh_ >= 300 && ready_) { ready_ = false; refresh_ = 0; return; } // renew the script's 42 s AI hold
+        // Skip one command to renew the script's 42 s AI hold. The party AI has the
+        // companion for a moment then, so wait for it to stand still if possible.
+        const char* gait = mode_ == Mode::Smooth ? smooth_.gait() : link_ ? link_->motion.gait : demo_.gait;
+        if (ready_ && (refresh_ >= 380 || (refresh_ >= 250 && !std::strcmp(gait, "Idle")))) { ready_ = false; refresh_ = 0; return; }
         if (ready_) {
             if (send(phase, d[0], d[1], d[2]) && order != 0) {
                 roster.sent(order, started);
@@ -235,7 +249,8 @@ class Bridge {
         View v; v.join = mode_ == Mode::Join; v.gladio = !modded_ && ownTag_ == TagJoin; v.live = live; v.ack = link_->ackMs;
         roster.explain(v.note, sizeof v.note, now());
         v.state = me.battle ? State::MyBattle : live && q.battle ? State::FriendBattle : roster.want() != roster.me() ? State::Switching : link_->holding() && go ? State::Holding :
-            !live ? (link_->count ? State::Lost : State::Waiting) : !roster.steady() ? State::Checking : !go ? State::Apart :
+            !live ? (link_->count ? State::Lost : State::Waiting) : !roster.steady() ? State::Checking : m.follow == Motion::State::Blocked ? State::Blocked :
+            !go || m.follow == Motion::State::Apart ? State::Apart : m.follow == Motion::State::CatchingUp ? State::CatchingUp :
             ready_ && commands_ > 0 ? State::Linked : State::Checking;
         if (live) {
             const float dx = q.a[0] - me.a[0], dz = q.a[2] - me.a[2];
@@ -294,23 +309,33 @@ class Bridge {
         const float far_ = std::fmin(1.2f, 0.12f * float(n)); peer.a[0] += away_[0] * far_; peer.a[2] += away_[1] * far_;
         demo_.receive(peer, me.ms, n == 1);
         if (n >= Walk) {
-            const float gone = (replica.a[0] - anchor_[0]) * away_[0] + (replica.a[2] - anchor_[2]) * away_[1]; const bool ok = gone > 0.8f && gone < 1.8f; pairs_ += ok;
-            log("COMPANION %s with %s walked %.2f of 1.20 %s", Roster::name(tried_), Roster::name(goal), gone, ok ? "ok" : "OFF");
+            const float gone = (replica.a[0] - anchor_[0]) * away_[0] + (replica.a[2] - anchor_[2]) * away_[1]; const bool ok = gone > 0.8f && gone < 1.8f;
+            const float ahead = std::atan2(away_[0], away_[1]) * 57.2957795f, spot = wrap(ahead + 90);
+            if (n == Walk) { log("COMPANION %s with %s walked %.2f of 1.20, facing off by %.0f %s", Roster::name(tried_), Roster::name(goal), gone, wrap(facing() - ahead), ok ? "ok" : "OFF"); pairs_ += ok; }
+            peer.a[4] = want_ = spot; demo_.receive(peer, me.ms, false); // then a quarter turn on the spot
+            if (n < Walk + 25) return demo_.move(me, replica, seq_, prior, me.ms, d) && roster.steady();
+            const float off = wrap(facing() - spot); const bool faces = std::fabs(off) <= 15; spots_ += faces;
+            log("TURN %s with %s want=%.0f got=%.0f %s", Roster::name(tried_), Roster::name(goal), spot, facing(), std::isnan(off) ? "UNKNOWN" : faces ? "ok" : "OFF");
             tried_++; toward_ = 0; swapAt_ = seq_; return false;
         }
         return demo_.move(me, replica, seq_, prior, me.ms, d) && roster.steady();
     }
     bool next(bool) {
         swapAt_ = seq_; tried_ = -1; toward_ = 0;
-        if (++swapStep_ > 4) { swapStep_ = -1; log("SWAPS DONE: %d of 4 changes, %d of 12 companions, %d missed, %s", swaps_, pairs_, misses_, swaps_ == 4 && pairs_ == 12 ? "PASS" : "NOT ALL"); }
+        if (++swapStep_ > 4) { swapStep_ = -1; log("SWAPS DONE: %d of 4 changes, %d of 12 companions, %d of 12 turns, %d missed, %s", swaps_, pairs_, spots_, misses_, swaps_ == 4 && pairs_ == 12 && spots_ == 12 ? "PASS" : "NOT ALL"); advance(); }
         return false;
     }
-    void traceTick(const Pose& me, const Pose& replica, const float* d) {
-        if (!tracer_.running()) { if (tracer_.done) return; tracer_.start(); }
-        tracer_.feed(me.a, me.a[4], replica.a);
-        int agree, live; const float yaw = tracer_.facing(replica.a, agree, live);
-        log("T %d cmd=%.3f,%.3f,%.3f companion=%.3f,%.3f,%.3f yaw=%.1f (%d/%d) want=%.1f", seq_, d ? d[0] : 0.f, d ? d[1] : 0.f, d ? d[2] : 0.f,
-            replica.a[0], replica.a[1], replica.a[2], yaw, agree, live, want_);
+    float facing() const { return facing_ ? wrap(face_.v.y) : NAN; } // the companion's, which only mod 2.0 reports
+    // Mode=all: the four checks in one launch.
+    void advance() {
+        if (!chain_) return;
+        if (mode_ == Mode::Roam) { chain_ = false; log("ALL DONE"); return; }
+        mode_ = mode_ == Mode::Swap ? Mode::Smooth : mode_ == Mode::Smooth ? Mode::Moves : Mode::Roam;
+        demo_ = Motion{}; demo_.canPlace = canPlace_; step_ = -1; stepAt_ = 0; misses_ = 0;
+    }
+    void traceTick(const Pose&, const Pose& replica, const float* d) {
+        log("T %d cmd=%.3f,%.3f,%.3f companion=%.3f,%.3f,%.3f yaw=%.1f want=%.1f", seq_, d ? d[0] : 0.f, d ? d[1] : 0.f, d ? d[2] : 0.f,
+            replica.a[0], replica.a[1], replica.a[2], facing(), want_);
     }
     // One-PC check with no second player. The companion turns in place, walks, gets
     // three raw pushes to measure the game's response, then jumps standing and
@@ -327,17 +352,17 @@ class Bridge {
             {'r', 35, 90, Motion::Straight, "run-straight"}, {'r', 35, -90, Motion::Follow, "run-follow-2"}};
         constexpr int Steps = int(sizeof steps / sizeof *steps);
         if (step_ >= Steps) return false;
-        if (step_ < 0) { // stand still while the facing reader looks for the companion
-            if (stepAt_ == 0) { stepAt_ = seq_; log("Moves: looking for the companion's facing"); }
-            if (seq_ - stepAt_ < 20 || (!tracer_.done && seq_ - stepAt_ < 300)) { want_ = NAN; return give(d, 0, Hold, 0); }
-            log("Moves: start"); tracer_.dump("start"); step_ = 0; stepAt_ = seq_; std::memcpy(anchor_, replica.a, 12); topUp_ = 0; upAt_ = downAt_ = 0;
+        if (step_ < 0) { // stand still first
+            if (stepAt_ == 0) { stepAt_ = seq_; if (!facing_) log("Moves: this mod does not report the companion's facing. Judge turns from pictures"); }
+            if (seq_ - stepAt_ < 20) { want_ = NAN; return give(d, 0, Hold, 0); }
+            log("Moves: start"); step_ = 0; stepAt_ = seq_; std::memcpy(anchor_, replica.a, 12); topUp_ = 0; upAt_ = downAt_ = 0;
         }
         const Step* s = &steps[step_]; int n = seq_ - stepAt_;
         if (n >= s->ticks) {
             finish(*s, replica);
             if (++step_ == Steps) {
                 log("MOVES DONE: turns %s, jumps %s, push %.3f, %d missed", turnsOk_ ? "PASS" : "NOT PROVEN", jumpsOk_ ? "PASS" : "OFF", demo_.kick, misses_);
-                return false;
+                advance(); return false;
             }
             s = &steps[step_]; stepAt_ = seq_; n = 0; topUp_ = 0; upAt_ = downAt_ = 0;
         }
@@ -358,12 +383,11 @@ class Bridge {
         return demo_.move(me, replica, seq_, prior, me.ms, d);
     }
     void finish(const Step& s, const Pose& replica) {
-        int agree, live; const float yaw = tracer_.facing(replica.a, agree, live);
+        const float yaw = facing();
         const float x = replica.a[0] - target_[0], z = replica.a[2] - target_[2], miss = std::sqrt(x * x + z * z);
         if (s.kind == 't' || s.kind == 'w') {
             const bool ok = std::fabs(wrap(yaw - s.yaw)) <= 15; turnsOk_ &= ok;
-            log("TURN %s want=%.0f got=%.1f from %d of %d, off target %.2f %s", s.name, s.yaw, yaw, agree, live, miss, std::isnan(yaw) ? "UNKNOWN" : ok ? "ok" : "OFF");
-            tracer_.dump(s.name);
+            log("TURN %s want=%.0f got=%.1f, off target %.2f %s", s.name, s.yaw, yaw, miss, std::isnan(yaw) ? "UNKNOWN" : ok ? "ok" : "OFF");
         } else {
             const bool ok = topUp_ > 0.7f && topUp_ < 1.45f && std::fabs(replica.a[1] - anchor_[1]) < 0.1f && miss < 0.3f;
             if (s.name[0] == 'j' ? s.name[5] != '1' : s.kind == 'r' && s.value == float(Motion::Follow)) jumpsOk_ &= ok;
@@ -402,14 +426,15 @@ public:
     int prefer = Roster::Unknown;
     // Everything here lives in zeroed static storage, so a session starts by clearing it.
     void start(Mode mode, Link* link, bool trace = false) {
-        trace_ = trace || mode == Mode::Moves; tracer_.done = false; step_ = -1; stepAt_ = 0; want_ = NAN; topUp_ = 0; turnsOk_ = jumpsOk_ = true;
-        swapStep_ = swapAt_ = swaps_ = pairs_ = tried_ = toward_ = 0; swapShot_ = -1; modded_ = false;
+        trace_ = trace || mode == Mode::Moves; step_ = -1; stepAt_ = 0; want_ = NAN; topUp_ = 0; turnsOk_ = jumpsOk_ = true;
+        swapStep_ = swapAt_ = swaps_ = pairs_ = spots_ = tried_ = toward_ = 0; swapShot_ = -1; modded_ = false;
         if (mode >= Mode::Swap) roster.begin(mode != Mode::Join, prefer);
-        mode_ = mode; link_ = link; demo_ = Motion{}; previous_ = -1000; lastReport_ = 0; ownTag_ = TagHost;
+        mode_ = mode; link_ = link; demo_ = Motion{}; roam_ = Roam{}; canPlace_ = facing_ = false; chain_ = false; previous_ = -1000; lastReport_ = 0; ownTag_ = TagHost;
         ready_ = havePending_ = wasLinked_ = wasBattle_ = false;
         seq_ = refresh_ = verified_ = commands_ = misses_ = demoStart_ = 0; stop_ = false;
         wait(State::Searching);
     }
+    void startAll() { start(Mode::Swap, nullptr, true); chain_ = true; }
     void stop() { stop_ = true; }
     void run() {
         const int64_t began = now(); bool found = false;
@@ -419,7 +444,7 @@ public:
                 found = true; log("Live script found (%s)", modded_ ? "mod 2.0" : own_.tag == TagHost ? "Noctis" : "Gladio"); follow(); pause(500);
             } else { if (!found && now() - began > 30000) wait(State::NoScript); pause(3000); }
         }
-        tracer_.stop();
+        smooth_.stop();
     }
 private:
     void pause(int ms) { for (; ms > 0 && !stop_; ms -= 50) Sleep(50); }

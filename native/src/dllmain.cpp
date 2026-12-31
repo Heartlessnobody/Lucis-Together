@@ -14,7 +14,7 @@ wchar_t folder[MAX_PATH];
 lt::Bridge bridge;   // static on purpose, see Bridge
 lt::Link link_;
 lt::Lobby lobby;
-bool allowed, jumps = true, turns = true, trace; // trace: write every update to the log, see trace.h
+bool allowed, jumps = true, turns = true, trace; // trace: write every update to the log
 int prefer = lt::Roster::Unknown; // Character= in the ini: whom to play when a session starts
 HANDLE session;      // the bridge thread while a session runs
 
@@ -84,11 +84,11 @@ DWORD WINAPI work(void*) {
     else { AddVectoredExceptionHandler(1, onFault); timeBeginPeriod(1); }
     if (window) { allowed = !problem[0]; lobby.run(self, problem, second, ini); return 0; }
 
-    if (!_stricmp(mode, "probe") || !_stricmp(mode, "demo") || !_stricmp(mode, "moves") || !_stricmp(mode, "swap")) {
-        bridge.start(!_stricmp(mode, "demo") ? Mode::Demo : !_stricmp(mode, "moves") ? Mode::Moves : !_stricmp(mode, "swap") ? Mode::Swap : Mode::Probe, nullptr, trace); bridge.run(); return 0;
-    }
+    if (!_stricmp(mode, "all")) { bridge.startAll(); bridge.run(); return 0; }
+    const struct { const char* name; Mode mode; } alone[] = {{"probe", Mode::Probe}, {"demo", Mode::Demo}, {"moves", Mode::Moves}, {"roam", Mode::Roam}, {"swap", Mode::Swap}, {"smooth", Mode::Smooth}};
+    for (const auto& a : alone) if (!_stricmp(mode, a.name)) { bridge.start(a.mode, nullptr, trace); bridge.run(); return 0; }
     const bool join = !_stricmp(mode, "join");
-    if (!join && _stricmp(mode, "host")) { log("STOP: Mode must be lobby, probe, demo, moves, swap, host, join or off"); return 0; }
+    if (!join && _stricmp(mode, "host")) { log("STOP: Mode must be lobby, probe, demo, moves, roam, swap, smooth, all, host, join or off"); return 0; }
     uint32_t ip = 0; uint8_t key[16];
     if (!decodeInvite(invite, ip, key)) {
         in_addr a{};

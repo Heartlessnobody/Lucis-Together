@@ -18,24 +18,10 @@ static int option(int c, char** v, const char* name, int fallback) {
     for (int i = 1; i + 1 < c; i++) if (!strcmp(v[i], name)) return atoi(v[i + 1]);
     return fallback;
 }
-// Copies of the actors' transforms, as the engine would keep them.
-static float* transforms;
-static void publish(const Actor& a, const Actor& b) {
-    if (!transforms) transforms = static_cast<float*>(VirtualAlloc(nullptr, 65536, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
-    const Actor* actors[] = {&a, &b};
-    for (int i = 0; i < 2; i++) {
-        const float h = float(actors[i]->yaw / 57.29577951), s = sinf(h), c = cosf(h); float* m = transforms + 100 + i * 400;
-        const float world[16] = {c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, float(actors[i]->x), float(actors[i]->y), float(actors[i]->z), 1};
-        memcpy(m, world, sizeof world);
-        const float pair[8] = {float(actors[i]->x), float(actors[i]->y), float(actors[i]->z), 1, 0, sinf(h / 2), 0, cosf(h / 2)};
-        memcpy(m + 40, pair, sizeof pair);
-        memcpy(m + 80, world + 12, 12); m[87] = 1; // a position with an unrelated unit vector behind it
-    }
-}
 static int violations;
 static void violation(const char* what, Vec v) { violations++; printf("VIOLATION %s %g %g %g %g\n", what, v.x, v.y, v.z, v.w); }
 
-struct Side { // five live slots, six with mod 2.0, separated by canaries as neighbouring node fields would be
+struct Side { // five live slots, seven with mod 2.0, separated by canaries as neighbouring node fields would be
     uint8_t* page{}; int offset{}, count = 5; float tag{};
     float* slot(int i) const { return reinterpret_cast<float*>(page + 4096 + offset + i * 208); }
     void create(float ownTag, bool misalign, int slots = 5) {
@@ -85,6 +71,9 @@ int main(int c, char** v) {
     const int seconds = option(c, v, "--seconds", 20), seed = option(c, v, "--seed", 0), reload = option(c, v, "--reload", 0),
               battle = option(c, v, "--battle", 0), ballast = option(c, v, "--ballast", 64), misalign = option(c, v, "--misalign", 0),
               walk = option(c, v, "--walk", 1), jump = option(c, v, "--jump", 0);
+    // Wall: the companion cannot walk past this x. Trek: both walk apart to this far and back.
+    const int wall = option(c, v, "--wall", 0), trek = option(c, v, "--trek", 0), loaded = option(c, v, "--loaded", 0);
+    int ignored = 0;
     const double lift = option(c, v, "--lift", 180) / 100.0; // 1.8 at the recorded 30 fps
     for (int i = 0; i < ballast; i++) {
         auto* p = static_cast<float*>(VirtualAlloc(nullptr, 1 << 20, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
@@ -96,30 +85,30 @@ int main(int c, char** v) {
     for (auto& t : templates) for (int i = 0; i < 5; i++) t.put(i, {0, i > 2 ? -4567123.f : 0, 0, (i == 1 ? t.tag : marks[i])});
 
     // --mod2: the four-lane script of mod 2.0. Members in the game's order.
-    const bool mod2 = option(c, v, "--mod2", 0) != 0, requests = option(c, v, "--requests", 1) != 0, directs = option(c, v, "--directs", 1) != 0;
+    const bool mod2 = option(c, v, "--mod2", 0) != 0, requests = option(c, v, "--requests", 1) != 0, directs = option(c, v, "--direct", 1) != 0;
     const int party = option(c, v, "--party", 15), menuAt = option(c, v, "--menu-at", 0), menuTo = option(c, v, "--menu-to", 0);
     int player = option(c, v, "--player", 0), stale = 0, lane = 1, changeAt = -1, changeTo = 0;
     Actor cast[4] = {{100, 73, 200, 37}, {102, 73, 200, 0}, {101, 73, 202, 0}, {99, 73, 202, 0}};
     Actor &noctis = cast[0], &gladio = cast[1];
-    bool joined = false; Side side; side.create(6517421, misalign, mod2 ? 6 : 5);
-    bool fresh = true; int phase = 0, ticks = 0, commands = 0, challenges = 0, switchAt = -1, reloadAt = reload * 10;
-    float moveX = 0, moveY = 0, moveZ = 0; double moved = 0;
+    bool joined = false; Side side; side.create(6517421, misalign, mod2 ? 7 : 5);
+    bool fresh = true; int phase = 0, ticks = 0, commands = 0, challenges = 0, placed = 0, switchAt = -1, reloadAt = reload * 10;
+    float moveX = 0, moveY = 0, moveZ = 0, lastX = 0, lastZ = 0; double moved = 0; int steps = 0, gliding = 0;
     for (int n = 0; n < seconds * 10; n++) {
         Actor& own = mod2 ? cast[player] : joined ? gladio : noctis; Actor& puppet = mod2 ? cast[lane] : joined ? noctis : gladio;
         if (switchAt >= 0) { // the role change stops the old loop for a while
             if (n < switchAt) { Sleep(100); continue; }
             switchAt = -1; joined = true; side.check(); side.destroy(); side.create(6617421, misalign); phase = 0; fresh = true; printf("SWITCHED\n"); continue;
         }
-        if (reloadAt && n == reloadAt) { side.check(); side.destroy(); printf("RELOAD\n"); Sleep(1500); side.create(joined ? 6617421 : 6517421, misalign, mod2 ? 6 : 5); fresh = true; }
+        if (reloadAt && n == reloadAt) { side.check(); side.destroy(); printf("RELOAD\n"); Sleep(1500); side.create(joined ? 6617421 : 6517421, misalign, mod2 ? 7 : 5); fresh = true; }
         const bool fighting = battle && n >= battle * 10 && n < battle * 10 + 20;
         const Vec in = side.get(4);
-        if (!fresh && (in.w != 7543381.f + (phase ^ 1) || !(in.x * in.x + in.z * in.z <= 0.8111f))) violation("inbox", in);
+        if (!fresh && (in.w != 7543381.f + (phase ^ 1) || !((mod2 && in.y > 1000000 && in.y <= 1040000) || in.x * in.x + in.z * in.z <= 0.8111f))) violation("inbox", in);
         side.put(0, {float(puppet.x), float(puppet.y), float(puppet.z), 6317421.f + phase});
         side.put(1, {float(own.x), float(own.y), float(own.z), side.tag + phase + (fighting ? 10000 : 0)});
         side.put(2, {0, float(own.yaw), 0, 8439513.f + phase});
         side.put(3, {in.x, in.y, in.z, 7423721.f + phase});
         side.put(4, {0, -4567123, 0, 7543381.f + phase});
-        if (mod2) side.put(5, {2, float(party), float(1 << player | 16 * (lane + 1)), 6817421.f + phase});
+        if (mod2) { side.put(5, {11, float(party), float(1 << player | 16 * (lane + 1)), 6817421.f + phase}); side.put(6, {0, float(puppet.yaw), 0, 6917421.f + phase}); }
         ticks++; fresh = false;
         moveX = moveY = moveZ = 0; bool push = false;
         if (lane != player) stale = 0;
@@ -138,27 +127,43 @@ int main(int c, char** v) {
         else if (in.y > 0 && mod2 && (lane == player || !(party >> lane & 1))) { if (++stale > 1) violation("kept moving the player or nobody", in); } // the script drops these
         else if (in.y > 0 && !fighting) {
             commands++;
+            ignored = 0;
             const bool step = in.y >= 3 && in.y < 999997 && (in.x != 0 || in.z != 0);
             // One turn command ends after 0.098 s, long before a real turn is complete.
             if (in.y == 999997 || step) { const double left = remainder(atan2(in.x, in.z) * 57.29577951 - puppet.yaw, 360); puppet.yaw = remainder(puppet.yaw + fmax(-16, fmin(16, left)), 360); }
-            if (in.y == 999997) {}
+            if (in.y > 1000000) { // the ground check: no loaded ground, no move
+                if (!loaded || hypot(in.x - own.x, in.z - own.z) < loaded) { puppet.x = in.x; puppet.y = in.y - 1020000; puppet.z = in.z; puppet.climb = 0; placed++; printf("PLACE %.2f %.2f %.2f\n", in.x, in.y - 1020000, in.z); }
+            } else if (in.y == 999997) {}
             else if (in.y != 999998) { moveX = in.x; moveZ = in.z; push = in.y < 3; }
         } else if (in.y < 0 && in.y != -4567123) challenges++;
+        // The party AI runs after the player once nothing holds the companion.
+        if (!(in.y > 0) && ++ignored > 4) {
+            const double dx = own.x - puppet.x, dz = own.z - puppet.z, gap = hypot(dx, dz);
+            if ((trek || loaded) && gap > 3) { moveX = float(dx / gap * .5); moveZ = float(dz / gap * .5); }
+        }
+        // Recorded too: after a steady walk the companion glides on for three updates.
+        if (moveX != 0 || moveZ != 0) { lastX = moveX; lastZ = moveZ; steps++; gliding = steps >= 5 && lastX * lastX + lastZ * lastZ < 0.0625f ? 1 : 0; }
+        else { steps = 0; if (gliding && gliding < 4) { const float f = gliding == 1 ? 0.3f : gliding == 2 ? 0.45f : 0.44f; moveX = lastX * f; moveZ = lastZ * f; gliding++; } }
         // From a recorded FFXV run, matched to within 0.07 units: a vertical command
         // sets a speed 1.8 times its size, consecutive ones add up, gravity acts.
         if (push) { const double w = lift * (in.y - 2); puppet.climb = w + (puppet.pushed && w * puppet.climb > 0 ? puppet.climb : 0); }
-        puppet.pushed = push; moveY = float(fmax(73 - puppet.y, puppet.climb - 0.05)); puppet.climb = puppet.y + moveY <= 73.0001 ? 0 : puppet.climb - 0.1;
+        puppet.pushed = push; 
+        const double ground = loaded && hypot(puppet.x - own.x, puppet.z - own.z) > loaded ? -1000 : 73; // nothing to stand on out there
+        if (ground == 73 && puppet.y < 70) puppet.y = 73;
+        moveY = float(fmax(ground - puppet.y, puppet.climb - 0.05)); puppet.climb = puppet.y + moveY <= ground + .0001 ? 0 : puppet.climb - 0.1;
         FILETIME f; GetSystemTimeAsFileTime(&f);
         printf("T %lld %d %.4f %.4f %.4f %.2f %.4f %.4f %.4f %.2f %d %d\n", ((int64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime) / 10000,
                joined, own.x, own.y, own.z, own.yaw, puppet.x, puppet.y, puppet.z, puppet.yaw, mod2 ? player : joined, mod2 ? lane : !joined);
         for (int frame = 0; frame < 6; frame++) { // ~60 fps
-            Sleep(16); publish(own, puppet);
-            puppet.x += moveX / 6; puppet.y += moveY / 6; puppet.z += moveZ / 6;
+            Sleep(16); 
+            if (!wall || puppet.x + moveX / 6 < wall || puppet.x >= wall) puppet.x += moveX / 6;
+            puppet.y += moveY / 6; puppet.z += moveZ / 6;
             moved += sqrt(moveX * moveX + moveZ * moveZ) / 6;
             if (walk && n > 130 && n < seconds * 10 - 30) { // stop near the end so both sides can settle
                 const double a = n * 0.04 + seed, step = 0.025; // stay inside the 12-unit link range
                 own.x += step * sin(a); own.z += step * cos(a); own.yaw = a * 57.29577951; own.yaw -= 360 * floor((own.yaw + 180) / 360);
             }
+            if (trek && n > 150) { const double t = (n - 150 + frame / 6.0) * .55; own.x = (joined ? 102 : 100) + (joined ? 0 : t < trek ? t : fmax(0, 2 * trek - t)); }
             if (jump && n >= jump * 10 && n < jump * 10 + 8) own.y = 73 + 1.05 * sin((n - jump * 10 + frame / 6.0) / 8 * 3.14159265);
             else if (jump) own.y = 73;
         }
@@ -168,6 +173,6 @@ int main(int c, char** v) {
     side.check();
     for (auto& t : templates) t.check();
     for (auto& t : templates) for (int i = 0; i < 5; i++) if (t.get(i).w != (i == 1 ? t.tag : marks[i]) || t.get(i).x != 0) violation("template", t.get(i));
-    printf("END joined=%d ticks=%d commands=%d challenges=%d moved=%.3f violations=%d\n", joined, ticks, commands, challenges, moved, violations);
+    printf("END placed=%d joined=%d ticks=%d commands=%d challenges=%d moved=%.3f violations=%d\n", placed, joined, ticks, commands, challenges, moved, violations);
     return violations != 0;
 }

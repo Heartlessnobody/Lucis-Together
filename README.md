@@ -28,7 +28,7 @@ Close the game and old overlay on both PCs. Extract the complete ZIP into a new 
 
 1. Pick the adapter your friend can reach. For a shared home network use your LAN address. For a shared private VPN use that adapter.
 2. Click **Host / Noctis**, then **Copy invite**. Send the entire code privately. It contains the selected address and a temporary session key.
-3. Click **Return to game**. Stay near the other player's starting area. Click the tray icon to check status or copy the invite again.
+3. Click **Return to game**. Start in the same area as the other player. You can then go separate ways and meet again. Click the tray icon to check status or copy the invite again.
 
 ## Join as Gladio
 
@@ -48,9 +48,9 @@ After you select a role, return to the game. The panel stays at top left. The tr
 | Switching to Gladio | The local character change was requested. No poses are sent until Gladio is verified. |
 | Game updates stopped | The local pose went stale. Resume gameplay and check your party. |
 | Waiting for player or host packets | The local game is updating. No fresh authenticated peer pose has arrived. Check both panels before changing network settings. |
-| Peer online | The network is working. Move closer on level ground or wait for movement confirmation. |
+| Peer online | The network is working. Wait for movement confirmation. |
 | Connection unstable | Packets stopped a moment ago. The companion is held in place until they resume or 1.2 seconds pass. |
-| Move closer | The second line shows how far away your friend is, whether they are ahead or behind, any height difference, and whether the gap is closing. |
+| Exploring apart | Your friend is too far away for the game to show them, so the companion stays with you. It rejoins them when you meet. The second line shows how far away your friend is, whether they are ahead or behind, any height difference, and whether the gap is closing. |
 | Movement linked | The local game echoed a movement command and the peer is sending fresh positions. Verify this on both screens. |
 
 RX counts authenticated peer poses. OK counts commands echoed by the game. ACK measures time until the peer acknowledges a pose, including both game update intervals. If no pose arrives for 400 ms the companion is held in place, and after 1.2 seconds it returns to the party AI. The link retries automatically. A local or peer battle suspends movement commands. A lost game script, player change or missing party member may still require a reload.
@@ -70,7 +70,7 @@ Close the game without saving. The overlay exits with it. Closing just the overl
 - **No menu** — Bring FFXV to the foreground, use borderless mode and click the Lucis Together notification icon. Check the hidden icons menu if needed. Launch LucisTogether.exe once after the game window appears. The overlay only takes typed text in its own invite field and does not poll keyboard state.
 - **Waiting for free roam** — Check the mod is enabled, the game started through Flagrum and both party members are present. Load on foot outside combat. Close older tools.
 - **Waiting for player or host** — Check the host adapter and invite. The host listens on UDP 41771 on the selected interface. If needed, allow the executable on your trusted private network only. Do not port-forward. The joiner uses a temporary source port.
-- **Move closer** — Match locations on both saves. There is no automatic teleport or zone matching.
+- **Exploring apart** — Your friend is far away, so your companion is a normal party member until you meet. If you never see each other, check that both saves are in the same area.
 - **Switch blocked or wrong role** — Exit without saving and relaunch. Use an idle Noctis save. The role is selected once per game session.
 - Every session writes its own Session.log, Movement.csv and Link.csv in the logs folder next to LucisTogether.exe, named by date, time and role. The newest 20 sessions are kept. Send the matching set from both PCs for troubleshooting. Keep invite codes out of screenshots and reports.
 

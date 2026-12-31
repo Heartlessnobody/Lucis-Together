@@ -19,7 +19,9 @@ public:
     static const char* name(int c) { static const char* n[] = {"Noctis", "Gladiolus", "Prompto", "Ignis"}; return c >= 0 && c < 4 ? n[c] : "nobody"; }
     static bool control(float y) { return y >= Ask && y < 999920; }
 private:
-    static constexpr int Patience = 4000, Tries = 4;
+    static constexpr int Tries = 4;
+    // FFXV carried out every direct change within 0.3 s and ignored its own change request.
+    int64_t patience() const { return direct_ ? 1500 : 4000; }
     mutable SRWLOCK lock_ = SRWLOCK_INIT;
     struct Guard { SRWLOCK* l; explicit Guard(SRWLOCK& x) : l(&x) { AcquireSRWLockExclusive(l); } ~Guard() { ReleaseSRWLockExclusive(l); } };
     bool active_{}, modded_{}, host_{}, battle_{}, heard_{}, linked_{};
@@ -28,7 +30,6 @@ private:
     int friend_ = Unknown, friendWant_ = Unknown;
     int64_t linkedAt_{}, asked_{}, laneAt_{}, rest_{}, noteAt_{};
     int tries_{}; bool direct_{}, moved_{}; // direct_: the way that worked last, or is tried next. moved_: a request is out
-    // Direct goes first: in the live game the change request did nothing, and the direct change took 0.2 s.
     char note_[96]{};
 
     bool in(int c) const { return c >= 0 && (party_ >> c & 1); }
@@ -108,7 +109,7 @@ public:
         if (!modded_ || me_ < 0 || battle_) return 0;
         const int s = stand();
         if (s != lane_ && s != me_ && in(s) && (!laneAt_ || now - laneAt_ >= 500)) return Lane + float(s);
-        if (want_ != me_ && in(want_) && (!asked_ || now - asked_ >= Patience)) return (direct_ ? Force : Ask) + float(want_);
+        if (want_ != me_ && in(want_) && (!asked_ || now - asked_ >= patience())) return (direct_ ? Force : Ask) + float(want_);
         return 0;
     }
     void sent(float y, int64_t now) {
@@ -119,8 +120,8 @@ public:
     // Gives up on, or changes the way of, a request the game did not carry out.
     void check(int64_t now) {
         Guard g(lock_);
-        if (want_ == me_ || !asked_ || now - asked_ < Patience || !moved_) return;
-        moved_ = false; direct_ = !direct_;
+        if (want_ == me_ || !asked_ || now - asked_ < patience() || !moved_) return;
+        moved_ = false; direct_ = !direct_; asked_ = 0;            // try the other way at once
         if (tries_ < Tries) return;
         say(now, "The game did not switch to %s. Try again in a moment", name(want_));
         aim(me_); rest_ = now + 10000;
