@@ -9,7 +9,7 @@ The first build passed 100 of 100 no-movement round trips in the real game (Stea
 1. Close FFXV. Keep the 1.9.1 mod enabled in Flagrum. Do not run `LucisTogether.exe`.
 2. Copy `dinput8.dll` into the folder that holds `ffxv_s.exe`. If another `dinput8.dll` is already there, stop: it belongs to a different mod.
 3. Launch the game as usual, in windowed or borderless mode, and load a spare save with Noctis and Gladio. The lobby opens over the game. **F8** or the tray icon opens it again.
-4. One player clicks **Host / Noctis** and sends the invite privately. The other pastes it and clicks **Join / Gladio**.
+4. One player clicks **Host / Noctis** and sends the invite privately. The other pastes it and clicks **Join / Gladio**. If Windows Firewall asks about FFXV on the host, allow it on private networks only.
 
 To remove it, close the game and delete `dinput8.dll` and the `LucisTogether*` files beside it. The file has that name because Windows looks in the game folder first when FFXV asks for DirectInput. The DLL passes the game's request on to Windows' own copy.
 
