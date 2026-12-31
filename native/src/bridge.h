@@ -154,6 +154,10 @@ class Bridge {
                 return true;
             }
         }
+        int alive[8]{}; // which values changed, to tell a stopped script from one that hides a value
+        const float tags[8]{TagHost, TagReplica, TagRotation, TagFacing, TagEcho, TagInbox, TagStatus, TagFight};
+        for (int j = 0; j < slotCount_; j++) for (int k = 0; k < 8; k++) alive[k] += slots_[j].flips >= 3 && (k ? slots_[j].tag == tags[k] : slots_[j].own());
+        log("Not linked. Changing values: own=%d replica=%d rotation=%d facing=%d echo=%d inbox=%d status=%d fight=%d", alive[0], alive[1], alive[2], alive[3], alive[4], alive[5], alive[6], alive[7]);
         return false;
     }
     bool submit(int phase, const float d[3]) {

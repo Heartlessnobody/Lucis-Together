@@ -64,7 +64,7 @@ Each game runs its own copy of the enemy, so animations and hits stay local. Hea
 
 The guest's enemy goes for the same party member as the host's, so both walk and attack alike. When the two are more than 1 unit apart, the guest's is moved to the host's in small steps. In two linked stand-in games with enemies that behave differently they stay about half a unit apart. Attacks do not start at exactly the same moment yet. The script can read the enemy's last motion and play one by its number, and `Mode=fight` measures whether that works as a way to start them together.
 
-The fourth live build did not connect: its script never started in the game. The current script therefore leaves out the newest parts (party health, the enemy's target and motion, and the list of ordinary enemies), so the DLL only keeps the two copies' health and position together for now. The DLL still supports those parts. `LT_PLAIN_ENEMY=1` before `src/Graph.ps1` also leaves out the battle role, which is the other suspect. Neither variant has run in the game yet.
+Three builds after that never linked in the game. `src/Combat.ps1` had reused the name `$facing` from `src/Graph.ps1`, so the movement loop wrote the companion's rotation to a node that keeps no value, and the DLL waited for it. The build now stops when that happens, the simulator rejects such a write, and the DLL logs which values change when it cannot link.
 
 The state travels in a second signed message (`LTC2`, 124 bytes, 10 per second) on the same socket and key. Players without it reject and ignore it. The script half is `src/Combat.ps1`. The rules are in `src/fight.h`.
 
