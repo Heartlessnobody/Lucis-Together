@@ -65,7 +65,7 @@ static DWORD WINAPI windowThread(void* size) {
     wchar_t last[96]{}; bool wasOpen = false; MSG m;
     while (GetMessageW(&m, nullptr, 0, 0) > 0) {
         const HWND lobby = FindWindowW(L"LucisTogetherLobby", L"Lucis Together");
-        if (const HWND edit = lobby ? FindWindowExW(lobby, nullptr, L"Edit", nullptr) : nullptr) {
+        if (const HWND edit = lobby ? GetDlgItem(lobby, 10) : nullptr) {
             wchar_t now[96]{}; SendMessageW(edit, WM_GETTEXT, 96, LPARAM(now));
             if (wcscmp(now, last)) { wcscpy(last, now); printf("INVITE %ls\n", now); }
             const bool open = IsWindowVisible(lobby); if (open != wasOpen) { wasOpen = open; puts(open ? "LOBBY open" : "LOBBY closed"); }

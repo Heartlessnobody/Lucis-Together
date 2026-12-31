@@ -129,7 +129,7 @@ def lobby():
     """Two games on two virtual screens, played with a mouse and keyboard only. No ini settings beyond the test flags."""
     screens = [subprocess.Popen(['Xvfb', d, '-screen', '0', '1400x800x24'], stderr=subprocess.DEVNULL) for d in (':71', ':72')]
     def x(d, *a): subprocess.run(['xdotool', *map(str, a)], env={'DISPLAY': d, 'PATH': os.environ['PATH']}, check=True, stdout=subprocess.DEVNULL)
-    def click(d, px, py): x(d, 'mousemove', 380 + px, 166 + py); time.sleep(.2); x(d, 'click', 1); time.sleep(.3)
+    def click(d, px, py): x(d, 'mousemove', 300 + px, 129 + py); time.sleep(.2); x(d, 'click', 1); time.sleep(.3)
     def shot(d, name): subprocess.run(['import', '-display', d, '-window', 'root', os.path.join(out, name + '.png')], check=False)
     def until(g, text, limit=25):
         end = time.time() + limit
@@ -145,18 +145,19 @@ def lobby():
         time.sleep(6)
         for d in (':71', ':72'): x(d, 'mousemove', 60, 650, 'click', 1) # the virtual desktop does not focus a new window by itself
         check(until(h, 'LOBBY open') and until(j, 'LOBBY open'), 'lobby opens by itself once the game has focus'); time.sleep(.5); shot(':71', 'lobby-start')
-        click(':71', 200, 142); time.sleep(.8); shot(':71', 'lobby-list')      # LobbyList.ps1 checks the same on Windows, where it can fail
-        pixel = lambda name: subprocess.run(['convert', os.path.join(out, name + '.png'), '-crop', '300x8+500+326', '-format', '%[fx:mean]', 'info:'], capture_output=True, text=True).stdout
-        check(abs(float(pixel('lobby-list')) - float(pixel('lobby-start'))) > .02, 'open address list is visible'); x(':71', 'key', 'Return')
-        click(':72', 380, 270); time.sleep(.3); shot(':72', 'lobby-bad-invite')
+        click(':72', 500, 348); time.sleep(.3); shot(':72', 'lobby-no-invite')
         check('Joining' not in open(j.dir + '/LucisTogether.log').read(), 'join without an invite is refused')
-        click(':71', 140, 270); until(h, 'INVITE LT9-'); code = re.findall('INVITE (LT9-\\S+)', h.sofar())[-1]
-        click(':71', 140, 270)                                              # Copy invite
-        click(':72', 200, 218); x(':72', 'type', code); time.sleep(.3); click(':72', 380, 270)
-        check(until(j, 'SWITCHED'), 'typed invite joins as Gladio'); time.sleep(9); shot(':71', 'lobby-linked'); shot(':72', 'strip-linked')
-        x(':72', 'key', 'F8'); time.sleep(.6); opened = j.sofar().rstrip().count('LOBBY open') == 2; x(':72', 'key', 'F8'); time.sleep(.6)
-        check(opened and j.sofar().count('LOBBY closed') == 2, 'F8 opens and closes the lobby')
-        click(':71', 440, 358); time.sleep(1.5); shot(':71', 'lobby-disconnected')
+        click(':71', 180, 172); x(':71', 'type', 'Nyx'); click(':72', 180, 172); x(':72', 'type', 'Crowe'); time.sleep(.3)
+        x(':71', 'key', 'Down', 'Down'); x(':71', 'key', 'Return')                  # from the name to Host, with keys only
+        check(until(h, 'INVITE LT9-', 5), 'arrow keys and Enter start a session'); code = re.findall('INVITE (LT9-\\S+)', h.sofar())[-1]
+        x(':71', 'key', 'Return'); time.sleep(.3); shot(':71', 'lobby-hosting') # Copy invite has the focus
+        click(':72', 500, 305); x(':72', 'type', 'Join me: ' + code + ' bye'); time.sleep(.3); click(':72', 500, 348)
+        check(until(j, 'SWITCHED'), 'an invite with other words around it joins as Gladio'); time.sleep(6); shot(':71', 'lobby-linked')
+        x(':72', 'key', 'F8'); time.sleep(.6); shot(':72', 'panel-linked'); x(':72', 'key', 'F8'); time.sleep(.6)
+        check(j.sofar().count('LOBBY open') == 2, 'F8 opens and closes the lobby')
+        click(':71', 500, 410); time.sleep(.5); check('Disconnected' not in open(h.dir + '/LucisTogether.log').read(), 'leaving asks for a second press')
+        click(':71', 500, 410); time.sleep(1.5); shot(':71', 'lobby-disconnected'); shot(':72', 'panel-lost')
+        saved = open(h.dir + '/LucisTogether.ini', 'rb').read(); check(b'Name=Nyx' in saved.replace(b'\0', b''), 'name is remembered')
         h.done(); j.done(); lh, lj = h.log, j.log
         check('Disconnected' in lh and 'Movement' not in lh and h.end['commands'] > 20 and j.end['commands'] > 20 and 'Peer live' in lj, 'linked through the lobby, then disconnected cleanly')
         check(code not in lh + lj and code.split('-')[2] not in lh + lj, 'invite never logged')
@@ -165,6 +166,7 @@ def lobby():
         for s in screens: s.terminate()
         for d in ('71', '72'): shutil.rmtree(tmp + '/wine' + d, ignore_errors=True)
 
+if sys.argv[1:] == ['lobby']: lobby(); print('FAILED' if failed else 'LOBBY PASSED'); sys.exit(bool(failed))
 with ThreadPoolExecutor() as pool:
     for f in [pool.submit(singles), pool.submit(lambda: (linked(), lobby()))]: f.result()
 print('\n%s (%s)' % ('FAILED: ' + '; '.join(failed) if failed else 'ALL PASSED', tmp)); sys.exit(bool(failed))

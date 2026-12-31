@@ -26,24 +26,6 @@ inline void log(const char* format, ...) {
 } // namespace lt
 #include "trace.h"
 namespace lt {
-// What the lobby shows. Written by the bridge thread, read by the window thread.
-struct Status {
-    SRWLOCK lock = SRWLOCK_INIT;
-    char stage[64] = "", details[128] = "";
-    bool linked = false, gladio = false;
-    void set(const char* s, const char* d, bool ok, bool g) {
-        AcquireSRWLockExclusive(&lock);
-        snprintf(stage, sizeof stage, "%s", s); snprintf(details, sizeof details, "%s", d); linked = ok; gladio = g;
-        ReleaseSRWLockExclusive(&lock);
-    }
-    void get(char s[64], char d[128], bool& ok, bool& g) {
-        AcquireSRWLockShared(&lock);
-        memcpy(s, stage, 64); memcpy(d, details, 128); ok = linked; g = gladio;
-        ReleaseSRWLockShared(&lock);
-    }
-};
-inline Status status;
-
 struct Slot {
     uint8_t* at; float tag; Vec v; int phase, flips; bool battle;
     bool own() const { return tag == TagHost || tag == TagJoin; }
@@ -191,9 +173,9 @@ class Bridge {
             return;
         }
         if (mode_ == Mode::Join && ownTag_ == TagHost) {
-            if (own_.battle) { havePending_ = false; wait("End battle to join"); return; }
+            if (own_.battle) { havePending_ = false; wait(State::EndBattle); return; }
             if (ready_) {
-                if (send(phase, 0, JoinRequest, 0)) { log("Requested the switch to Gladio"); ownTag_ = TagJoin; wait("Switching to Gladio"); }
+                if (send(phase, 0, JoinRequest, 0)) { log("Requested the switch to Gladio"); ownTag_ = TagJoin; wait(State::Switching); }
                 havePending_ = ready_ = false;
             } else send(phase, 0, -float(1 + seq_ % 990000), 0);
             return;
@@ -203,7 +185,7 @@ class Bridge {
         if (mode_ == Mode::Demo) go = demoMove(me, replica, prior, d);
         else if (mode_ == Mode::Moves) go = moves(me, replica, prior, d);
         else {
-            link_->exchange(me); go = link_->move(me, replica, seq_, prior, d); show(me, go);
+            link_->me.character = link_->me.wants = ownTag_ == TagJoin; link_->exchange(me); go = link_->move(me, replica, seq_, prior, d); show(me, go);
             if (link_->motion.valid) want_ = wrap(link_->motion.other.a[4]);
         }
         if (trace_) traceTick(me, replica, go ? d : nullptr);
@@ -213,19 +195,21 @@ class Bridge {
         if (ready_) send(phase, d[0], d[1], d[2]);
         else send(phase, 0, -float(1 + seq_ % 990000), 0);
     }
-    void wait(const char* why) { status.set(why, "", false, ownTag_ == TagJoin); }
+    void wait(State s) { View v; v.state = s; v.join = mode_ == Mode::Join; v.gladio = ownTag_ == TagJoin; status.set(v); }
     void show(const Pose& me, bool go) {
-        const Motion& m = link_->motion;
-        const bool live = link_->connected(), join = mode_ == Mode::Join;
-        const bool linked = live && go && ready_ && commands_ > 0;
-        const char* stage = me.battle ? "Local battle - sync paused" : live && m.other.battle ? "Peer battle - sync paused" :
-            link_->holding() && go ? "Connection unstable - holding" : !live ? (join ? "Waiting for host packets" : "Waiting for player packets") :
-            !go ? "Peer online - move closer" : !linked ? "Peer online - checking commands" : "Movement linked";
-        char text[128], ack[16] = "--";
-        if (live) snprintf(ack, sizeof ack, "%dms", link_->ackMs);
-        if (m.away[0]) snprintf(text, sizeof text, "%s", m.away);
-        else snprintf(text, sizeof text, "RX %d   OK %d   ACK %s   %s", link_->count, commands_, ack, m.gait);
-        status.set(stage, text, linked, ownTag_ == TagJoin);
+        const Motion& m = link_->motion; const Pose& q = m.other;
+        const bool live = link_->connected();
+        View v; v.join = mode_ == Mode::Join; v.gladio = ownTag_ == TagJoin; v.live = live; v.ack = link_->ackMs;
+        v.state = me.battle ? State::MyBattle : live && q.battle ? State::FriendBattle : link_->holding() && go ? State::Holding :
+            !live ? (link_->count ? State::Lost : State::Waiting) : !go ? State::Apart :
+            ready_ && commands_ > 0 ? State::Linked : State::Checking;
+        if (live) {
+            const float dx = q.a[0] - me.a[0], dz = q.a[2] - me.a[2];
+            v.metres = std::sqrt(dx * dx + dz * dz); v.climb = q.a[1] - me.a[1]; v.bearing = bearingTo(dx, dz, me.a[4]);
+        }
+        if (link_->count) v.friendCharacter = link_->friendKnown && link_->other.character < 4 ? link_->other.character : !v.join;
+        if (link_->friendKnown) std::memcpy(v.friendName, link_->other.name, sizeof v.friendName);
+        status.set(v);
         if (live != wasLinked_) { wasLinked_ = live; if (live) log("Peer live, reconnects=%d", link_->resumes); else log("Peer quiet for 400 ms"); }
         if (me.battle != wasBattle_) { wasBattle_ = me.battle; log(me.battle ? "Native battle started" : "Native battle ended"); }
     }
@@ -331,7 +315,7 @@ class Bridge {
         }
         ready_ = havePending_ = false;
         if (stop_) return;
-        if (ownTag_ == tag) wait("Game updates stopped");
+        if (ownTag_ == tag) wait(State::Stopped);
         log("Script vectors stopped updating. Searching again.");
     }
 public:
@@ -341,7 +325,7 @@ public:
         mode_ = mode; link_ = link; demo_ = Motion{}; previous_ = -1000; lastReport_ = 0; ownTag_ = TagHost;
         ready_ = havePending_ = wasLinked_ = wasBattle_ = false;
         seq_ = refresh_ = verified_ = commands_ = misses_ = demoStart_ = 0; stop_ = false;
-        wait("Searching for game script");
+        wait(State::Searching);
     }
     void stop() { stop_ = true; }
     void run() {
@@ -350,7 +334,7 @@ public:
             if (scan() && confirm()) {
                 if (stop_) break;
                 found = true; log("Live script found (%s)", own_.tag == TagHost ? "Noctis" : "Gladio"); follow(); pause(500);
-            } else { if (!found && now() - began > 30000) wait("No script data - check the mod and load a save"); pause(3000); }
+            } else { if (!found && now() - began > 30000) wait(State::NoScript); pause(3000); }
         }
         tracer_.stop();
     }

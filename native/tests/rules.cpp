@@ -1,8 +1,10 @@
 // Unit checks, plus a movement trace that is compared with src/PartyLink.cs.
 #include "link.h"
 #include "memory.h"
+#include "ui_pad.h"
 #include <cstdio>
 #include <cstdlib>
+#include <initializer_list>
 using namespace lt;
 #define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #x); return 1; } } while (0)
 
@@ -22,6 +24,45 @@ static int trace() { // stdin: now got ms seq battle peer[6] own[3] ownYaw ownBa
         if (go) printf("%.5f %.5f %.5f %s\n", d[0], d[1], d[2], m.gait); else printf("none %s\n", m.away);
         have = go; if (go) memcpy(prior, d, 12);
     }
+}
+// Names, distances and angles for the lobby.
+static int words() {
+    char s[128]; View v;
+    // Live pictures: Noctis at yaw -72.6 with Gladio at +0.45,+1.94 on his left.
+    CHECK(bearingTo(.45f, 1.94f, -72.6f) < -60 && bearingTo(.45f, 1.94f, -72.6f) > -120);
+    CHECK(std::fabs(bearingTo(0, 5, 0)) < .01f && std::fabs(bearingTo(-5, 0, 0) - 90) < .01f && std::fabs(std::fabs(bearingTo(0, -5, 0)) - 180) < .01f);
+    v.live = true; v.metres = 34.4f; distanceText(v, s, sizeof s); CHECK(!strcmp(s, "34 m"));
+    v.climb = -6; distanceText(v, s, sizeof s); CHECK(!strcmp(s, "34 m, 6 m below you"));
+    v.metres = 1500; v.climb = 0; distanceText(v, s, sizeof s); CHECK(!strcmp(s, "1.5 km"));
+    for (int i = 0; i < int(State::Count); i++) for (int join = 0; join < 2; join++) for (int waited : {0, 90}) {
+        v.state = State(i); v.join = join != 0; strcpy(v.friendName, "WWWWWWWWWWWWWWWW"); headline(v, s, sizeof s);
+        CHECK(s[0] && strlen(s) < 48 && advice(v, waited)[0] && strlen(advice(v, waited)) < 100);
+    }
+    char n[48];
+    cleanName("  Nyx\n\x01 Ulric  ", 48, n); CHECK(!strcmp(n, "Nyx Ulric"));
+    cleanName("\xe2\x80\xae" "abc", 48, n); CHECK(!strcmp(n, "abc"));                    // right-to-left override
+    cleanName("\xff\xfe", 48, n); CHECK(!n[0]);                                        // not UTF-8
+    cleanName("\xe3\x83\x8e\xe3\x82\xaf\xe3\x83\x88", 48, n); CHECK(strlen(n) == 9);   // Japanese survives
+    cleanName("abcdefghijklmnopqrstuvwxyz", 48, n); CHECK(strlen(n) == 16);
+    const RECT r[] = {{0, 0, 10, 10}, {20, 0, 30, 10}, {0, 20, 30, 30}}; const bool on[] = {true, true, true}, off[] = {true, false, true};
+    CHECK(nextTarget(r, on, 3, 0, 1, 0) == 1 && nextTarget(r, on, 3, 0, 0, 1) == 2 && nextTarget(r, on, 3, 2, 0, -1) >= 0 && nextTarget(r, on, 3, 0, -1, 0) == -1);
+    CHECK(nextTarget(r, off, 3, 0, 1, 0) == -1 && nextTarget(r, off, 3, 1, 0, 1) == 0);
+    Pad pad; XINPUT_GAMEPAD g{}; g.wButtons = XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_RIGHT_THUMB;
+    CHECK(!pad.decode(g, 1000) && !pad.decode(g, 1400) && pad.decode(g, 1500) == PadToggle && !pad.decode(g, 9000)); // once per hold
+    g.wButtons = XINPUT_GAMEPAD_LEFT_THUMB; CHECK(!pad.decode(g, 9100));                                          // sprint alone does nothing
+    g.wButtons = XINPUT_GAMEPAD_DPAD_DOWN; CHECK(pad.decode(g, 9200) == PadDown && !pad.decode(g, 9500) && pad.decode(g, 9601) == PadDown);
+    g.wButtons = XINPUT_GAMEPAD_A; CHECK(pad.decode(g, 9700) == PadGo && !pad.decode(g, 9999));
+    return 0;
+}
+// Two real links on this PC: names arrive, forged and replayed messages do not.
+static int names() {
+    uint8_t key[16] = {1, 2, 3}, wrong[16] = {9}; static Link host, guest, thief; const uint32_t here = htonl(0x7F000001); Pose p{}; p.ms = 1;
+    CHECK(host.open(false, here, key) && guest.open(true, here, key) && thief.open(true, here, wrong));
+    strcpy(host.me.name, "Nyx"); strcpy(guest.me.name, "Crowe\n"); host.me.character = 0; host.me.wants = 2; guest.me.character = 1; guest.me.wants = 9;
+    for (int i = 0; i < 40; i++) { p.ms += 100; guest.exchange(p); thief.exchange(p); Sleep(5); host.exchange(p); Sleep(5); }
+    CHECK(host.connected() && host.friendKnown && guest.friendKnown && !thief.friendKnown && !strcmp(guest.other.name, "Nyx") && !strcmp(host.other.name, "Crowe"));
+    CHECK(guest.other.character == 0 && guest.other.wants == 2 && host.other.character == 1 && host.other.wants == 255);
+    host.close(); guest.close(); thief.close(); return 0;
 }
 int main(int c, char**) {
     if (c > 1) return trace();
@@ -46,6 +87,7 @@ int main(int c, char**) {
     CHECK(!decodeInvite("LT8-10.0.0.1-AAAAAAAAAAAAAAAAAAAAAA==", ip, back));
     CHECK(!decodeInvite("LT9-10.0.0.1-AAAA", ip, back));
     CHECK(wrap(181) == -179 && wrap(-181) == 179);
-    puts("PASS atomic inbox write, fault recovery, invites");
+    if (words() || names()) return 1;
+    puts("PASS atomic inbox write, fault recovery, invites, wording, names, controller");
     return 0;
 }
