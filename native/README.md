@@ -37,13 +37,21 @@ The desktop overlay already proved, in game, that the 1.9.1 graph's tagged vecto
 
 Loading as `dinput8.dll` follows FFXV Native Environment Editor, which documents that name for the retail game. No code from it, FFXVLocalCoop or Drautos is used.
 
+## Playing far apart
+
+The old 15-unit limit came from this mod, not from the game. The companion now follows the other player up to `Motion::reach` units from you. Farther out, it is a normal party member until you meet again. No height limit applies.
+
+A companion that is stuck for two seconds, or more than 12 units behind, is placed beside the other player with the game's own party placement action. The script reports that it has this command, so an older mod never receives it and the companion walks instead. After three failed placements the game's AI keeps the companion for 10 seconds, and then the DLL tries again.
+
+`reach` is 60 for now, a cautious guess. `Mode=roam` measures the real value.
+
 ## Settings
 
 Normal play needs no settings. For tests, put `LucisTogether.ini` beside the DLL:
 
 ```ini
 [LucisTogether]
-Mode=lobby            ; lobby (default), probe, demo, moves, host, join or off
+Mode=lobby            ; lobby (default), probe, demo, moves, roam, host, join or off
 Address=192.168.1.20  ; host mode only: this PC's private address
 Invite=               ; join mode: the host's LT9 code
 SecondCopy=0          ; 1 allows two games on one PC and offers 127.0.0.1
@@ -55,6 +63,7 @@ Trace=0               ; 1 logs every update and tries to read which way the comp
 - `probe` makes 100 round trips with no movement and no network.
 - `demo` walks Gladio around a small circle for a minute, with no network.
 - `moves` makes Gladio turn, walk and jump, then logs the result of each step. It needs no network and no second player.
+- `roam` leads Gladio away from Noctis, up to 800 units, and logs what the game does with him. It needs the 2.0 mod, takes about seven minutes, and needs no second player.
 - `host` writes its code to `LucisTogether-invite.txt`. Keep that file private.
 - Results go to `LucisTogether.log`. The log never holds the invite. The desktop overlay and the DLL refuse to run together unless `SecondCopy=1`.
 

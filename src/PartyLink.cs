@@ -112,6 +112,8 @@ sealed class PartyLink : IDisposable {
     public string gait="Idle", away="";
     readonly long[] stamp=new long[16];
     public const int Face=999997, Hold=999998;
+    // Above PlaceLow a command puts the companion at an absolute x and z, at height y - PlaceBase.
+    public const float PlaceLow=1000000, PlaceBase=1020000;
     public static bool Vertical(float id){return id>=1.5f && id<=2.5f;}
     // The script ends each turn after 0.098 s, which moves the companion only part
     // of the way. Repeat it for this many updates after the peer's yaw changes.
@@ -193,7 +195,34 @@ sealed class PartyLink : IDisposable {
         vx=vz=0;leap=0;grounded=0;rising=false;
     }
     // Null releases the companion to the party AI.
-    float[] Release(){ForgetMotion();paired=false;flight=-1;return null;}
+    void Release(){
+        if(paired){strayed=true;strayAt=-1;}
+        ForgetMotion();paired=placing=false;flight=-1;stuck=0;checkAt=nearAt=placedAt=-1;
+    }
+    // Far apart. The companion follows the peer anywhere the game keeps loaded, and
+    // is a normal party member beyond that. One that is stuck or a long way behind is
+    // placed beside the peer. After three failures the game's AI has it for a while.
+    public enum State{Following,CatchingUp,Apart,Blocked}
+    public State follow=State.Following;
+    public bool canPlace;          // the installed script has the place command
+    public float reach=60;         // how far from the player the companion may go
+    long checkAt=-1, nearAt=-1, placedAt=-1, retryAt=-1, strayAt=-1;
+    float markX, markZ;
+    int stuck, tries;
+    bool placing, strayed;
+    static bool Placed(float[] prior){return prior!=null && prior[1]>PlaceLow;}
+    // Leaves the companion to the game. If the game has not brought a far one back
+    // after a while, place it behind the player once.
+    float[] Leave(Pose local,Pose replica,float[] prior,long now){
+        Release();
+        float x=replica.a[0]-local.a[0],z=replica.a[2]-local.a[2];
+        if(!strayed)return null;
+        if(x*x+z*z<=625 || Placed(prior)){strayed=false;return null;}
+        if(strayAt<0)strayAt=now;
+        if(!canPlace || local.battle || now-strayAt<8000)return null;
+        double yaw=local.a[4]*Math.PI/180;
+        return new float[]{local.a[0]-1.5f*(float)Math.Sin(yaw),PlaceBase+local.a[1],local.a[2]-1.5f*(float)Math.Cos(yaw)};
+    }
     // Only a companion already following the peer is worth holding through a gap.
     bool paired;
     static float[] Lift(float x,float dy,float z){
@@ -203,17 +232,44 @@ sealed class PartyLink : IDisposable {
         away="";
         long now=clock.ElapsedMilliseconds;
         Fly(replica,now);
-        if(local.battle)return Release();
+        if(local.battle)return Leave(local,replica,prior,now);
         if(holding && paired && !other.battle){
             gait="Holding";still=0;lastYaw=float.NaN;leap=0;
             return new float[]{0,Hold,0};
         }
-        if(!connected || other.battle)return Release();
+        if(!connected || other.battle)return Leave(local,replica,prior,now);
         float x=other.a[0]-replica.a[0],z=other.a[2]-replica.a[2];
         float dx=other.a[0]-local.a[0],dz=other.a[2]-local.a[2];
-        if(dx*dx+dz*dz>225 || x*x+z*z>144 || Math.Abs(other.a[1]-local.a[1])>3 ||
-           Math.Abs(other.a[1]-replica.a[1])>2.8f){away=Directions(local,replica);return Release();}
-        trend=float.NaN;paired=true;
+        float edge=follow==State.Apart?reach*0.85f:reach;
+        if(dx*dx+dz*dz>edge*edge){
+            follow=State.Apart;retryAt=-1;tries=0;away=Directions(local);
+            return Leave(local,replica,prior,now);
+        }
+        float lag=x*x+z*z,drop=Math.Abs(other.a[1]-replica.a[1]),most=canPlace?12:40;
+        if(placing && Placed(prior)){placing=false;placedAt=now;tries++;}
+        if(lag<25 && drop<=2.8f){if(nearAt<0)nearAt=now;else if(now-nearAt>3000)tries=0;}else nearAt=-1;
+        bool behind=lag>2.25f || drop>2.8f,settling=placedAt>=0 && now-placedAt<600;
+        if(!behind){stuck=0;checkAt=-1;}
+        else if(checkAt<0){checkAt=now;markX=replica.a[0];markZ=replica.a[2];}
+        else if(now-checkAt>=1000){
+            float mx=replica.a[0]-markX,mz=replica.a[2]-markZ;
+            stuck=mx*mx+mz*mz<1?stuck+1:0;
+            checkAt=now;markX=replica.a[0];markZ=replica.a[2];
+        }
+        bool lost=!settling && (placing || lag>most*most || stuck>=(canPlace?2:10));
+        if(now<retryAt || lost && (!canPlace || tries>=3)){
+            if(now>=retryAt)retryAt=now+10000;
+            tries=0;follow=State.Blocked;away="Companion can't reach your friend yet";
+            return Leave(local,replica,prior,now);
+        }
+        trend=float.NaN;paired=true;strayed=false;
+        if(settling || lost && !airborne){
+            follow=State.CatchingUp;gait="Placing";still=0;lastYaw=float.NaN;leap=0;flight=-1;stuck=0;checkAt=-1;
+            if(settling)return new float[]{0,Hold,0};
+            placing=true;
+            return new float[]{other.a[0],PlaceBase+other.a[1],other.a[2]};
+        }
+        follow=lag>9 || drop>2.8f?State.CatchingUp:State.Following;
         float age=Age()*0.4f; // Full age overshoots when the peer stops.
         x+=vx*age;z+=vz*age;
         if(prior!=null && prior[1]>0 && prior[1]<Face){x-=prior[0];z-=prior[2];}
@@ -246,16 +302,14 @@ sealed class PartyLink : IDisposable {
         return new float[]{0,Hold,0};
     }
 
-    // Tells the player how to get back in range. Left and right are not named
+    // Tells the player where the friend is. Left and right are not named
     // because the game's axis handedness has not been checked live.
     float trend=float.NaN;
     long trendAt;
     string way="";
-    string Directions(Pose local,Pose replica){
+    string Directions(Pose local){
         float dx=other.a[0]-local.a[0],dz=other.a[2]-local.a[2],up=other.a[1]-local.a[1];
         float far=(float)Math.Sqrt(dx*dx+dz*dz);
-        if(far>3000)return "Different areas. Load matching saves";
-        if(far<=15 && Math.Abs(up)<=3)return "Friend is near. Bring your companion closer";
         if(float.IsNaN(trend)){trend=far;trendAt=clock.ElapsedMilliseconds;way="";}
         else if(clock.ElapsedMilliseconds-trendAt>=1000){
             way=far<trend-0.5f?", closer":far>trend+0.5f?", farther":"";

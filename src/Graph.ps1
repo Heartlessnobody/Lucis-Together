@@ -189,8 +189,8 @@ $echo=New-VectorSlot
 
 # Status vector, tag 6817421. X: feature bits. Y: party members present, one bit
 # each. Z: the controlled member's bit, plus 16 * (1 + the companion's number).
-# Feature bits: 2 = character swap.
-$features=2
+# Feature bits: 1 = place command, 2 = character swap.
+$features=3
 $status=New-VectorSlot
 $sum=New-VectorSlot
 $bits=@(foreach($k in 0..3){@{party=New-ConstVector 0 (1 -shl $k) 0;player=New-ConstVector 0 0 (1 -shl $k)}})
@@ -251,6 +251,15 @@ $airVector=New-TestNode "$framework.Variable.Conversion.SequenceConversionFloatT
 foreach($axis in 'x_','y_','z_'){Connect-Pins $split $axis $airVector $axis}
 Connect-Pins $zero out_ $airVector w_
 $airDelta=New-SumVector $airVector out_ (New-ConstVector 0 -2 0) out_
+# Above 1000000 a command puts the companion at an absolute X/Z. Its height is
+# Y - 1020000. This is the game's own action for placing a party member. Its ground
+# check looks 2 units up and 3 down, and leaves the actor alone without ground.
+$placeCmp=New-Threshold 1000000 $true
+$placeTarget=New-SumVector $airVector out_ (New-ConstVector 0 -1020000 0) out_
+$stock=$objects.SelectSingleNode("object[@objectIndex='835']")
+if($stock.type -ne 'Black.Sequence.Action.Actor.SequenceActionActorSetTransform'){throw 'Missing transform template'}
+$placeProps=($stock.ChildNodes|Where-Object {$_.LocalName -notin 'in_','out_','actor_','position_','rotation_'}|ForEach-Object {$_.OuterXml}) -join ''
+$placeProps=$placeProps.Replace('isUseRayCheck_ type="bool">False','isUseRayCheck_ type="bool">True').Replace('isForceCreateActor_EvenRayCheckNG_ type="bool">True','isForceCreateActor_EvenRayCheckNG_ type="bool">False')
 
 # One lane per possible companion. Only one lane loops at a time. Telemetry keeps
 # running while the player changes character.
@@ -275,6 +284,8 @@ $airTarget=New-SumVector $position vector_ $airDelta outputPin_
 $goal=New-VectorSlot
 $airGoal=New-VectorSlot
 $faceGoal=New-VectorSlot
+$placeGoal=New-VectorSlot
+$facing=New-ActorVector 'value="9" type="enum">ROTATION_DEGREE' $party $puppet
 $engage=New-ControlGate $false
 $release=New-ControlGate $true
 $reject=New-ControlGate $false
@@ -350,7 +361,16 @@ function New-Phase($phase) {
   $air=New-Branch $airCmp out_
   Connect-Pins $hold false_ $face in_
   Connect-Pins $face false_ $air in_
-  Connect-Pins $air false_ $capture in_
+  $place=New-Branch $placeCmp out_
+  Connect-Pins $air false_ $place in_
+  Connect-Pins $place false_ $capture in_
+  $spot=New-VectorWrite $placeTarget outputPin_ $placeGoal
+  $put=New-TestNode $stock.type $placeProps
+  Connect-Pins $place true_ $spot in_
+  Connect-Pins $spot out_ $put in_
+  Connect-Pins $party $puppet $put actor_
+  Connect-Pins $placeGoal get_ $put position_
+  Connect-Pins $facing vector_ $put rotation_
   $aim=New-VectorWrite $target outputPin_ $faceGoal
   $lift=New-VectorWrite $airTarget outputPin_ $airGoal
   Connect-Pins $face true_ $aim in_
@@ -375,7 +395,7 @@ function New-Phase($phase) {
   Connect-Pins $airGoal get_ $airMove vector_
   Connect-Pins $lift out_ $airMove in_
   Connect-Pins $release out_ $airMove stop_
-  return @{face=$face;air=$air;aim=$aim;lift=$lift;airMove=$airMove;faceTurn=$faceTurn;hold=$hold;capture=$capture;turn=$turn;begin=$p;delay=$delay;reset=$reset;ack=$ack;move=$motion;low=$low;high=$high;hops=$hops;active=$active}
+  return @{face=$face;place=$place;spot=$spot;put=$put;air=$air;aim=$aim;lift=$lift;airMove=$airMove;faceTurn=$faceTurn;hold=$hold;capture=$capture;turn=$turn;begin=$p;delay=$delay;reset=$reset;ack=$ack;move=$motion;low=$low;high=$high;hops=$hops;active=$active}
 }
 $s1=New-Phase 0
 $s2=New-Phase 1
@@ -451,7 +471,13 @@ foreach($k in 0..3){
     Assert-Links $phase.lift in_ @($phase.air)
     Assert-Links $phase.airMove in_ @($phase.lift)
     if($phase.airMove.move_3d_flag_.InnerText -ne 'True'){throw 'Missing vertical motion'}
-    Assert-Links $phase.capture in_ @($phase.air)
+    Assert-Links $phase.place in_ @($phase.air)
+    Assert-Links $phase.spot in_ @($phase.place)
+    Assert-Links $phase.put in_ @($phase.spot)
+    if($phase.spot.in_.connections_.reference.relativePath -ne 'true_'){throw 'Place command leaked to motion'}
+    if($phase.put.actor_.connections_.reference.relativePath -ne $lane.puppet){throw 'Wrong placed actor'}
+    if($phase.put.isUseRayCheck_.InnerText -ne 'True' -or $phase.put.isForceCreateActor_EvenRayCheckNG_.InnerText -ne 'False'){throw 'Missing ground check'}
+    Assert-Links $phase.capture in_ @($phase.place)
     Assert-Links $phase.turn in_ @($phase.capture)
     Assert-Links $phase.move in_ @($phase.capture)
     Assert-Links $phase.move vector_ @($lane.goal)

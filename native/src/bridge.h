@@ -11,8 +11,8 @@
 
 namespace lt {
 constexpr float TagReplica = 6317421, TagHost = 6517421, TagJoin = 6617421, TagEcho = 7423721,
-                TagInbox = 7543381, TagRotation = 8439513, Idle = -4567123, Combat = 10000;
-enum class Mode { Probe, Demo, Moves, Host, Join };
+                TagInbox = 7543381, TagRotation = 8439513, TagFeature = 6817421, Idle = -4567123, Combat = 10000;
+enum class Mode { Probe, Demo, Moves, Roam, Host, Join };
 
 inline FILE* logFile;
 inline void log(const char* format, ...) {
@@ -25,6 +25,7 @@ inline void log(const char* format, ...) {
 
 } // namespace lt
 #include "trace.h"
+#include "roam.h"
 namespace lt {
 // What the lobby shows. Written by the bridge thread, read by the window thread.
 struct Status {
@@ -73,7 +74,8 @@ class Bridge {
     Slot pos_, rot_, own_, inbox_, echo_;
     Mode mode_; Link* link_; Motion demo_; std::atomic<bool> stop_;
     float ownTag_ = TagHost;
-    bool ready_, havePending_; float pending_[3];
+    bool ready_, havePending_, canPlace_; float pending_[3];
+    Roam roam_;
     int seq_, refresh_, verified_, commands_, misses_, demoStart_;
     int64_t previous_, lastReport_; bool wasLinked_, wasBattle_;
     float anchor_[3], target_[3]; bool trace_; Tracer tracer_;
@@ -81,7 +83,7 @@ class Bridge {
     static int64_t now() { return int64_t(GetTickCount64()); }
 
     float tagOf(float w) const {
-        for (float t : {TagReplica, TagEcho, TagInbox, TagRotation}) if (w == t || w == t + 1) return t;
+        for (float t : {TagReplica, TagEcho, TagInbox, TagRotation, TagFeature}) if (w == t || w == t + 1) return t;
         for (float t : {TagHost, TagJoin})
             if ((t == ownTag_ || mode_ == Mode::Join) && (w == t || w == t + 1 || w == t + Combat || w == t + Combat + 1)) return t;
         return 0;
@@ -116,10 +118,10 @@ class Bridge {
                 std::memmove(&slots_[before], &slots_[before + 1], sizeof(Slot) * size_t(--slotCount_ - before));
         });
         std::memset(buffer_, 0, sizeof buffer_);
-        int kinds[5]{};
+        int kinds[6]{};
         for (int i = 0; i < slotCount_; i++) {
             const Slot& s = slots_[i];
-            kinds[s.own() ? 0 : s.tag == TagReplica ? 1 : s.tag == TagRotation ? 2 : s.tag == TagEcho ? 3 : 4]++;
+            kinds[s.own() ? 0 : s.tag == TagReplica ? 1 : s.tag == TagRotation ? 2 : s.tag == TagEcho ? 3 : s.tag == TagInbox ? 4 : 5]++;
         }
         log("Scan %llu MB in %lld ms: own=%d replica=%d rotation=%d echo=%d inbox=%d", static_cast<unsigned long long>(total >> 20),
             static_cast<long long>(now() - begin), kinds[0], kinds[1], kinds[2], kinds[3], kinds[4]);
@@ -147,13 +149,19 @@ class Bridge {
                            *e = live(TagEcho, phase, true), *c = live(TagInbox, phase, true, &inboxes);
                 if (!p || !r || !o || !e || !c || inboxes != 1) continue;
                 pos_ = *p; rot_ = *r; own_ = *o; echo_ = *e; inbox_ = *c; ownTag_ = own_.tag;
+                // Older scripts have no feature vector, and would walk to a place command.
+                int features = 0;
+                for (int j = 0; j < slotCount_; j++) if (slots_[j].tag == TagFeature && slots_[j].flips) features = int(slots_[j].v.x);
+                canPlace_ = features & 1; demo_.canPlace = canPlace_; if (link_) link_->motion.canPlace = canPlace_;
+                log("Script features: %d", features);
                 return true;
             }
         }
         return false;
     }
     bool submit(int phase, const float d[3]) {
-        if (!(d[0] * d[0] + d[2] * d[2] <= 0.811f && std::fabs(d[1]) <= JoinRequest && d[1] != 0)) return false;
+        const bool put = canPlace_ && d[1] > PlaceLow && d[1] <= PlaceLow + 40000 && std::fabs(d[0]) < PlaceLow && std::fabs(d[2]) < PlaceLow;
+        if (!put && !(d[0] * d[0] + d[2] * d[2] <= 0.811f && std::fabs(d[1]) <= JoinRequest && d[1] != 0)) return false;
         alignas(16) Vec expected{0, Idle, 0, TagInbox + float(phase)}, value{d[0], d[1], d[2], TagInbox + float(phase)};
         if (!(reinterpret_cast<uintptr_t>(inbox_.at) & 15)) return lt_swap(inbox_.at, &expected, &value) == 1;
         // An unaligned slot cannot be swapped atomically. Check, then write xyz, as 1.9.1 did.
@@ -202,6 +210,7 @@ class Bridge {
         const float* prior = ready_ && havePending_ ? pending_ : nullptr;
         if (mode_ == Mode::Demo) go = demoMove(me, replica, prior, d);
         else if (mode_ == Mode::Moves) go = moves(me, replica, prior, d);
+        else if (mode_ == Mode::Roam) go = roam_.tick(demo_, me, replica, seq_, prior, d, misses_);
         else {
             link_->exchange(me); go = link_->move(me, replica, seq_, prior, d); show(me, go);
             if (link_->motion.valid) want_ = wrap(link_->motion.other.a[4]);
@@ -338,7 +347,7 @@ public:
     // Everything here lives in zeroed static storage, so a session starts by clearing it.
     void start(Mode mode, Link* link, bool trace = false) {
         trace_ = trace || mode == Mode::Moves; tracer_.done = false; step_ = -1; stepAt_ = 0; want_ = NAN; topUp_ = 0; turnsOk_ = jumpsOk_ = true;
-        mode_ = mode; link_ = link; demo_ = Motion{}; previous_ = -1000; lastReport_ = 0; ownTag_ = TagHost;
+        mode_ = mode; link_ = link; demo_ = Motion{}; roam_ = Roam{}; canPlace_ = false; previous_ = -1000; lastReport_ = 0; ownTag_ = TagHost;
         ready_ = havePending_ = wasLinked_ = wasBattle_ = false;
         seq_ = refresh_ = verified_ = commands_ = misses_ = demoStart_ = 0; stop_ = false;
         wait("Searching for game script");

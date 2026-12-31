@@ -18,7 +18,7 @@ class Game:
         self.p = subprocess.Popen(['wine', './ffxv_s.exe'] + [str(a) for a in args], cwd=self.dir, env=dict(env, **({'DISPLAY': display, 'WINEPREFIX': tmp + '/wine' + display[1:]} if display else {})), stdout=open(self.dir + '/out.txt', 'w'), stderr=subprocess.DEVNULL)
     def sofar(self): return open(self.dir + '/out.txt').read()
     def done(self):
-        self.p.wait(timeout=150); self.text = self.sofar()
+        self.p.wait(timeout=260); self.text = self.sofar()
         p = os.path.join(self.dir, 'LucisTogether.log'); self.log = open(p).read() if os.path.exists(p) else ''
         m = re.search(r'END (.*)', self.text)
         self.end = {k: float(v) for k, v in (x.split('=') for x in m.group(1).split())} if m else {}
@@ -38,13 +38,16 @@ def traces():
             slope = py if mode == 5 else 73.0
             if mode == 5: px += .5; slope = min(74.5, py + .12)       # running uphill is not a jump
             py = 73 + max(0, 1.05 * math.sin((i % 12) / 8 * math.pi)) if mode == 4 else slope
-            if case % 10 == 9 and 30 < i < 50: ox = px + rng.choice([20, 40, 4000]); 
+            if case % 10 == 9 and 30 < i < 50: ox = px + rng.choice([20, 40, 100, 4000]); 
             now += 100 + rng.randint(-8, 12)
             if quiet: quiet -= 1
             elif rng.random() < .02: quiet = rng.choice([4, 8, 15])   # outages around the 400 and 1200 ms limits
             got = 0 if quiet or rng.random() < loss else 1
             if rng.random() < .004: got = 2                             # socket error
-            rx += max(-.9, min(.9, px - rx)); rz += max(-.9, min(.9, pz - rz)); ry += max(-.5, min(.5, (py - ry) * .8))
+            if case % 10 == 9 and i > 55: ox = px + 57                  # inside the reach, but not yet rejoined
+            if case % 10 == 8 and i == 5: rx += 30                       # left far behind
+            frozen = case % 5 == 3 and 10 < i < 60                      # stuck behind something
+            if not frozen: rx += max(-.9, min(.9, px - rx)); rz += max(-.9, min(.9, pz - rz)); ry += max(-.5, min(.5, (py - ry) * .8))
             rows.append('%d %d %d %d %d %.4f %.4f %.4f 0 %.4f 0 %.4f %.4f %.4f %.1f %d %.4f %.4f %.4f' % (now, got, now - skew - rng.randint(20, 90) + 9000, i + 1, rng.random() < .01, px, py, pz, yaw, ox, 73, oz, i * 7 % 360 - 180, rng.random() < .01, rx, ry, rz))
             if mode != 4 and abs(ox - px) > 6 and case % 10 != 9: ox = px + 2
     return '\n'.join(rows) + '\n'
@@ -61,16 +64,17 @@ def mono(*a, **k): return subprocess.Popen(['mono', tmp + '/Peer.exe', *a], stdo
 
 r = subprocess.run(['wine', out + '/rules.exe'], env=env, capture_output=True, text=True, timeout=60); check('PASS' in r.stdout, 'unit: ' + r.stdout.strip())
 rows = traces()
-native = subprocess.run(['wine', out + '/rules.exe', 'trace'], env=env, input=rows, capture_output=True, text=True, timeout=60).stdout.split('\n')
-managed = subprocess.run(['mono', tmp + '/Peer.exe', 'trace'], input=rows, capture_output=True, text=True, timeout=60).stdout.split('\n')
 def same(a, b):
     a, b = a.split(), b.split()
     if len(a) != len(b): return False
     return all(x == y or (x[-1:].isdigit() and y[-1:].isdigit() and abs(float(x) - float(y)) < 2e-4) for x, y in zip(a, b))
-bad = [i for i, (a, b) in enumerate(zip(native, managed)) if not same(a.strip(), b.strip())]
-kinds = {l.split()[-1] if l[0] != 'n' else ' '.join(l.split()[:2]) for l in managed if l.strip()}
-check(len(native) == len(managed) > 3000 and not bad, 'movement decisions equal src/PartyLink.cs on %d samples, covering %s' % (len(managed) - 1, sorted(kinds)))
-if bad: print(bad[:5], native[bad[0]], managed[bad[0]])
+for script in ('trace', 'place'): # without and with the place command
+    native = subprocess.run(['wine', out + '/rules.exe', script], env=env, input=rows, capture_output=True, text=True, timeout=60).stdout.split('\n')
+    managed = subprocess.run(['mono', tmp + '/Peer.exe', script], input=rows, capture_output=True, text=True, timeout=60).stdout.split('\n')
+    bad = [i for i, (a, b) in enumerate(zip(native, managed)) if not same(a.strip(), b.strip())]
+    kinds = {l.split()[-1] if l[0] != 'n' else ' '.join(l.split()[:2]) for l in managed if l.strip()}
+    check(len(native) == len(managed) > 3000 and not bad and ('Placing' in kinds) == (script == 'place'), script + ': movement decisions equal src/PartyLink.cs on %d samples, covering %s' % (len(managed) - 1, sorted(kinds)))
+    if bad: print(bad[:5], native[bad[0]], managed[bad[0]])
 
 def singles():
     g = {
@@ -80,6 +84,7 @@ def singles():
         'locked': Game('locked', 'Mode=probe\nLOCK', '--seconds', 18), 'locked2': Game('locked2', 'Mode=probe\nLOCK', '--seconds', 18),
         'moves': Game('moves', 'Mode=moves', '--seconds', 72, '--walk', 0),
         'strong': Game('strong', 'Mode=moves', '--seconds', 72, '--walk', 0, '--lift', 270),
+        'roam': Game('roam', 'Mode=roam', '--seconds', 200, '--walk', 0, '--wall', 160, '--loaded', 210),
         'demo': Game('demo', 'Mode=demo', '--seconds', 30, '--walk', 0, '--reload', 12, '--battle', 20),
     }
     for x in g.values(): x.done()
@@ -95,6 +100,8 @@ def singles():
     check('MOVES DONE: turns PASS, jumps PASS' in m.log and ', 0 missed' in m.log and m.log.count('SHOT') == 18, 'moves: jumps reach the right height with the recorded FFXV response')
     peaks = [float(x) for x in re.findall(r'JUMP (?:jump|run)\S+ peak=(\S+)', g['strong'].log)]
     check(peaks[0] > 1.8 and all(.8 < p < 1.35 for p in peaks[2:]), 'moves: a stronger push than recorded is learned within two jumps: ' + ' '.join(map(str, peaks)))
+    r = g['roam']; done = (re.search('ROAM DONE.*', r.log) or ['missing'])[0]; print('     ' + done)
+    check('place PASS' in done and 'meeting again PASS' in done and 'PLACED' in r.log and 'DIRECT 200 units: ok' in r.log and 'FALLING' in r.log and ', 0 missed' in done, 'roam: walked out past a wall, was placed at every mark and came back')
     d = g['demo']; check(d.end['moved'] > 3 and d.log.count('Live script found') >= 2 and ' BATTLE' in d.log, 'demo: companion walked %.1f units, recovered after reload and battle' % d.end['moved'])
 
 
@@ -111,6 +118,14 @@ def linked(): # one at a time, and before lobby(): they share UDP port 41771
         check(mid < 1.0 and end < .15, '%s followed the other game: median error %.2f, final error %.2f units' % (who, mid, end))
     peak = max(r[7] for r in j.rows); check(peak > 73.4 and abs(j.rows[-1][7] - 73) < .1, "host's jump seen by joiner: peak +%.2f, landed" % (peak - 73))
     check(not h.end['violations'] and not j.end['violations'], 'no write outside the inbox in either game')
+
+    h, j = pair('apart', ['--trek', 95, '--walk', 0], ['--walk', 0], 72)
+    end = math.hypot(j.rows[-1][6] - h.rows[-1][2], j.rows[-1][8] - h.rows[-1][4]); far = max(r[2] for r in h.rows) - 100; follow = max(r[6] for r in j.rows) - 102
+    check(far > 90 and 50 < follow < 70 and end < .3, 'friend went %.0f units away and came back: companion went along for %.0f, stayed with the player, then rejoined to %.2f' % (far, follow, end))
+    h, j = pair('behind-wall', ['--trek', 25, '--walk', 0], ['--walk', 0, '--wall', 110], 45)
+    check(j.end['placed'] >= 1 and max(r[6] for r in j.rows) > 120, 'companion stuck behind a wall was placed beside the friend')
+    h, j = pair('old-mod', ['--trek', 25, '--walk', 0, '--old', 1], ['--walk', 0, '--old', 1, '--wall', 110], 45)
+    check(not h.end['violations'] and not j.end['violations'] and j.end['placed'] == 0, 'the 1.9.1 script never gets a place command')
 
     for role in ('join', 'host'): # shipped C# link as the other player
         mine = 'host' if role == 'join' else 'join'
