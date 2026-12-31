@@ -15,14 +15,16 @@ WHAT DOES NOT
   Fights, enemies, quests, items and saves are not shared.
   Party members nobody plays act on their own on each PC, so they can
   stand in different places on your two screens.
-  Stay inside the Hammerhead outpost. Outside it, a player who switched
-  character may stop responding. If that happens, load the save again.
+  A character you switched to may not attack or jump. Noctis can.
+  Do not join or switch character inside the Hammerhead outpost. That
+  character can stop responding once you walk out. Cross the road first,
+  as step 4 says.
 
 YOU BOTH NEED
   - Final Fantasy XV Windows Edition on Steam, up to date
   - Flagrum 1.6.5, the FFXV mod manager
-  - A spare save at the Hammerhead forecourt, on foot, outside combat,
-    with all four characters in the party. Same place on both PCs.
+  - A spare save at Hammerhead that starts as Noctis, on foot, outside
+    combat, with all four characters in the party.
   - Windowed or borderless display mode. Fullscreen hides the menu.
 
 
@@ -80,18 +82,21 @@ YOU BOTH NEED
      game, then load the spare save. F10 opens and closes the menu.
      A notice "(Debug) Lucis Together 2.0 - Press F10 for the lobby"
      appears after loading. Close it and carry on.
-  b. HOST: press F10. You can enter a name for your friend to see. On the
+  b. BOTH: before you connect, walk out of Hammerhead and across the road,
+     away from enemies. If a quest screen opens, close it. Stand at the
+     same spot on both PCs. Tell each other which landmark you are at.
+  c. HOST: press F10. You can enter a name for your friend to see. On the
      Network row, use the arrows to pick yours. At home, pick your Wi-Fi
      or Ethernet. Otherwise pick the one that names ZeroTier or Tailscale.
      Check it, because the first one may be wrong. Choose Host a session,
      then Copy invite. Send the code to your friend privately.
-  c. FRIEND: copy the code, press F10 and choose Join a friend.
+  d. FRIEND: copy the code, press F10 and choose Join a friend.
      Then choose Resume. Your game switches to Gladio by itself.
-  d. Walk close to each other. The bar above your party's health at the
+  e. Walk close to each other. The bar above your party's health at the
      bottom right shows your friend's name and distance. For a moment it
      should say "Together with" and their name on both PCs. A line of text
      appears again when something changes.
-  e. To switch character, press F10 and pick one that nobody plays. If you
+  f. To switch character, press F10 and pick one that nobody plays. If you
      both want the same one, the host keeps it.
 
   If Windows asks about FFXV and the network, click Allow. The host
@@ -111,6 +116,10 @@ YOU BOTH NEED
 
 IF SOMETHING GOES WRONG
 
+  Your character does not move after joining or switching
+      Keep holding a direction for a few seconds. The mod then takes the
+      character again. If that does not help, load the save again, walk
+      out of Hammerhead first, and then join.
   No CO-OP menu
       Click into the game and press F10. Use borderless mode. Check that
       dinput8.dll is next to ffxv_s.exe.
