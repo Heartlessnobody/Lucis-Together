@@ -116,7 +116,8 @@ def singles():
         'olddirect': Game('olddirect', 'Mode=swap', '--seconds', 125, '--walk', 0, '--mod2', 1, '--features', 11),
         'leave': Game('leave', 'Mode=leave\nHeldKey=1', '--seconds', 250, '--walk', 0, '--mod2', 1, '--leave', 80, '--stuck', 130, '--undo', 1),
         'leave1': Game('leave1', 'Mode=leave', '--seconds', 45, '--walk', 0, '--leave', 60, '--stuck', 130),
-        'go': Game('go', 'Mode=go', '--seconds', 100, '--walk', 0, '--mod2', 1, '--features', 379),
+        'go': Game('go', 'Mode=go', '--seconds', 260, '--walk', 0, '--mod2', 1, '--features', 1403),
+        'go-stuck': Game('go-stuck', 'Mode=go', '--seconds', 350, '--walk', 0, '--mod2', 1, '--features', 1403, '--refuse', 2),
         'absent': Game('absent', 'Mode=swap', '--seconds', 80, '--walk', 0, '--mod2', 1, '--party', 11),
         'oldmod': Game('oldmod', 'Mode=swap', '--seconds', 14, '--walk', 0),
         'moves1': Game('moves1', 'Mode=moves', '--seconds', 72, '--walk', 0),
@@ -147,6 +148,7 @@ def singles():
     check(all(a in x.log for a in ('LEAVE: the game was paused', 'LEAVE 1 locked-switch: WALKED', 'LEAVE 2 full-change: WALKED', 'Gladiolus does not answer. Taking him again', 'LEAVE 3 direct-change: WALKED', 'LEAVE DONE')), 'leave: tries one way after each load, survives the tips, and takes a stuck character again')
     x = g['leave1']; check('LEAVE 1 1.9.1-join: WALKED' in x.log and 'LEAVE DONE' in x.log, 'leave: follows the 1.9.1 join')
     x = g['go']; print('     ' + '\n     '.join(re.findall(r'GO.*', x.log))); check(x.end['trips'] == 3 and x.log.count(', ok') == 3 and 'playing Gladiolus' in x.log and 'GO DONE' in x.log and not x.end['violations'], 'go: three trips on one PC, then a change of character')
+    x = g['go-stuck']; check('TRAVEL FAILED' in x.log and 'STOP: trip 1 found no ground' in x.log and 'GO 2' not in x.log and x.end['saving'] == 1, 'go: stops after a trip that fails')
     x = g['absent']; check('SWAP Prompto refused: Prompto is not in your party' in x.log and 'SWAPS DONE: 3 of 4 changes' in x.log, 'swap: a missing party member is refused')
     check('STOP: the 2.0 mod is not loaded' in g['oldmod'].log and g['oldmod'].end['commands'] == 0, 'swap: says when the old mod is loaded')
     check('MOVES DONE: turns NOT PROVEN, jumps PASS' in g['moves1'].log, 'moves: works with the 1.9.1 mod, which cannot report turns')
@@ -206,8 +208,8 @@ def changed():
     h.done(); j.done(); settled('a quest screen gives the joiner Noctis back: he gets Gladio again', h, j, (0, 1)); check('Playing Noctis' in j.log.split('Playing Gladiolus')[1], 'the joiner really was Noctis for a moment'); follows(h, j, 'after the quest screen')
     h = Game('mixed-host', 'Mode=host\nCharacter=ignis\nInvite=' + INVITE, '--seconds', 40, *new); j = Game('mixed-join', 'Mode=join\nInvite=' + INVITE, '--seconds', 40, '--seed', 2)
     h.done(); j.done(); check(cast(h) == (3, 1) and cast(j) == (1, 0), 'a joiner with the 1.9.1 mod still links with a host on 2.0'); follows(h, j, 'mixed mods')
-go = [*new, '--features', 379]
-def trip(name, seconds, hostArgs, joinArgs): # loading takes the joiner about 22 s more than the host
+go = [*new, '--features', 1403]
+def trip(name, seconds, hostArgs, joinArgs): # the joiner starts later than the host
     h = Game(name + '-host', 'Mode=host\nInvite=' + INVITE, '--seconds', seconds + 22, '--at-x', 20900, '--at-z', 13800, '--walk', 0, *hostArgs)
     j = Game(name + '-join', 'Mode=join\nInvite=' + INVITE, '--seconds', seconds, '--seed', 2, '--title', 14, '--walk', 0, *joinArgs); h.done(); j.done(); print('     ' + '\n     '.join(re.findall(r'TRAVEL.*|Joined before.*|Friend found before.*', j.log))); return h, j
 def travel():
@@ -215,14 +217,14 @@ def travel():
     h, j = trip('title', 60, go, go)
     check('Friend found before a save is loaded' in j.log and 'Friend is in a menu or loading' in h.log, 'main menu: both games see each other before the save is loaded')
     check(j.end['trips'] == 1 and 'WENT 0 21000.00 73.2' in j.text and 'PLAYING' not in j.text.split('WENT')[0], 'main menu: taken to the host once, and before becoming Gladio')
-    check(j.end['saving'] == 0 and j.end['blocks'] >= 2, 'main menu: saving is off, and switched off again after the loading screen'); settled('after the trip', h, j, (0, 1)); follows(h, j, "host's Gladio"); follows(j, h, "joiner's Noctis")
+    check(j.end['saving'] == 0 and j.end['blocks'] >= 2, 'main menu: saving is off, and switched off again after the trip'); settled('after the trip', h, j, (0, 1)); follows(h, j, "host's Gladio"); follows(j, h, "joiner's Noctis")
 def detour():
-    h, j = trip('title-area', 85, [*new], [*go, '--refuse', 1]) # the host has alpha 5
-    check(j.end['trips'] == 1 and 'WENT 1 ' in j.text and 'area leide' in j.log, 'the area is named when the game cannot choose it, and an alpha 5 host works'); settled('after the second try', h, j, (0, 1))
-    h, j = trip('title-far', 85, go, [*go, '--refuse', 3]); check(j.end['trips'] == 2 and 'WENT 1 ' in j.text, 'a trip that ends in the wrong place is tried again'); settled('after the wrong place', h, j, (0, 1))
+    h, j = trip('title-again', 165, [*new], [*go, '--refuse', 1]) # the host has alpha 5
+    check(j.end['trips'] == 1 and 'WENT 1 ' in j.text and 'was not moved' in j.log, 'if the first way does nothing the area is loaded anew, and an alpha 5 host works'); settled('after the second try', h, j, (0, 1))
+    h, j = trip('title-fall', 165, go, [*go, '--refuse', 3]); check(j.end['trips'] == 1 and 'WENT 1 ' in j.text and 'fell through' in j.log, 'a player who falls because no land loaded is taken there the second way'); settled('after the fall', h, j, (0, 1))
 def refused():
-    h, j = trip('title-fail', 100, go, [*go, '--refuse', 2]); check(j.end['trips'] == 0 and j.end['saving'] == 1 and 'TRAVEL FAILED' in j.log and cast(j) == (1, 0) and not j.end['violations'], 'if no way works, saving is back on and the player plays on as Gladio')
-    h, j = trip('title-story', 45, [*new, '--features', 123], go); check(j.end['blocks'] == 0 and 'story area' in j.log and cast(j) == (1, 0), 'nobody is taken into a story area')
+    h, j = trip('title-fail', 380, go, [*go, '--refuse', 2]); check(j.end['trips'] == 0 and j.end['saving'] == 1 and 'TRAVEL FAILED' in j.log and cast(j) == (1, 0) and not j.end['violations'], 'if no way works, saving is back on and the player plays on as Gladio')
+    h, j = trip('title-story', 45, [*new, '--features', 1147], go); check(j.end['blocks'] == 0 and 'story area' in j.log and cast(j) == (1, 0), 'nobody is taken into a story area')
     h, j = trip('title-old', 45, go, [*new]); check(j.end['blocks'] == 0 and cast(j) == (1, 0), 'the alpha 5 mod never gets the command')
 def interop():
     for role in ('join', 'host'): # shipped C# link as the other player
@@ -320,7 +322,7 @@ def story():
         gp = home + '/Documents/My Games/FINAL FANTASY XV/Steam/%s/savestorage/gameplay' % ID
         for i, (data, age) in enumerate(saves):
             os.makedirs(gp + '/slot%d' % i); p = gp + '/slot%d/gameplay0.save' % i; open(p, 'wb').write(data); os.utime(p, (time.time() - age,) * 2)
-        open(gp + '/../KeyConfig.ini', 'w').write(name); rp = home + '/Steam/userdata/1/637650/remote/gameplay/slot2'; os.makedirs(rp)
+        open(gp + '/../KeyConfig.ini', 'w').write(name); open(gp + '/universal_data.save', 'w').write(name + ' universal'); rp = home + '/Steam/userdata/1/637650/remote/gameplay/slot2'; os.makedirs(rp)
         if steam: open(rp + '/gameplay0.save', 'wb').write(steam[0]); os.utime(rp + '/gameplay0.save', (time.time() - steam[1],) * 2)
         for f in ('ffxv_s.exe', 'dinput8.dll', 'steam_api64.dll'): shutil.copy(os.path.join(out, f), g)
         shutil.copy(out + '/Flagrum.exe', g + '/flagrum'); shutil.copy(out + '/steam_api64.dll', g + '/flagrum/Drautos.dll')
@@ -338,7 +340,7 @@ def story():
         time.sleep(1); screens += [subprocess.Popen(['openbox', '--sm-disable'], env=dict(env, DISPLAY=d), stderr=subprocess.DEVNULL) for d in (A, B)]
         h, hh, hg = player('nyx', A, [(b'HOSTOLD ' + rng.randbytes(90000), 9000), (b'HOSTOLD2' + rng.randbytes(90000), 700)], '--window 720 --seconds 95 --at-x 21830 --at-z 13550', (theirs, 600))
         j, jh, jg = player('crowe', B, [(mine, 500), (b'MYSECOND' + rng.randbytes(40000), 5)], '--window 720 --title 100 --seconds 5', (b'MYCLOUD ' + rng.randbytes(20000), 400))
-        s, sh, sg = player('solo', C, [(mine, 500)], '--title 60 --seconds 3', mode='story', again='--title 3', steam=(b'MYCLOUD ' + rng.randbytes(20000), 900)); u, uh, ug = player('busy', D, [(mine, 500)], '--title 60 --seconds 3', mode='story', again='--title 3 --autosave 0', busy=True); alone, unheld = tree(sh), tree(uh) # one PC, with the player's own save
+        s, sh, sg = player('solo', C, [(mine, 500)], '--title 60 --seconds 3', mode='story\nTry=2', again='--title 3', steam=(b'MYCLOUD ' + rng.randbytes(20000), 900)); u, uh, ug = player('busy', D, [(mine, 500)], '--title 60 --seconds 3', mode='story', again='--title 3 --autosave 0', busy=True); alone, unheld = tree(sh), tree(uh) # one PC, with the player's own save
         before, hosts = tree(jh), tree(hh); time.sleep(6)
         for d in (A, B): x(d, 'mousemove', 60, 650, 'click', 1)
         check(until(hg + '/out.txt', 'LOBBY open') and until(jg + '/out.txt', 'LOBBY open'), 'story: both menus open')
@@ -350,16 +352,16 @@ def story():
         x(A, 'key', OPEN); time.sleep(1); shot(A, 'story-host-asked'); shot(B, 'story-joiner-asking'); click(A, 550, 402)
         check(until(hg + '/LucisTogether.log', 'STORY: sending a copy of the newest save, 3000009 bytes', 5), 'story: the host sends the newest save'); time.sleep(9); shot(B, 'story-ready')
         check(not os.path.exists(jh + '/LucisTogether'), 'story: nothing is written before the joiner agrees'); click(B, 550, 402)
-        check(until(jg + '/out2.txt', 'SLOT0 HOSTNEW', 15), "story: FFXV closes by itself and opens again with the host's save in the first slot"); again = read(jg + '/out2.txt')
-        check('MYOWN' not in again and 'SLOT2 AUTOSAVE' in again, 'story: the player\'s own saves cannot be seen from there')
+        check(until(jg + '/out2.txt', 'SLOT2 HOSTNEW', 15), "story: FFXV closes by itself and opens again with the host's save in the slot it came from"); again = read(jg + '/out2.txt')
+        check('MYOWN' not in again and 'SLOT1 AUTOSAVE' in again, 'story: the player\'s own saves cannot be seen from there')
         check(until(jg + '/LucisTogether.log', 'STORY: playing from the co-op folder') and until(jg + '/LucisTogether.log', 'Live script found', 30), 'story: joins the same session again by itself'); shot(B, 'story-playing'); time.sleep(8)
-        check('Peer live' in read(jg + '/LucisTogether.log') and 'CHANGED' not in read(jg + '/LucisTogether.log') and 'content of all 4 own files' in read(jg + '/LucisTogether.log') and 'Saves that differ: 0. Others, which FFXV may write as it closes: 0' in read(jg + '/LucisTogether.log') and 'CLOSED normally' in read(jg + '/out.txt'), 'story: linked, and the own files have their old content'); check('OWN FILE safe' in again, 'story: no program can write, delete or rename an own file, not even Steam\'s copy')
+        check('Peer live' in read(jg + '/LucisTogether.log') and 'CHANGED' not in read(jg + '/LucisTogether.log') and 'content of all 5 own files' in read(jg + '/LucisTogether.log') and 'Saves that differ: 0. Others, which FFXV may write as it closes: 0' in read(jg + '/LucisTogether.log') and 'CLOSED normally' in read(jg + '/out.txt'), 'story: linked, and the own files have their old content'); check('OWN FILE safe' in again, 'story: no program can write, delete or rename an own file, not even Steam\'s copy')
         coop = tree(jh + '/LucisTogether'); after = {k: v for k, v in tree(jh).items() if not k.startswith('LucisTogether/')}; pre = 'Documents/My Games/FINAL FANTASY XV/Steam/%s/savestorage/' % ID
         check(after == before and tree(hh) == hosts, 'story: no file of either player changed, not even its time')
-        check(coop[pre + 'gameplay/slot0/gameplay0.save'][0] == theirs and coop[pre + 'KeyConfig.ini'][0] == b'crowe' and not any(k.endswith('.part') for k in coop), "story: the copy is exact, and the player's own keys are kept")
+        check(coop[pre + 'gameplay/slot2/gameplay0.save'][0] == theirs and not pre + 'gameplay/slot0/gameplay0.save' in coop and coop[pre + 'gameplay/universal_data.save'][0] == b'crowe universal' and coop[pre + 'KeyConfig.ini'][0] == b'crowe' and not any(k.endswith('.part') for k in coop), "story: the copy is exact, and the player's own keys are kept")
         backup = {k.split('savestorage/')[1]: v[0] for k, v in coop.items() if k.startswith('your-saves-') and '/savestorage/' in k}; check(backup == {k[len(pre):]: v[0] for k, v in before.items() if k.startswith(pre)} and any('/steam-cloud/gameplay/slot2/' in k and v[0][:7] == b'MYCLOUD' for k, v in coop.items()), 'story: the own saves were backed up first')
         logs = read(jg + '/LucisTogether.log') + read(jg + '/LucisTogether-previous.log') + read(hg + '/LucisTogether.log'); check(code not in logs and code.split('-')[2] not in logs and ID not in logs, 'story: no invite and no Steam number in the logs')
-        check(until(sg + '/LucisTogether.log', 'STORY DONE: PASS', 45) and shutil.copy(sg + '/LucisTogether-previous.log', sg + '/log1.txt') and 'SLOT0 MYOWN' in read(sg + '/out2.txt') and {k: v for k, v in tree(sh).items() if not k.startswith('LucisTogether/')} == alone, 'story: one PC: ' + (re.findall('STORY DONE.*', read(sg + '/LucisTogether.log')) or ['nothing'])[0])
+        check(until(sg + '/LucisTogether.log', 'STORY DONE: PASS', 45) and shutil.copy(sg + '/LucisTogether-previous.log', sg + '/log1.txt') and 'SLOT0 MYOWN' in read(sg + '/out2.txt') and 'a copy of all own files' in read(sg + '/log1.txt') and {k: v for k, v in tree(sh).items() if not k.startswith('LucisTogether/')} == alone, 'story: one PC: ' + (re.findall('STORY DONE.*', read(sg + '/LucisTogether.log')) or ['nothing'])[0])
         check('could not be protected' in read(ug + '/LucisTogether.log') and 'SLOT0 MYOWN' in read(ug + '/out2.txt') and {k: v for k, v in tree(uh).items() if not k.startswith('LucisTogether/')} == unheld, 'story: when a save cannot be locked, FFXV starts as usual')
         check(not os.path.exists(jh + '/LucisTogether/next-start') and not os.path.exists(uh + '/LucisTogether/next-start'), 'story: the co-op folder is for one start only')
         subprocess.run(['wineserver', '-k'], env=dict(env, WINEPREFIX=tmp + '/wine' + B[1:])); time.sleep(.5); open(jh + '/LucisTogether/next-start', 'w').write('76561197960265729\n\n\n'); os.utime(jh + '/LucisTogether/next-start', (time.time() - 400,) * 2)

@@ -99,7 +99,7 @@ class Lobby {
         case NameE: return "Choose the name your friend sees.";
         case BackB: return started_ ? "Continue playing. Your session stays open." : "Close this menu and play alone.";
         case CopyB: return "Copy the invite and send it to your friend privately.";
-        case GoB: return "FFXV loads the world again beside your friend, and stops saving on this PC.";
+        case GoB: return "FFXV takes you to your friend, and stops saving on this PC.";
         case StoryB: return story.on() ? "Ask your friend for their newest save. Then load it at the main menu." : "Play from a copy of your friend's save. Your own saves stay as they are.";
         case EndB: return "End co-op and go back to playing alone.";
         }
@@ -283,16 +283,16 @@ class Lobby {
         met_ = true; share.ask(GetTickCount() | 1); log("STORY: asked the host");
     }
     void giveStory() {
-        std::vector<uint8_t> save; int age = 0; const bool found = story.newest(&save, age);
-        log(found ? "STORY: sending a copy of the newest save, %u bytes, %d min old" : "STORY: no save found", unsigned(save.size()), age);
+        std::vector<uint8_t> save; int age = 0, slot = 0; const bool found = story.newest(&save, age, slot);
+        log(found ? "STORY: sending a copy of the newest save, %u bytes, %d min old, slot %d" : "STORY: no save found", unsigned(save.size()), age, slot);
         if (!found) save.clear();
-        share.give(std::move(save)); if (!found) say("No save was found on this PC. Save your game, then let your friend ask again.");
+        share.give(std::move(save), slot); if (!found) say("No save was found on this PC. Save your game, then let your friend ask again.");
     }
     void playStory() {
         const char* no = Story::refusal(); const std::vector<uint8_t> save = share.take();
         if (!no && (save.empty() || status.get().state != State::Title || !status.get().fresh)) no = "Restart FFXV and join from the main menu, so that nothing of your own game is lost.";
         if (!no && !story.backup()) no = "Your own saves could not be backed up, so nothing was changed. Is the disk full?";
-        if (!no) no = story.install(save);
+        if (!no) no = story.install(save, share.slot());
         if (!no) no = story.restart(textOf(invite_).c_str());
         if (no) { log("STORY: %s", no); say(no); return; }
         if (HANDLE t = CreateThread(nullptr, 0, [](void*) -> DWORD { story.end(); return 0; }, nullptr, 0, nullptr)) CloseHandle(t);
@@ -311,14 +311,14 @@ class Lobby {
         if (!join_) {
             const auto h = share.host();
             if (h == Share::Host::Asked && open_ && !dialog()) {
-                char q[200]; int age = 0; const bool any = story.newest(nullptr, age);
+                char q[200]; int age = 0, slot = 0; const bool any = story.newest(nullptr, age, slot);
                 snprintf(q, sizeof q, any ? "%s wants to play in your story. Send a copy of your newest save, made %d min ago? Yours stays as it is. To share this moment, save first." : "%s wants to play in your story, but no save was found on this PC.", who, age); say(q, Give);
             }
             if (h == Share::Host::Sending) snprintf(tale_, sizeof tale_, "Sending a copy of your save."); else if (h == Share::Host::Sent && title) snprintf(tale_, sizeof tale_, "%s has your save and joins again in a minute.", who);
             return;
         }
         if (title && view_.live && !met_ && !story.on()) { met_ = true; if (const char* no = Story::refusal()) { log("STORY: %s", no); say(no); } else askStory(); }
-        if (g == Share::Guest::Ready && story.on()) { const char* no = story.install(share.take()); share.reset(); if (no) say(no); else say("The newest save is here. At the main menu, choose Load and pick the first slot."); }
+        if (g == Share::Guest::Ready && story.on()) { const char* no = story.install(share.take(), share.slot()); share.reset(); if (no) say(no); else say("The newest save is here. At the main menu, choose Load and pick the newest one."); }
         else if (g == Share::Guest::Ready && open_ && title && !offered_ && !dialog()) { offered_ = true; char q[200]; snprintf(q, sizeof q, "%s's story is here. FFXV closes and opens again with a separate co-op folder. Your own saves are not used.", who); say(q, Restart); }
         if (g == Share::Guest::Asking) snprintf(tale_, sizeof tale_, "Asked %s to share their story. They answer in their co-op menu.", who);
         else if (g == Share::Guest::Getting) snprintf(tale_, sizeof tale_, "Getting your friend's story: %d%%", share.percent());
@@ -327,7 +327,7 @@ class Lobby {
         else if (g == Share::Guest::Damaged) snprintf(tale_, sizeof tale_, "The save arrived damaged. Ask for it again.");
         else if (story.closing()) snprintf(tale_, sizeof tale_, "FFXV closes and opens again. This can take a minute.");
         else if (g == Share::Guest::Ready) snprintf(tale_, sizeof tale_, "%s's story is here. Choose Join their story to open it.", who);
-        else if (story.on() && title) snprintf(tale_, sizeof tale_, "Choose Load and pick the first slot. It is your friend's save.");
+        else if (story.on() && title) snprintf(tale_, sizeof tale_, "Choose Load and pick the newest save. It is your friend's.");
         if (tale_[0] && (title || g == Share::Guest::Asking || g == Share::Guest::Getting)) snprintf(view_.note, sizeof view_.note, "%s", tale_);
     }
     // After the restart: join the same session again without a word.

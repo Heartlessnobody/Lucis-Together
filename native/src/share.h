@@ -20,19 +20,20 @@ inline bool sha256(const uint8_t* data, size_t size, uint8_t out[32]) {
 
 struct Note { // one small message. Ask, Need and Done come from the joiner
     enum Kind : uint8_t { None, Ask, Need, Done, Offer, Refused, NoSave } kind = None;
-    uint32_t id = 0, size = 0, base = 0; uint8_t bits[32]{}; // bits: the pieces wanted from base on, or the save's SHA-256
+    uint32_t id = 0, size = 0, base = 0; uint8_t bits[32]{}; // bits: the pieces wanted from base on, or the save's SHA-256. base: in an offer, the save's slot
 };
 
 class Share {
 public:
     static constexpr uint32_t Piece = 1024, Least = 16 * 1024, Most = 16 * 1024 * 1024;
+    static constexpr uint32_t Slots = 100;                 // FFXV has fewer
     static constexpr int AtOnce = 64, Span = 256;          // pieces per update, about 600 KB a second
     enum class Guest { Off, Asking, Getting, Ready, Refused, NoSave, Damaged };
     enum class Host { Quiet, Asked, Sending, Sent, Refused, NoSave };
 private:
     SRWLOCK lock_ = SRWLOCK_INIT;                          // the bridge thread sends, the lobby thread decides
     struct Hold { SRWLOCK& l; explicit Hold(SRWLOCK& l) : l(l) { AcquireSRWLockExclusive(&l); } ~Hold() { ReleaseSRWLockExclusive(&l); } };
-    Guest guest_ = Guest::Off; Host host_ = Host::Quiet; uint32_t id_{}, size_{}, got_{}, first_{}; uint8_t hash_[32]{};
+    Guest guest_ = Guest::Off; Host host_ = Host::Quiet; uint32_t id_{}, size_{}, got_{}, first_{}, slot_{}; uint8_t hash_[32]{};
     std::vector<uint8_t> data_; std::vector<int64_t> asked_; // asked_: when each piece was asked for. -1: it is here
     uint32_t pieces() const { return (size_ + Piece - 1) / Piece; }
 public:
@@ -43,14 +44,15 @@ public:
 
     // ---- joiner ----
     void ask(uint32_t id) { Hold h(lock_); guest_ = Guest::Asking; id_ = id ? id : 1; size_ = got_ = first_ = 0; data_.clear(); asked_.clear(); }
+    int slot() { Hold h(lock_); return int(slot_); }        // where the host's FFXV keeps it. It loads from no other
     std::vector<uint8_t> take() { Hold h(lock_); return guest_ == Guest::Ready ? data_ : std::vector<uint8_t>(); }
 
     // ---- host ----
     // An empty save means there is none to share.
-    void give(std::vector<uint8_t> save) {
+    void give(std::vector<uint8_t> save, int slot) {
         Hold h(lock_); if (host_ != Host::Asked) return;
-        if (save.size() < Least || save.size() > Most || !sha256(save.data(), save.size(), hash_)) { host_ = Host::NoSave; return; }
-        data_ = std::move(save); size_ = uint32_t(data_.size()); host_ = Host::Sending;
+        if (slot < 0 || uint32_t(slot) >= Slots || save.size() < Least || save.size() > Most || !sha256(save.data(), save.size(), hash_)) { host_ = Host::NoSave; return; }
+        slot_ = uint32_t(slot); data_ = std::move(save); size_ = uint32_t(data_.size()); host_ = Host::Sending;
     }
     void refuse() { Hold h(lock_); if (host_ == Host::Asked) host_ = Host::Refused; }
 
@@ -60,7 +62,7 @@ public:
         Hold h(lock_); n = Note{}; n.id = id_; if (!id_) return false;
         if (!joiner) {
             n.kind = host_ == Host::Sending ? Note::Offer : host_ == Host::Refused ? Note::Refused : host_ == Host::NoSave ? Note::NoSave : Note::None;
-            n.size = size_; std::memcpy(n.bits, hash_, 32); return n.kind != Note::None;
+            n.size = size_; n.base = slot_; std::memcpy(n.bits, hash_, 32); return n.kind != Note::None;
         }
         if (guest_ == Guest::Asking) { n.kind = Note::Ask; return true; }
         if (guest_ == Guest::Ready || guest_ == Guest::Damaged) { n.kind = Note::Done; return true; }
@@ -84,8 +86,8 @@ public:
         if (!id_ || n.id != id_ || guest_ != Guest::Asking) return;
         if (n.kind == Note::Refused) guest_ = Guest::Refused;
         else if (n.kind == Note::NoSave) guest_ = Guest::NoSave;
-        else if (n.kind == Note::Offer && n.size >= Least && n.size <= Most) {
-            size_ = n.size; std::memcpy(hash_, n.bits, 32); data_.assign(size_, 0); asked_.assign(pieces(), 0); got_ = first_ = 0; guest_ = Guest::Getting;
+        else if (n.kind == Note::Offer && n.size >= Least && n.size <= Most && n.base < Slots) {
+            size_ = n.size; slot_ = n.base; std::memcpy(hash_, n.bits, 32); data_.assign(size_, 0); asked_.assign(pieces(), 0); got_ = first_ = 0; guest_ = Guest::Getting;
         }
     }
     // Host: copies one wanted piece. False when there is no such piece.

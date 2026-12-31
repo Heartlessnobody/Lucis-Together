@@ -112,7 +112,7 @@ inline const char* advice(const View& v, int waited) {
     case State::Title:
         if (waited >= 90) return "Save loaded, but nothing happens? Turn on Lucis Together in Flagrum and restart FFXV.";
         return v.join ? "Load any save made in the open world. You are then taken to your friend." : "Load the save that you want to play together.";
-    case State::Travelling: return "FFXV loads the world again beside your friend. This can take a minute.";
+    case State::Travelling: return "The land around your friend is loading. This can take a minute.";
     case State::Linked: return "You see each other move. Have fun out there.";
     default: return "One of you hosts and the other joins with an invite.";
     }

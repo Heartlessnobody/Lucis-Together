@@ -140,13 +140,13 @@ class Bridge {
                 bool coming = false;
                 for (int j = 0; j < slotCount_; j++) coming |= slots_[j].tag == TagStatus && slots_[j].flips > 0;
                 if (!s && coming) continue;
-                const int features = s ? int(s->v.x) & 255 : 0; // older scripts have none, and would walk to a place command
+                const int features = s ? int(s->v.x) & ~256 : 0; // older scripts have none, and would walk to a place command
                 const Slot* f = live(TagFacing, phase, false);
                 if ((features & 8) && !f) continue;
                 modded_ = s != nullptr; if (s) state_ = *s;
                 facing_ = f && (features & 8); if (facing_) face_ = *f;
                 pos_ = *p; rot_ = *r; own_ = *o; echo_ = *e; inbox_ = *c; ownTag_ = own_.tag;
-                events_ = features & 32; canPlace_ = features & 1; canGo_ = features & 64; where_ = Where::Unknown; demo_.canPlace = canPlace_; if (link_) link_->motion.canPlace = canPlace_;
+                events_ = features & 32; canPlace_ = features & 1; canGo_ = features & 1024; where_ = Where::Unknown; demo_.canPlace = canPlace_; if (link_) link_->motion.canPlace = canPlace_;
                 log("Script features: %d", features);
                 return true;
             }
@@ -324,8 +324,9 @@ class Bridge {
             const float x = me.a[0] - target_[0], z = me.a[2] - target_[2], off = std::sqrt(x * x + z * z); const int n = seq_ - goAt_;
             if (goShown_ != goLeg_) { goShown_ = goLeg_; goAt_ = seq_; return true; }
             if (n < 50) return true;                       // let the world appear for the picture
-            log("GO %d %s: %.1f from the target, %.1f higher, party %d, %s", goLeg_, stops[goLeg_ - 1].name, off, me.a[1] - target_[1], int(state_.v.y), off < Travel::Far ? "ok" : "FAILED"); log("SHOT go-%d", goLeg_);
+            log("GO %d %s: %.1f from the target, %.1f higher, party %d, %s", goLeg_, stops[goLeg_ - 1].name, off, me.a[1] - target_[1], int(state_.v.y), off < Travel::Far && travel_.landed() ? "ok" : "FAILED"); log("SHOT go-%d", goLeg_);
         }
+        if (goLeg_ && !travel_.landed()) { log("STOP: trip %d found no ground. The other trips are left out", goLeg_); goLeg_ = -1; return true; }
         goAt_ = seq_;
         if (goLeg_ == Stops) { goLeg_++; return true; }
         std::memcpy(target_, stops[goLeg_].at, sizeof target_); log("GO %d %s", goLeg_ + 1, stops[goLeg_].name); goLeg_++; travel_.ask();
