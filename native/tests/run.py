@@ -117,7 +117,7 @@ def singles():
         'leave': Game('leave', 'Mode=leave\nHeldKey=1', '--seconds', 250, '--walk', 0, '--mod2', 1, '--leave', 80, '--stuck', 130, '--undo', 1),
         'leave1': Game('leave1', 'Mode=leave', '--seconds', 45, '--walk', 0, '--leave', 60, '--stuck', 130),
         'go': Game('go', 'Mode=go', '--seconds', 260, '--walk', 0, '--mod2', 1, '--features', 1403),
-        'go-stuck': Game('go-stuck', 'Mode=go', '--seconds', 350, '--walk', 0, '--mod2', 1, '--features', 1403, '--refuse', 2),
+        'go-stuck': Game('go-stuck', 'Mode=go', '--seconds', 375, '--walk', 0, '--mod2', 1, '--features', 1403, '--refuse', 2),
         'absent': Game('absent', 'Mode=swap', '--seconds', 80, '--walk', 0, '--mod2', 1, '--party', 11),
         'oldmod': Game('oldmod', 'Mode=swap', '--seconds', 14, '--walk', 0),
         'moves1': Game('moves1', 'Mode=moves', '--seconds', 72, '--walk', 0),
