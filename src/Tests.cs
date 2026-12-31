@@ -110,13 +110,19 @@ static class Tests {
                 }
                 Check(air==1 && push>0.18f && push<0.3f,"one push per jump, "+air+" of "+push);
                 q=host.other;
-                q.a[0]=h.a[0];q.a[2]=h.a[2]+30;h.a[4]=0;
-                Check(host.Move(h,gladio,336,null)==null,"range limit");
-                Check(host.away=="Friend 30 units ahead",host.away);
-                h.a[4]=180;host.Move(h,gladio,337,null);
-                Check(host.away=="Friend 30 units behind you",host.away);
-                q.a[2]=h.a[2]+9000;host.Move(h,gladio,338,null);
-                Check(host.away.StartsWith("Different areas"),host.away);
+                q.a[0]=h.a[0];q.a[2]=h.a[2]+30;h.a[4]=0;gladio.a[0]=h.a[0];gladio.a[2]=h.a[2];
+                Check(host.Move(h,gladio,336,null)[1]>10 && host.follow==PartyLink.State.CatchingUp,"no place command: walk back to a far friend");
+                q.a[2]=h.a[2]+200;
+                Check(host.Move(h,gladio,337,null)==null && host.follow==PartyLink.State.Apart && host.away=="Friend 200 units ahead",host.away);
+                h.a[4]=180;host.Move(h,gladio,338,null);
+                Check(host.away=="Friend 200 units behind you",host.away);
+                q.a[2]=h.a[2]+90;host.Move(h,gladio,338,null);
+                Check(host.follow==PartyLink.State.Apart,"rejoined at the edge");
+                host.canPlace=true;q.a[2]=h.a[2]+30;q.a[1]=8;
+                var put=host.Move(h,gladio,338,null);
+                Check(put[0]==q.a[0] && put[1]==PartyLink.PlaceBase+8 && put[2]==q.a[2],"placed beside the friend");
+                Check(host.Move(h,gladio,338,put)[1]==PartyLink.Hold,"settling after a placement");
+                q.a[2]=h.a[2]+200;Check(host.Move(h,gladio,338,null)==null,"released when apart");
                 Thread.Sleep(450);
                 Check(host.Move(h,gladio,339,null)==null,"released companion grabbed again");
                 CheckLogs();

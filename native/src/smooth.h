@@ -4,7 +4,8 @@
 // numbers. LiveTest.ps1 films the feet at each FILM mark.
 #pragma once
 #include "link.h"
-#include "trace.h"
+#include "memory.h"
+#include <emmintrin.h>
 #include <algorithm>
 #include <vector>
 
@@ -121,6 +122,7 @@ class Smooth {
     }
 public:
     void stop() { frames_.stop(); }
+    bool over() const { return over_; }
     const char* gait() const { return motion_.gait; }
     // Returns false when the companion should be left alone.
     bool run(const Pose& me, const Pose& replica, const float* prior, int seq, float d[3]) {

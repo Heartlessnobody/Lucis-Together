@@ -20,6 +20,8 @@ struct Pose {
     float a[6];                       // x y z pitch yaw roll
 };
 constexpr float Face = 999997, Hold = 999998, JoinRequest = 999999;
+// Above PlaceLow a command puts the companion at an absolute x and z, at height y - PlaceBase.
+constexpr float PlaceLow = 1000000, PlaceBase = 1020000;
 
 // C# floats widen to double around Math.*; mirror that where it matters.
 inline float wrap(float angle) { return std::fmod(std::fmod(angle, 360.f) + 540.f, 360.f) - 180.f; }
@@ -83,15 +85,34 @@ class Motion {
         if (top > 0.15f) kick = std::fmax(0.1f, std::fmin(0.5f, kick * std::fmax(0.6f, std::fmin(1.6f, std::sqrt(goal / top)))));
         flight = -1;
     }
-    bool release() { forget(); paired = false; flight = -1; return false; }
+    // Far apart. The companion follows the peer anywhere the game keeps loaded, and
+    // is a normal party member beyond that. One that is stuck or a long way behind is
+    // placed beside the peer. After three failures the game's AI has it for a while.
+    int64_t checkAt = -1, nearAt = -1, placedAt = -1, retryAt = -1, strayAt = -1;
+    float markX{}, markZ{}; int stuck{}, tries{}; bool placing{}, strayed{};
+    void release() {
+        if (paired) { strayed = true; strayAt = -1; }
+        forget(); paired = placing = false; flight = -1; stuck = 0; checkAt = nearAt = placedAt = -1;
+    }
+    static bool placed(const float* prior) { return prior && prior[1] > PlaceLow; }
+    // Leaves the companion to the game. If the game has not brought a far one back
+    // after a while, place it behind the player once.
+    bool leave(const Pose& local, const Pose& replica, const float* prior, int64_t now, float out[3]) {
+        release();
+        const float x = replica.a[0] - local.a[0], z = replica.a[2] - local.a[2];
+        if (!strayed) return false;
+        if (x * x + z * z <= 625 || placed(prior)) { strayed = false; return false; }
+        if (strayAt < 0) strayAt = now;
+        if (!canPlace || local.battle || now - strayAt < 8000) return false;
+        const double yaw = local.a[4] * Pi / 180;
+        return give(out, local.a[0] - 1.5f * float(std::sin(yaw)), PlaceBase + local.a[1], local.a[2] - 1.5f * float(std::cos(yaw)));
+    }
     static bool give(float out[3], float x, float y, float z) { out[0] = x; out[1] = y; out[2] = z; return true; }
     static bool lift(float out[3], float x, float dy, float z) { return give(out, x, 2 + std::fmax(-0.5f, std::fmin(0.5f, dy)), z); }
     // Left and right are not named: the game's axis handedness is unchecked.
     void directions(const Pose& local, int64_t now) {
         const float dx = other.a[0] - local.a[0], dz = other.a[2] - local.a[2], up = other.a[1] - local.a[1];
         const float far_ = std::sqrt(dx * dx + dz * dz);
-        if (far_ > 3000) { snprintf(away, sizeof away, "Different areas. Load matching saves"); return; }
-        if (far_ <= 15 && std::fabs(up) <= 3) { snprintf(away, sizeof away, "Friend is near. Bring your companion closer"); return; }
         if (std::isnan(trend)) { trend = far_; trendAt = now; way = ""; }
         else if (now - trendAt >= 1000) {
             way = far_ < trend - 0.5f ? ", closer" : far_ > trend + 0.5f ? ", farther" : "";
@@ -114,6 +135,9 @@ public:
     Pose other{}; bool valid{};
     const char* gait = "Idle"; char away[96]{};
     bool jumps = true, turns = true;           // Jumps=0 and Turns=0 in the ini switch these off
+    enum class State { Following, CatchingUp, Apart, Blocked } follow = State::Following;
+    bool canPlace{};                           // the installed script has the place command
+    float reach = 100;                         // how far from the player the companion may go
     float kick = 0.25f;                        // upward command for a one-unit jump
     enum Air { Follow, Coast, Straight } air = Follow; // horizontal control in flight; the others are for Mode=moves
     bool connected(int64_t now) const { return valid && now - last < Fresh; }
@@ -122,6 +146,7 @@ public:
         lastYaw = NAN; still = 0; gait = "Idle"; path.clear(); leap = 0; grounded = 0; rising = false;
     }
     void drop() { valid = false; forget(); }
+    void newCompanion() { release(); strayed = false; tries = 0; retryAt = -1; }         // another character now stands in for the peer
     // Returns true when this pose ends an interruption.
     bool receive(const Pose& q, int64_t now, bool first) {
         const bool resumed = !connected(now) && !first;
@@ -133,17 +158,44 @@ public:
     bool move(const Pose& local, const Pose& replica, int seq, const float* prior, int64_t now, float out[3]) {
         away[0] = 0;
         fly(replica, now);
-        if (local.battle) return release();
+        if (local.battle) return leave(local, replica, prior, now, out);
         if (holding(now) && paired && !other.battle) {
             gait = "Holding"; still = 0; lastYaw = NAN; leap = 0;
             return give(out, 0, Hold, 0);
         }
-        if (!connected(now) || other.battle) return release();
+        if (!connected(now) || other.battle) return leave(local, replica, prior, now, out);
         float x = other.a[0] - replica.a[0], z = other.a[2] - replica.a[2];
         const float dx = other.a[0] - local.a[0], dz = other.a[2] - local.a[2];
-        if (dx * dx + dz * dz > 225 || x * x + z * z > 144 || std::fabs(other.a[1] - local.a[1]) > 3 ||
-            std::fabs(other.a[1] - replica.a[1]) > 2.8f) { directions(local, now); return release(); }
-        trend = NAN; paired = true;
+        const float edge = follow == State::Apart ? reach * 0.85f : reach;
+        if (dx * dx + dz * dz > edge * edge) {
+            follow = State::Apart; retryAt = -1; tries = 0; directions(local, now);
+            return leave(local, replica, prior, now, out);
+        }
+        const float lag = x * x + z * z, drop = std::fabs(other.a[1] - replica.a[1]), most = canPlace ? 12.f : 40.f;
+        if (placing && placed(prior)) { placing = false; placedAt = now; tries++; }
+        if (lag < 25 && drop <= 2.8f) { if (nearAt < 0) nearAt = now; else if (now - nearAt > 3000) tries = 0; } else nearAt = -1;
+        const bool behind = lag > 2.25f || drop > 2.8f, settling = placedAt >= 0 && now - placedAt < 600;
+        if (!behind) { stuck = 0; checkAt = -1; }
+        else if (checkAt < 0) { checkAt = now; markX = replica.a[0]; markZ = replica.a[2]; }
+        else if (now - checkAt >= 1000) {
+            const float mx = replica.a[0] - markX, mz = replica.a[2] - markZ;
+            stuck = mx * mx + mz * mz < 1 ? stuck + 1 : 0;
+            checkAt = now; markX = replica.a[0]; markZ = replica.a[2];
+        }
+        const bool lost = !settling && (placing || lag > most * most || stuck >= (canPlace ? 2 : 10));
+        if (now < retryAt || (lost && (!canPlace || tries >= 3))) {
+            if (now >= retryAt) retryAt = now + 10000;
+            tries = 0; follow = State::Blocked; snprintf(away, sizeof away, "Companion can't reach your friend yet");
+            return leave(local, replica, prior, now, out);
+        }
+        trend = NAN; paired = true; strayed = false;
+        if (settling || (lost && !airborne)) {
+            follow = State::CatchingUp; gait = "Placing"; still = 0; lastYaw = NAN; leap = 0; flight = -1; stuck = 0; checkAt = -1;
+            if (settling) return give(out, 0, Hold, 0);
+            placing = true;
+            return give(out, other.a[0], PlaceBase + other.a[1], other.a[2]);
+        }
+        follow = lag > 9 || drop > 2.8f ? State::CatchingUp : State::Following;
         const bool under = prior && prior[1] > 0 && prior[1] < Face; // a move is still under way
         const bool go = path.step(now, offset, double(replica.a[0]) + (under ? prior[0] : 0), double(replica.a[2]) + (under ? prior[2] : 0), x, z);
         if (leap > 0 && flight < 0 && jumps) {
@@ -220,7 +272,7 @@ inline bool decodeInvite(const char* text, uint32_t& address, uint8_t key[16]) {
 }
 
 // ---- authenticated UDP ----------------------------------------------------
-// Who a player is. Sent beside the pose about once a second, in a message of its
+// Who a player is. Sent beside the pose about once a second and at each change, in a message of its
 // own size, which 1.9.1 and older DLLs drop. Nothing depends on it arriving.
 // character: the one this player controls now, 0 to 3 as in characterName().
 // wants: the one they asked for, equal to character when not switching. 255: unknown.
@@ -239,7 +291,7 @@ class Link {
     bool haveEndpoint_{}, client_{};
     BCRYPT_ALG_HANDLE alg_{};
     uint8_t key_[16]{}, nonce_[16]{}, remote_[16]{};
-    int32_t received_{}, sent_{}, infoReceived_{}; uint8_t told_ = 255; // the last wants sent
+    int32_t received_{}, sent_{}, infoReceived_{}; uint8_t said_[2]{255, 255};
     int64_t stamp_[16]{};
     // How many updates old an acknowledgement may be. Must stay below 16.
     static constexpr int Window = 12;
@@ -349,8 +401,9 @@ public:
                                   : sendto(socket_, reinterpret_cast<char*>(b), Size, 0,
                                            reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);
             if (n < 0 && WSAGetLastError() != WSAEWOULDBLOCK) motion.drop();
-            if ((sent_ % 10 == 0 || told_ != me.wants) && packInfo(b)) {
-                told_ = me.wants;
+            const bool news = me.character != said_[0] || me.wants != said_[1];
+            if ((news || sent_ % 10 == 0) && packInfo(b)) {
+                said_[0] = me.character; said_[1] = me.wants;
                 if (client_) send(socket_, reinterpret_cast<char*>(b), InfoSize, 0);
                 else sendto(socket_, reinterpret_cast<char*>(b), InfoSize, 0, reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);
             }

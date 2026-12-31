@@ -1,19 +1,19 @@
 # Lucis Together in-game DLL (2.0 alpha)
 
-`dinput8.dll` replaces the separate `LucisTogether.exe`. FFXV loads it from the game folder, and it talks to the **unchanged 1.9.1 Flagrum mod** from inside the game process.
+`dinput8.dll` replaces the separate `LucisTogether.exe`. FFXV loads it from the game folder, and it talks to the Flagrum mod from inside the game process. It works with the 1.9.1 mod, and with mod 2.0 either player can control any of the four characters.
 
-Tested in the real game (Steam build 6575095) with a scripted second player on the same PC: hosting, joining, the lobby, walking, turning and jumping. Still open: two real PCs, and a clear look at turns on the joining side.
+Tested in the real game (Steam build 6575095) with a scripted second player on the same PC: hosting, joining, the lobby, walking, turning and jumping. With mod 2.0 and no second player, all four characters could be played, all 12 companion pairs followed commands, and a companion walked and was placed up to 100 units away. Still open: two real PCs, turns on the joining side, and a player who swapped character stops responding outside the Hammerhead outpost.
 
 ## Install and remove
 
-1. Close FFXV. Keep the 1.9.1 mod enabled in Flagrum. Do not run `LucisTogether.exe`.
+1. Close FFXV. Enable the 1.9.1 mod or mod 2.0 in Flagrum, not both. Do not run `LucisTogether.exe`.
 2. Copy `dinput8.dll` into the folder that holds `ffxv_s.exe`. If another `dinput8.dll` is already there, stop: it belongs to a different mod.
 3. Launch the game as usual, in windowed or borderless mode, and load a spare save with Noctis and Gladio. The co-op menu opens over the game. **F10** or the tray icon opens it again.
 4. Enter your name if you like. One player chooses **Host a session**, then **Copy invite**, and sends it privately. The other copies it and chooses **Join a friend**. If Windows Firewall asks about FFXV on the host, allow it on private networks only.
 
 To remove it, close the game and delete `dinput8.dll` and the `LucisTogether*` files beside it. The file has that name because Windows looks in the game folder first when FFXV asks for DirectInput. The DLL passes the game's request on to Windows' own copy.
 
-**Leave session** ends the session. Gladio stays controlled until the game restarts, so that player can only rejoin, not host.
+**Leave session** ends the session. With the 1.9.1 mod, Gladio stays controlled until the game restarts, so that player can only rejoin, not host.
 
 ## Co-op menu and in-game bar
 
@@ -24,6 +24,17 @@ To remove it, close the game and delete `dinput8.dll` and the `LucisTogether*` f
 - The game's main menu, map and loading screens stop the script. The DLL then keeps sending the player's last position, so the link stays up, the companion stands still and the friend reads "is in a menu". Versions without this just see the player stand still.
 - Names travel in a second signed message about once a second. 1.9.1 and older DLLs ignore it, and then the lobby says "Your friend".
 - The lobby reads the clipboard only when you choose **Join a friend** with the Invite row empty. **Leave session** asks before it ends.
+
+## Swapping characters (mod 2.0)
+
+- The lobby's party row shows who plays whom. Choose a free character to take them, at any time outside battle. Changing character in the game's own menu works too.
+- The host starts as whoever the save has, and the joiner as Gladiolus. `Character=` in the ini picks another one.
+- Two players never keep the same character. If both want one, the joiner gives way. If you take your friend's character in the game's menu, you are switched back.
+- The companion that stands in for your friend is always the character your friend plays, so that character must be in your party too.
+- Party members nobody plays stay with each PC's own game AI. They can stand in different places on the two screens.
+- The desktop overlay needs the 1.9.1 mod. A player with the DLL and the 1.9.1 mod can link with one on 2.0, but cannot swap.
+
+The mod reports the party, the player and the companion in a status vector (tag 6817421), and the companion's rotation in another (tag 6917421). Six groups of inbox commands, each plus the game's player number, ask for a character (999900), change to one directly (999905), pick the companion (999910), send the game's own switch event (999915), make the full change (999920) or the party change (999930, feature bit 128). FFXV ignored the first in every live test, so the DLL uses it only with an older 2.0 script. "Changing character" below gives the order it tries them in.
 
 ## Inside the game's own menus (needs the co-op menu mod)
 
@@ -56,40 +67,68 @@ The desktop overlay already proved, in game, that the 1.9.1 graph's tagged vecto
 
 Loading as `dinput8.dll` follows FFXV Native Environment Editor, which documents that name for the retail game. No code from it, FFXVLocalCoop or Drautos is used.
 
+## Changing character
+
+Mod 2.0 has four ways to change character. The DLL tries them in this order and moves on if the game ignores a change or puts the old character back. The log names the way of every change.
+
+1. **Party change.** A new party with the character in the first place, then `ChangePlayer`. FFXV's multiplayer mode plays Gladiolus this way (`level/dlc/multi/template/change_player_character`), but with him alone. The mod names all four, so it needs all four present, or the DLL goes straight to the direct change. In a live test Ignis and Gladiolus took 0.3 s and stayed, and Gladiolus walked out of Hammerhead and fought with his own greatsword, with all four still in the party. He did not visibly jump. It changes the party itself, so use a spare save and do not save. Changing back to Noctis this way, the end of a battle, and hosting or joining with it have not run in the real game yet.
+2. **Direct change.** Only hands over control, as 1.9.1 does. It took 0.2 s and stayed in every live test, but this character cannot jump or attack, and stopped answering outside Hammerhead when changed inside it. If a direction is held for 1.5 seconds and the character does not move, the DLL takes the same character again.
+3. **Game switch.** The script event `WS_BUDDY_CHANGE_PLAYER`, which one of the game's quests uses. The game accepts it and puts Noctis back 1.4 s later, even with the game's own player changes locked. Seen twice.
+4. **Full change.** The direct change, then the same event. It did nothing in the same two tests.
+
+If the game undoes three changes in a row, the DLL gives up and says so. `Way=` in the settings (or `LiveTest.ps1 -Way party`) allows only one way, for tests.
+
+## Playing far apart
+
+The old 15-unit limit came from this mod, not from the game. The companion now follows the other player up to `Motion::reach` units from you. Farther out, it is a normal party member until you meet again. No height limit applies.
+
+A companion that is stuck for two seconds, or more than 12 units behind, is placed beside the other player with the game's own party placement action. The script reports that it has this command, so an older mod never receives it and the companion walks instead. After three failed placements the game's AI keeps the companion for 10 seconds, and then the DLL tries again.
+
+`reach` is 100. In the real game Gladio stood on solid ground and was placed correctly up to there. He fell at about 170, but that was the test's fault: it gave its made-up friend a wrong height, inside a hill. So 100 is a tested distance, not the limit of the loaded ground. `Mode=roam` repeats that measurement.
+
 ## Settings
 
 Normal play needs no settings. For tests, put `LucisTogether.ini` beside the DLL:
 
 ```ini
 [LucisTogether]
-Mode=lobby            ; lobby (default), probe, demo, moves, smooth, host, join or off
+Mode=lobby            ; lobby (default), probe, demo, moves, roam, swap, leave, smooth, all, short, host, join or off
 Address=192.168.1.20  ; host mode only: this PC's private address
 Invite=               ; join mode: the host's LT9 code
 SecondCopy=0          ; 1 allows two games on one PC and offers 127.0.0.1
 Name=                 ; the name your friend sees, saved by the lobby
+Character=            ; mod 2.0: start as noctis, gladio, ignis or prompto
 Controller=1          ; 0 ignores the controller
 Menus=0               ; 1 links the co-op menu mod, still in testing
 Key=F10               ; the key that opens the co-op menu, F1 to F12. The game's defaults leave F2, F3 and F9 to F12 free, and Steam uses F12
 Jumps=1               ; 0 stops the companion from copying jumps
 Turns=1               ; 0 stops the companion from copying turns on the spot
-Trace=0               ; 1 logs every update and tries to read which way the companion faces
+Way=                  ; tests only: change character only by switch, full, direct or party
+Trace=0               ; 1 logs every update, with the way the companion faces if the mod is 2.0
 ```
 
 - `probe` makes 100 round trips with no movement and no network.
 - `demo` walks Gladio around a small circle for a minute, with no network.
 - `moves` makes Gladio turn, walk and jump, then logs the result of each step. It needs no network and no second player.
+- `roam` leads Gladio away from Noctis, up to 800 units, and logs what the game does with him. It needs the 2.0 mod, takes up to five minutes, and needs no second player.
+- `swap` needs mod 2.0. It plays each party member in turn and walks the other three a few steps with each. No network or second player.
+- `leave` checks that a changed character still answers the keys outside an outpost. Each time you load a save, it becomes Gladiolus in the next way: the game's switch, the full change, and the direct change. Hold W and walk out. It logs where he stops or that he got 120 units away. With the 1.9.1 mod it checks that mod's join instead.
+- `short` is the last check before a release, in one load. It changes to Ignis, back to Noctis and then to Gladiolus, with Noctis following and turning on the spot. Then the tester holds W and walks out of the outpost as Gladiolus. If the game puts Noctis back, the log says so, and whether the mod got Gladiolus back and by which way. It ends at `SHORT DONE`.
+- `all` runs `swap`, `smooth`, `moves` and `roam` one after the other, so one launch of the game answers everything.
 - `smooth` walks Gladio at four speeds behind a made-up second player with uneven arrivals. It logs how even each leg was, and how his position moved between frames. It needs no network and no second player.
 - `host` writes its code to `LucisTogether-invite.txt`. Keep that file private.
 - Results go to `LucisTogether.log`. The log never holds the invite. The desktop overlay and the DLL refuse to run together unless `SecondCopy=1`.
 
 ## Player package
 
-`python3 package.py <1.9.1 .fmod> <output .zip>` packs the built DLL, the mod and [PLAYER.txt](PLAYER.txt). It checks that the mod is the released 1.9.1 file.
+`python3 package.py <2.0 .fmod> <output .zip>` packs the built DLL, the mod and [PLAYER.txt](PLAYER.txt). It checks that the mod is the exact file tested with this DLL.
 
 ## Build and test
 
 `./build.sh` needs mingw-w64. `python3 tests/run.py` needs wine, mono, mcs, Xvfb, openbox, xdotool and ImageMagick. The tests run the DLL in a stand-in `ffxv_s.exe` that follows the graph's data protocol. It has no AI, collision, animation or engine timing.
 
-The lobby test uses a real mouse and keyboard path on two virtual screens. `python3 tests/run.py lobby` runs the unit checks and that test only, and `menus` does the same for the entry in the game's menus. Run them one at a time, because they share a network port. `preview.exe` draws every lobby and panel state, and GitHub keeps the pictures it makes on Windows. GitHub builds the DLL on every push, scans it with Defender and runs the probe on Windows.
+The lobby test uses a real mouse and keyboard path on two virtual screens. `python3 tests/run.py lobby` runs the unit checks and that test only, and `menus` does the same for the entry in the game's menus. The other parts are `unit`, `singles`, `linked` and `picker`. Run them one at a time, because they share a network port. `preview.exe` draws every lobby and panel state, and GitHub keeps the pictures it makes on Windows. GitHub builds the DLL on every push, scans it with Defender and runs the probe on Windows.
+
+`../tests/GraphSim.py graph.xml` runs the nodes of the built mod script outside the game, for every pair of player and companion. It shows the wiring is right, not how FFXV reacts.
 
 `LiveTest.ps1` installs, reads and removes the DLL for a real check.

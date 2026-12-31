@@ -4,7 +4,9 @@
 #pragma once
 #include <windows.h>
 #include <xinput.h>
+#include "ui_status.h"
 #include <cstdint>
+#include <cstdlib>
 #include <initializer_list>
 
 namespace lt {
@@ -28,7 +30,7 @@ public:
             search_ = now;
             for (DWORD i = 0; i < 4 && slot_ < 0; i++) if (!get_(i, &s)) slot_ = int(i);
             if (slot_ < 0) return 0;
-        } else if (get_(DWORD(slot_), &s)) { slot_ = -1; held_ = 0; chord_ = 0; fired_ = false; return 0; }
+        } else if (get_(DWORD(slot_), &s)) { slot_ = -1; stickHeld = false; held_ = 0; chord_ = 0; fired_ = false; return 0; }
         return decode(s.Gamepad, now);
     }
     unsigned decode(const XINPUT_GAMEPAD& g, int64_t now) {
@@ -37,7 +39,7 @@ public:
         if ((b & both) != both) { chord_ = 0; fired_ = false; }
         else if (!chord_) chord_ = now;
         else if (!fired_ && now - chord_ >= 500) { fired_ = true; out |= PadToggle; }
-        const int x = g.sThumbLX, y = g.sThumbLY, most = 18000;
+        const int x = g.sThumbLX, y = g.sThumbLY, most = 18000; stickHeld = std::abs(x) > most || std::abs(y) > most;
         unsigned now_ = (b & XINPUT_GAMEPAD_DPAD_UP || y > most ? PadUp : 0u) | (b & XINPUT_GAMEPAD_DPAD_DOWN || y < -most ? PadDown : 0u) |
                         (b & XINPUT_GAMEPAD_DPAD_LEFT || x < -most ? PadLeft : 0u) | (b & XINPUT_GAMEPAD_DPAD_RIGHT || x > most ? PadRight : 0u) |
                         (b & XINPUT_GAMEPAD_A ? PadGo : 0u) | (b & XINPUT_GAMEPAD_B ? PadBack : 0u);

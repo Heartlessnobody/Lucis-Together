@@ -2,9 +2,9 @@
 $ErrorActionPreference='Stop'
 Set-Location (Split-Path $PSScriptRoot)
 $g=$GameDir; $lib=$FlagrumDir; Get-ChildItem $lib -Filter '*.dll' | Where-Object Name -match '^(Flagrum\.(Abstractions|Core)|Ionic|CommunityToolkit|K4os|Zstd|MemoryPack|Serilog|SixLabors)' | ForEach-Object {[Reflection.Assembly]::LoadFrom($_.FullName) | Out-Null}; 
-$src="$g\datas\level\world\worldshare\worldshare_buddy.earc"
+$src="$g/datas/level/world/worldshare/worldshare_buddy.earc"
 if((Get-FileHash $src).Hash -ne '53C634A6F69B5C148999303D5664E447915DE05E4D02C415EF04AF7C891B1276'){throw 'Unexpected game archive'}
-$dst="$pwd\work\native-test.earc"
+$dst="$pwd/work/native-test.earc"
 $uri='data://level/world/worldshare/worldshare_buddy.ebex'
 function Read-Graph($archive){
   $bytes=[Flagrum.Core.Entities.Xml2.XmlBinary2Document]::ToXml($archive[$uri].GetReadableData())
@@ -20,7 +20,7 @@ function New-TestNode($type,$properties){
   $id=$objects.ChildNodes.Count
   $path=$owner.path+".nodes_.[$id]"
   $node=$x.CreateElement('object')
-  $attrs=@{objectIndex="$id";ownerPath='nodes_';checked='True';type=$type;path=$path;name="[$id]";ownerIndex='518';owner=$owner.path}
+  $attrs=[ordered]@{objectIndex="$id";ownerPath='nodes_';checked='True';type=$type;path=$path;name="[$id]";ownerIndex='518';owner=$owner.path}
   foreach($k in $attrs.Keys){$node.SetAttribute($k,$attrs[$k])}
   $node.InnerXml=$properties
   [void]$objects.AppendChild($node)
@@ -33,7 +33,7 @@ function New-TestNode($type,$properties){
 }
 function Connect-Pins($left,$lp,$right,$rp){
   for($i=0;$i -lt 2;$i++){
-    $pin=$left.SelectSingleNode($lp)
+    $pin=$left.SelectSingleNode($lp.Replace('.','/'))
     if(!$pin){
       $pin=$x.CreateElement($lp)
       $pin.InnerXml='<connections_ />'
@@ -88,79 +88,129 @@ function New-Branch($data,$channel) {
   return $branch
 }
 $pc=New-TestNode 'Black.Sequence.Actor.SequenceVariableActorObject' '<kind_ value="30" type="enum">ACTOR_PC_WITHOUT_VEHICLE</kind_>'
-function New-ActorCheck($member,$exists=$false) {
+function New-ActorTest($member,$exists=$false,$source=$party) {
   $op=if($exists){'2" type="enum">BOC_OPERATOR_NOT_NULL'}else{'0" type="enum">BOC_OPERATOR_EQUAL_EQUAL'}
   $cmp=New-TestNode 'Black.Sequence.Operator.Compare.SequenceOperatorCompareObject' ('<operatorType_ value="'+$op+'</operatorType_><operatorTypeLast_ value="'+$op+'</operatorTypeLast_>')
-  Connect-Pins $party $member $cmp dynamicVarInputPin2_
+  Connect-Pins $source $member $cmp dynamicVarInputPin2_
   if($exists){Set-PinLabel $cmp dynamicVarInputPin2_ A}
   else{
     Connect-Pins $pc actor_ $cmp dynamicVarInputPin1_
     Set-PinLabel $cmp dynamicVarInputPin1_ A
     Set-PinLabel $cmp dynamicVarInputPin2_ B
   }
-  New-Branch $cmp resultPin_
+  return $cmp
 }
+function New-ActorCheck($member,$exists=$false) { New-Branch (New-ActorTest $member $exists) resultPin_ }
 $reqType='Black.Sequence.Action.Level.System.SequenceActionRequestForcePlayerChange'
-function New-SafePath($trigger,$pin,$skip,$required='actorNoctisPin_') {
+# The game's own player numbers: 0 Noctis, 1 Gladio, 2 Prompto, 3 Ignis.
+$members='actorNoctisPin_','actorGladiolusPin_','actorPromptoPin_','actorIgnisPin_'
+$inParty=@($members | ForEach-Object {New-ActorTest $_ $true})
+$isPlayer=@($members | ForEach-Object {New-ActorTest $_})
+$playerExists=New-ActorTest actor_ $true $pc
+
+# Outside battle, with character $k present, not controlled, and no change pending.
+function New-Guard($k,$skip) {
   $battle=New-TestNode 'Black.Sequence.Actor.SequenceActionGetBattleMode' ($isolated+'<updateStatusFlag_ type="bool">True</updateStatusFlag_><changeActivate_ type="bool">True</changeActivate_>')
-  $checkBattle=New-Branch $battle bool_
-  $validN=New-ActorCheck actorNoctisPin_ $true
-  $validG=New-ActorCheck actorGladiolusPin_ $true
-  $isN=New-ActorCheck $required
+  $fighting=New-Branch $battle bool_
+  $present=New-Branch $inParty[$k] resultPin_
+  $played=New-Branch $isPlayer[$k] resultPin_
   $status=New-TestNode $reqType $isolated
   $pending=New-Branch $status isRequestedPin_
-  Connect-Pins $trigger $pin $battle in_
-  Connect-Pins $battle out_ $checkBattle in_
-  Connect-Pins $checkBattle false_ $validN in_
-  Connect-Pins $validN true_ $validG in_
-  Connect-Pins $validG true_ $isN in_
-  Connect-Pins $isN true_ $pending in_
-  Connect-Pins $checkBattle true_ $skip in_
-  foreach($guard in @($validN,$validG,$isN)){Connect-Pins $guard false_ $skip in_}
-  Connect-Pins $pending true_ $skip in_
-  return $pending
+  Connect-Pins $battle out_ $fighting in_
+  Connect-Pins $fighting false_ $present in_
+  Connect-Pins $present true_ $played in_
+  Connect-Pins $played false_ $pending in_
+  if($skip){
+    foreach($guard in $fighting,$played,$pending){Connect-Pins $guard true_ $skip in_}
+    Connect-Pins $present false_ $skip in_
+  }
+  return @{enter=$battle;go=$pending}
 }
 $once=New-ControlGate $false
 $wait=New-Delay 5
 Connect-Pins $start out_ $once activateAndClose_
 Connect-Pins $once out_ $wait in_
-Connect-Pins $once out_ (New-Notice 'Lucis Together 1.9.1 - Open the lobby to Host / Join') in_
-$first=New-SafePath $wait out_ (New-Notice 'LT skipped - need idle Noctis and Gladio outside battle')
+Connect-Pins $once out_ (New-Notice 'Lucis Together 2.0 - Press F10 for the co-op menu') in_
 
-
-# The host loop accepts a one-shot Join request from the local overlay.
-$joinOnce=New-ControlGate $false
-$joinSafe=New-SafePath $joinOnce out_ (New-Notice 'Join blocked - return to free roam')
-$target=New-TestNode "$framework.Variable.SequenceVariableInt" '<value_ type="int">1</value_>'
-$mode=New-TestNode "$framework.Variable.SequenceVariableInt" '<value_ type="int">2</value_>'
-$camera=New-TestNode "$framework.Variable.SequenceVariableFixid" '<data_><table_ type="string">param</table_><prefix_ type="string">CONTROL_SEQUENCE_</prefix_><value_ type="Fixid">PLAYER_CHANGE_NORMAL</value_></data_>'
-$request=New-TestNode $reqType $isolated
-Connect-Pins $target get_ $request characterNoPin_
-Connect-Pins $mode get_ $request eventTypeNoPin_
-Connect-Pins $camera get_ $request cameraIDPin_
-Connect-Pins $joinSafe false_ $request inPin_
-# Watchdog starts independently in case the native request never emits finishedPin_.
-$watch=New-Delay 7
-Connect-Pins $joinSafe false_ $watch in_
-Connect-Pins $joinSafe false_ (New-Notice 'LT A - requesting native change') in_
-function New-Readback($timer) {
-  $valid=New-ActorCheck actorGladiolusPin_ $true
-  $matches=New-ActorCheck actorGladiolusPin_
-  Connect-Pins $timer out_ $valid in_
-  Connect-Pins $valid true_ $matches in_
-  Connect-Pins $valid false_ (New-Notice 'LT stopped - Gladio unavailable') in_
-  return $matches
+# A Fixid is matched by its number, so new nodes must carry the one FFXV's own nodes use.
+# Three ways to take a character. The event starts the game's own switch in this same
+# script, as one of its quests does: that loads the character's playable body, moves and
+# weapons, and turns the old character back into a companion. The game's change request
+# should end up there too, but it can be ignored. The direct change only hands over
+# control, so it is kept for comparison.
+function New-ChangeEvent($k,$number,$mode,$camera) {
+  $types=@('Int','Int','Fixid')
+  $values=@(('<value_ type="int">'+$k+'</value_>'),'<value_ type="int">2</value_>','<value_><table_ type="string">param</table_><prefix_ type="string">CONTROL_SEQUENCE_</prefix_><value_ type="Fixid" fixid="17194926">PLAYER_CHANGE_NORMAL</value_></value_>')
+  $id=$objects.ChildNodes.Count; $path=$owner.path+".nodes_.[$id]"; $pins='';$arguments=''
+  foreach($i in 0..2){
+    $pins+='<arg'+$i+'_ dynamic="True" type="SQEX.Ebony.Framework.Node.GraphVariableInputPin"><pinName_ type="string">Arg'+$i+'</pinName_><connections_ /><isBrowsable_ type="bool">True</isBrowsable_><pinValueType_ type="string">'+$types[$i]+'</pinValueType_></arg'+$i+'_>'
+    $arguments+='<Arg'+$i+' dynamic="True" type="SQEX.Ebony.Framework.Sequence.Variable.Primitive.SequencePrimitive'+$types[$i]+'"><pDependencyPin_ objectIndex="'+$id+'" type="pointer" reference="True" relativePath="refInPorts_.arg'+$i+'_" object="'+$path+'">root.entities_.worldshare_buddy.'+$path+'.refInPorts_.arg'+$i+'_</pDependencyPin_>'+$values[$i]+'</Arg'+$i+'>'
+  }
+  $event=New-TestNode 'Black.Sequence.Event.Trigger.SequenceRemoteEventRequest' ('<refInPorts_>'+$pins+'</refInPorts_><eventId_ type="Fixid" fixid="17144314">WS_BUDDY_CHANGE_PLAYER</eventId_><arguments_>'+$arguments+'</arguments_><printLog_ type="bool">False</printLog_><notifyRange_ value="0" type="enum">LOCAL_MACHINE_REMOTE_EVENT</notifyRange_>')
+  $i=0; foreach($source in $number,$mode,$camera){Connect-Pins $source get_ $event "refInPorts_.arg$($i)_"; $i++}
+  return $event
 }
-$aResult=New-Readback $watch
-$second=New-SafePath $aResult false_ (New-Notice 'LT A unconfirmed - second change blocked')
-$direct=New-TestNode 'Black.Sequence.Action.Level.SequenceActionChangePlayer' ($isolated+'<playerBankNumber_ value="-1" type="enum">SAVE_PLAYER_NONE</playerBankNumber_>')
-Connect-Pins $party actorGladiolusPin_ $direct newPlayer_
-Connect-Pins $second false_ $direct in_
-Connect-Pins $second false_ (New-Notice 'LT B - trying direct player change') in_
-$watchB=New-Delay 5
-Connect-Pins $second false_ $watchB in_
-$bResult=New-Readback $watchB
-Connect-Pins $bResult false_ (New-Notice 'LT B - Gladio is not the active player') in_
+$mode=New-TestNode "$framework.Variable.SequenceVariableInt" '<value_ type="int">2</value_>'
+$camera=New-TestNode "$framework.Variable.SequenceVariableFixid" '<data_><table_ type="string">param</table_><prefix_ type="string">CONTROL_SEQUENCE_</prefix_><value_ type="Fixid" fixid="17194926">PLAYER_CHANGE_NORMAL</value_></data_>'
+$saves='value="0" type="enum">SAVE_PLAYER_NOCTIS','value="1" type="enum">SAVE_PLAYER_GLADIOLUS','value="3" type="enum">SAVE_PLAYER_PROMPTO','value="2" type="enum">SAVE_PLAYER_IGNIS'
+$takes=@(foreach($k in 0..3){
+  $ask=New-Guard $k
+  $number=New-TestNode "$framework.Variable.SequenceVariableInt" ('<value_ type="int">'+$k+'</value_>')
+  $request=New-TestNode $reqType $isolated
+  Connect-Pins $number get_ $request characterNoPin_
+  Connect-Pins $mode get_ $request eventTypeNoPin_
+  Connect-Pins $camera get_ $request cameraIDPin_
+  Connect-Pins $ask.go false_ $request inPin_
+  $force=New-Guard $k
+  $direct=New-TestNode 'Black.Sequence.Action.Level.SequenceActionChangePlayer' ($isolated+'<playerBankNumber_ value="-1" type="enum">SAVE_PLAYER_NONE</playerBankNumber_>')
+  Connect-Pins $party $members[$k] $direct newPlayer_
+  Connect-Pins $force.go false_ $direct in_
+  $begin=New-Guard $k
+  $still=New-TestNode 'Black.Sequence.Control.GameFlag.SequenceActionControlIfGameFlagFixId' '<label_ type="Fixid" fixid="17190020">PLAYER_CHANGE_CHANGING</label_><value_ type="int">0</value_><operater_ value="0" type="enum">EQUAL</operater_>'
+  $event=New-ChangeEvent $k $number $mode $camera
+  Connect-Pins $begin.go false_ $still in_
+  # Gladio's and Ignis's first switch ends with tips that pause the game until they are
+  # closed, which would hold up the other player. FFXV shows them while this flag is 0.
+  $tips=@{1='fixid="17193629">PLAYER_CHANGE_TUTORIAL_G';3='fixid="17193637">PLAYER_CHANGE_TUTORIAL_I'}[$k]
+  # FFXV put Noctis back 0.6 s after its switch allowed player changes again, inside and
+  # probably outside an outpost. Keep them locked while someone else is played.
+  # The switch itself locks another layer, and does not ask this one.
+  $lock=New-TestNode 'Black.Sequence.Action.Level.System.SequenceActionSetPlayerChange' ($isolated+'<isEnable_ type="bool">'+($k -eq 0)+'</isEnable_><layer_ value="0" type="enum">PLAYER_CHANGE_LAYER_LEVEL</layer_>')
+  Connect-Pins $still true_ $lock inPin_
+  if($tips){
+    $seen=New-TestNode 'Black.Sequence.Control.GameFlag.SequenceActionControlSetGameFlagFixId' ('<label_ type="Fixid" '+$tips+'</label_><value_ type="int">1</value_><isFixid_ type="bool">False</isFixid_>')
+    Connect-Pins $lock outPin_ $seen in_
+    $last=$seen;$lastPin='out_'
+  }else{$last=$lock;$lastPin='outPin_'}
+  Connect-Pins $last $lastPin $event in_
+  # The full change first hands over control directly, which also makes $k the party's
+  # leader, and then starts the game's switch for the body, moves and weapons.
+  $full=New-Guard $k
+  $free=New-TestNode 'Black.Sequence.Control.GameFlag.SequenceActionControlIfGameFlagFixId' '<label_ type="Fixid" fixid="17190020">PLAYER_CHANGE_CHANGING</label_><value_ type="int">0</value_><operater_ value="0" type="enum">EQUAL</operater_>'
+  $lead=New-TestNode 'Black.Sequence.Action.Level.SequenceActionChangePlayer' ($isolated+'<playerBankNumber_ value="-1" type="enum">SAVE_PLAYER_NONE</playerBankNumber_>')
+  Connect-Pins $party $members[$k] $lead newPlayer_
+  Connect-Pins $full.go false_ $free in_
+  Connect-Pins $free true_ $lead in_
+  Connect-Pins $lead out_ $lock inPin_
+  # The party change is how FFXV's multiplayer mode plays someone else, and how chapter 13
+  # plays Gladio with Ignis: a new party with $k in the first place, then the same number for
+  # the player. The save numbers swap Prompto and Ignis. It names all four, so it needs all
+  # four present, or it would add someone the story has taken away.
+  $regroup=New-Guard $k
+  $idle=New-TestNode 'Black.Sequence.Control.GameFlag.SequenceActionControlIfGameFlagFixId' '<label_ type="Fixid" fixid="17190020">PLAYER_CHANGE_CHANGING</label_><value_ type="int">0</value_><operater_ value="0" type="enum">EQUAL</operater_>'
+  Connect-Pins $regroup.go false_ $idle in_
+  $from=$idle
+  foreach($j in 0..3){if($j -ne $k){$here=New-Branch $inParty[$j] resultPin_;Connect-Pins $from true_ $here in_;$from=$here}}
+  $order=@($k)+@(0,1,3,2|Where-Object {$_ -ne $k})
+  $slots='';foreach($i in 0..3){$slots+='<partySaveBankNumber'+($i+1)+'_ '+$saves[$order[$i]]+'</partySaveBankNumber'+($i+1)+'_>'}
+  $group=New-TestNode 'Black.Sequence.Actor.SequenceActionChangeParty' ($isolated+'<isUseRayCheck_ type="bool">False</isUseRayCheck_><UpperExtentOffset type="float">2</UpperExtentOffset><LowerExtentOffset type="float">3</LowerExtentOffset><isSpecifyParty_ type="bool">True</isSpecifyParty_>'+$slots+'<isSpecifyGuestParty_ type="bool">False</isSpecifyGuestParty_><partySaveBankNumber5_ value="-1" type="enum">SAVE_PLAYER_NONE</partySaveBankNumber5_><isNeedSetUserControlActor_ type="bool">True</isNeedSetUserControlActor_><drawMenu_ type="bool">False</drawMenu_><toReleasePartyOverride_ type="bool">True</toReleasePartyOverride_><joinToBattle_ type="bool">False</joinToBattle_><noRefreshParty_ type="bool">False</noRefreshParty_>')
+  $play=New-TestNode 'Black.Sequence.Action.Level.SequenceActionChangePlayer' ($isolated+'<playerBankNumber_ '+$saves[$k]+'</playerBankNumber_>')
+  $keep=New-TestNode 'Black.Sequence.Action.Level.System.SequenceActionSetPlayerChange' ($isolated+'<isEnable_ type="bool">'+($k -eq 0)+'</isEnable_><layer_ value="0" type="enum">PLAYER_CHANGE_LAYER_LEVEL</layer_>')
+  Connect-Pins $from true_ $group in_
+  Connect-Pins $group started_ $play in_
+  Connect-Pins $play out_ $keep inPin_
+  @{regroup=$regroup;group=$group;play=$play;ask=$ask;force=$force;begin=$begin;still=$still;last=$last;lock=$lock;full=$full;lead=$lead;free=$free;event=$event;number=$number;request=$request;direct=$direct}
+})
 
 function New-SumVector($first,$firstPin,$second,$secondPin) {
   $sum=New-TestNode 'Black.Sequence.Operator.SequenceOperatorCalculateVector' '<operatorType_ value="1" type="enum">BV_OPERATOR_ADD</operatorType_><operatorTypeLast_ value="1" type="enum">BV_OPERATOR_ADD</operatorTypeLast_><setPin_><pinName_ type="string">Set</pinName_><isBrowsable_ type="bool">False</isBrowsable_></setPin_>'
@@ -171,21 +221,8 @@ function New-SumVector($first,$firstPin,$second,$secondPin) {
   return $sum
 }
 
-function New-Side([bool]$isClient){
-$controlled=if($isClient){'actorGladiolusPin_'}else{'actorNoctisPin_'}
-$puppet=if($isClient){'actorNoctisPin_'}else{'actorGladiolusPin_'}
-$localTag=if($isClient){6617421}else{6517421}
-$aiWait=New-TestNode 'Black.Sequence.Action.Actor.AI.AIMode.SequenceActionExecAIModeWait' '<Isolated_ type="bool">False</Isolated_><bEndByDamage_ type="bool">True</bEndByDamage_><bEndByEncountGauge_ type="bool">True</bEndByEncountGauge_><bCancelByBattle_ type="bool">True</bCancelByBattle_><bReturnNormalModeWhenFinish_ type="bool">True</bReturnNormalModeWhenFinish_><bForceExec_ type="bool">True</bForceExec_><bWaitAction_ type="bool">False</bWaitAction_><bEnableNormalPosture_ type="bool">False</bEnableNormalPosture_><targetType_ value="1" type="enum">TURN_SELF_FRONT</targetType_><timeout_ type="float">42</timeout_><enableDistance_ type="float">0</enableDistance_><disableDistance_ type="float">0</disableDistance_><bOnceTurn_ type="bool">False</bOnceTurn_><bTurnOnly_ type="bool">False</bTurnOnly_><bKeepTargetAngle_ type="bool">False</bKeepTargetAngle_>'
-$position=New-TestNode 'Black.Sequence.Actor.SequenceVariableActorVector' '<kind_ value="0" type="enum">POSITION</kind_>'
-$rotation=New-TestNode 'Black.Sequence.Actor.SequenceVariableActorVector' '<kind_ value="9" type="enum">ROTATION_DEGREE</kind_>'
-$local=New-TestNode 'Black.Sequence.Actor.SequenceVariableActorVector' '<kind_ value="0" type="enum">POSITION</kind_>'
-$own=New-VectorSlot
-Connect-Pins $party $controlled $local inValue_
-Connect-Pins $party $controlled $rotation inValue_
-Connect-Pins $party $puppet $position inValue_
-# W is private to the telemetry copies. Each tick consumes one external command.
-$pos=New-VectorSlot
-$rot=New-VectorSlot
+# Every tagged vector is published twice as often as it repeats: W carries the tag
+# plus an alternating phase, so the DLL can tell live slots from compiled copies.
 function New-TaggedWrite($reader,$slot,$marker,$port="vector_") {
   $split=New-TestNode "$framework.Variable.Conversion.SequenceConversionVectorToFloat" ''
   $join=New-TestNode "$framework.Variable.Conversion.SequenceConversionFloatToVector" ''
@@ -195,19 +232,56 @@ function New-TaggedWrite($reader,$slot,$marker,$port="vector_") {
   Connect-Pins $tag out_ $join w_
   New-VectorWrite $join out_ $slot
 }
+function New-ConstVector($x3,$y3,$z3,$w3=0) {
+  New-TestNode "$framework.Variable.SequenceConstVector" ("<value_ type=`"float4`">$x3,$y3,$z3,$w3</value_>")
+}
+function New-ActorVector($kind,$source,$pin) {
+  $v=New-TestNode 'Black.Sequence.Actor.SequenceVariableActorVector' ('<kind_ '+$kind+'</kind_>')
+  Connect-Pins $source $pin $v inValue_
+  return $v
+}
+$local=New-ActorVector 'value="0" type="enum">POSITION' $pc actor_
+$rotation=New-ActorVector 'value="9" type="enum">ROTATION_DEGREE' $pc actor_
+$own=New-VectorSlot
+$pos=New-VectorSlot
+$rot=New-VectorSlot
+$facing=New-VectorSlot
 $inbox=New-VectorSlot
 $echo=New-VectorSlot
-$goal=New-VectorSlot
+
+# Status vector, tag 6817421. X: feature bits. Y: party members present, one bit
+# each. Z: the controlled member's bit, plus 16 * (1 + the companion's number).
+# Feature bits: 1 = place command, 2 = character swap, 8 = the companion's rotation, tag 6917421,
+# 128 = the party change.
+$features=187
+$status=New-VectorSlot
+$sum=New-VectorSlot
+$bits=@(foreach($k in 0..3){@{party=New-ConstVector 0 (1 -shl $k) 0;player=New-ConstVector 0 0 (1 -shl $k)}})
+function New-StatusReport($phase) {
+  $previous=$null;$first=$null
+  foreach($k in 0..3){
+    foreach($test in @($inParty[$k],$bits[$k].party),@($isPlayer[$k],$bits[$k].player)){
+      $branch=New-Branch $test[0] resultPin_
+      if($previous){Connect-Pins $previous.branch false_ $branch in_;Connect-Pins $previous.add out_ $branch in_}else{$first=$branch}
+      $add=New-VectorWrite (New-SumVector $sum get_ $test[1] out_) outputPin_ $sum
+      Connect-Pins $branch true_ $add in_
+      $previous=@{branch=$branch;add=$add}
+    }
+  }
+  $publish=New-TaggedWrite $sum $status (6817421+$phase) get_
+  Connect-Pins $previous.branch false_ $publish in_
+  Connect-Pins $previous.add out_ $publish in_
+  return @{enter=$first;publish=$publish}
+}
+$reports=(New-StatusReport 0),(New-StatusReport 1)
+
+# The echoed command, shared by every lane.
 $zero=New-TestNode "$framework.Variable.SequenceConstFloat" '<value_ type="float">0</value_>'
 $split=New-TestNode "$framework.Variable.Conversion.SequenceConversionVectorToFloat" ''
 Connect-Pins $echo get_ $split v_
 $delta=New-TestNode "$framework.Variable.Conversion.SequenceConversionFloatToVector" ''
 foreach($axis in 'x_','z_'){Connect-Pins $split $axis $delta $axis}
 foreach($axis in 'y_','w_'){Connect-Pins $zero out_ $delta $axis}
-$target=New-SumVector $position vector_ $delta out_
-$cmp=New-TestNode "$framework.Variable.SequenceOperatorCompare" '<operator_ value="4" type="enum">GREATER_THAN</operator_>'
-Connect-Pins $split y_ $cmp in1_
-Connect-Pins $zero out_ $cmp in2_
 function New-CommandComparison($id){
   $idNode=New-TestNode "$framework.Variable.SequenceConstFloat" ('<value_ type="float">'+$id+'</value_>')
   $eq=New-TestNode "$framework.Variable.SequenceOperatorCompare" '<operator_ value="0" type="enum">EQUAL_EQUAL</operator_>'
@@ -215,23 +289,71 @@ function New-CommandComparison($id){
   Connect-Pins $idNode out_ $eq in2_
   return $eq
 }
+function New-Threshold($value,[bool]$above){
+  $limit=New-TestNode "$framework.Variable.SequenceConstFloat" ('<value_ type="float">'+$value+'</value_>')
+  $gt=New-TestNode "$framework.Variable.SequenceOperatorCompare" '<operator_ value="4" type="enum">GREATER_THAN</operator_>'
+  $y,$l=if($above){'in1_','in2_'}else{'in2_','in1_'}
+  Connect-Pins $split y_ $gt $y
+  Connect-Pins $limit out_ $gt $l
+  return $gt
+}
+$cmp=New-Threshold 0 $true
 # Positive commands below three carry a small relative Y step biased by two.
 # 999997 carries a nonzero facing vector. Neither uses the ground move path.
+$airCmp=New-Threshold 3 $false
 $faceCmp=New-CommandComparison 999997
-$three=New-TestNode "$framework.Variable.SequenceConstFloat" '<value_ type="float">3</value_>'
-$airCmp=New-TestNode "$framework.Variable.SequenceOperatorCompare" '<operator_ value="4" type="enum">GREATER_THAN</operator_>'
-Connect-Pins $three out_ $airCmp in1_
-Connect-Pins $split y_ $airCmp in2_
-$bias=New-TestNode "$framework.Variable.SequenceConstVector" '<value_ type="float4">0,-2,0,0</value_>'
+$idleCmp=New-CommandComparison 999998
+# 999900+k requests character k, 999905+k changes to k directly, 999910+k makes
+# k the companion that follows commands. None of them moves an actor.
+$controlLow=New-Threshold 999899 $true
+$controlHigh=New-Threshold 999935 $false
+$askCmp=@(foreach($k in 0..3){New-CommandComparison (999900+$k)})
+$forceCmp=@(foreach($k in 0..3){New-CommandComparison (999905+$k)})
+$fullCmp=@(foreach($k in 0..3){New-CommandComparison (999920+$k)})
+# 999925 to 999929 belong to the travel commands.
+$groupCmp=@(foreach($k in 0..3){New-CommandComparison (999930+$k)})
+$eventCmp=@(foreach($k in 0..3){New-CommandComparison (999915+$k)})
+$laneCmp=@(foreach($k in 0..3){New-CommandComparison (999910+$k)})
 $airVector=New-TestNode "$framework.Variable.Conversion.SequenceConversionFloatToVector" ''
 foreach($axis in 'x_','y_','z_'){Connect-Pins $split $axis $airVector $axis}
 Connect-Pins $zero out_ $airVector w_
-$airDelta=New-SumVector $airVector out_ $bias out_
+$airDelta=New-SumVector $airVector out_ (New-ConstVector 0 -2 0) out_
+# Above 1000000 a command puts the companion at an absolute X/Z. Its height is
+# Y - 1020000. This is the game's own action for placing a party member. Its ground
+# check looks 2 units up and 3 down, and leaves the actor alone without ground.
+$placeCmp=New-Threshold 1000000 $true
+$placeTarget=New-SumVector $airVector out_ (New-ConstVector 0 -1020000 0) out_
+$stock=$objects.SelectSingleNode("object[@objectIndex='835']")
+if($stock.type -ne 'Black.Sequence.Action.Actor.SequenceActionActorSetTransform'){throw 'Missing transform template'}
+$placeProps=($stock.ChildNodes|Where-Object {$_.LocalName -notin 'in_','out_','actor_','position_','rotation_'}|ForEach-Object {$_.OuterXml}) -join ''
+$placeProps=$placeProps.Replace('isUseRayCheck_ type="bool">False','isUseRayCheck_ type="bool">True').Replace('isForceCreateActor_EvenRayCheckNG_ type="bool">True','isForceCreateActor_EvenRayCheckNG_ type="bool">False')
+
+# One lane per possible companion. Only one lane loops at a time. Telemetry keeps
+# running while the player changes character.
+$entries=@(foreach($k in 0..3){
+  ,@(foreach($phase in 0,1){
+    $alive=New-Branch $playerExists resultPin_
+    $seed=New-VectorWrite (New-ConstVector $features 0 (16*($k+1))) out_ $sum
+    $retry=New-Delay 1
+    Connect-Pins $alive true_ $seed in_
+    Connect-Pins $alive false_ $retry in_
+    Connect-Pins $retry out_ $alive in_
+    Connect-Pins $seed out_ $reports[$phase].enter in_
+    @{alive=$alive;seed=$seed}
+  })
+})
+function New-Lane($k){
+$puppet=$members[$k]
+$aiWait=New-TestNode 'Black.Sequence.Action.Actor.AI.AIMode.SequenceActionExecAIModeWait' '<Isolated_ type="bool">False</Isolated_><bEndByDamage_ type="bool">True</bEndByDamage_><bEndByEncountGauge_ type="bool">True</bEndByEncountGauge_><bCancelByBattle_ type="bool">True</bCancelByBattle_><bReturnNormalModeWhenFinish_ type="bool">True</bReturnNormalModeWhenFinish_><bForceExec_ type="bool">True</bForceExec_><bWaitAction_ type="bool">False</bWaitAction_><bEnableNormalPosture_ type="bool">False</bEnableNormalPosture_><targetType_ value="1" type="enum">TURN_SELF_FRONT</targetType_><timeout_ type="float">42</timeout_><enableDistance_ type="float">0</enableDistance_><disableDistance_ type="float">0</disableDistance_><bOnceTurn_ type="bool">False</bOnceTurn_><bTurnOnly_ type="bool">False</bTurnOnly_><bKeepTargetAngle_ type="bool">False</bKeepTargetAngle_>'
+$position=New-ActorVector 'value="0" type="enum">POSITION' $party $puppet
+$companionRotation=New-ActorVector 'value="9" type="enum">ROTATION_DEGREE' $party $puppet
+$target=New-SumVector $position vector_ $delta out_
 $airTarget=New-SumVector $position vector_ $airDelta outputPin_
+$goal=New-VectorSlot
 $airGoal=New-VectorSlot
 $faceGoal=New-VectorSlot
-$idleCmp=New-CommandComparison 999998
-if(!$isClient){$joinCmp=New-CommandComparison 999999}
+$placeGoal=New-VectorSlot
+$stance=New-ActorVector 'value="9" type="enum">ROTATION_DEGREE' $party $puppet
 $engage=New-ControlGate $false
 $release=New-ControlGate $true
 $reject=New-ControlGate $false
@@ -242,43 +364,65 @@ Connect-Pins $engage out_ $release open_
 Connect-Pins $release out_ $aiWait stop_
 Connect-Pins $release out_ $engage open_
 function New-Phase($phase) {
+  $entry=$entries[$k][$phase]
   $p=New-TaggedWrite $position $pos (6317421+$phase)
   $r=New-TaggedWrite $rotation $rot (8439513+$phase)
+  $f=New-TaggedWrite $companionRotation $facing (6917421+$phase)
   $ack=New-TaggedWrite $inbox $echo (7423721+$phase) get_
-  $empty=New-TestNode "$framework.Variable.SequenceConstVector" ('<value_ type="float4">0,-4567123,0,'+(7543381+$phase)+'</value_>')
-  $reset=New-VectorWrite $empty out_ $inbox
+  $reset=New-VectorWrite (New-ConstVector 0 -4567123 0 (7543381+$phase)) out_ $inbox
   $delay=New-Delay '0.1'
-  $publish=New-TaggedWrite $local $own ($localTag+$phase)
+  $publish=New-TaggedWrite $local $own (6517421+$phase)
   $battle=New-TestNode 'Black.Sequence.Actor.SequenceActionGetBattleMode' ($isolated+'<updateStatusFlag_ type="bool">True</updateStatusFlag_><changeActivate_ type="bool">True</changeActivate_>')
   $inBattle=New-Branch $battle bool_
-  $combatPose=New-TaggedWrite $local $own ($localTag+10000+$phase)
+  $combatPose=New-TaggedWrite $local $own (6527421+$phase)
+  Connect-Pins $entry.alive false_ $reject in_
+  Connect-Pins $entry.seed out_ $p in_
   Connect-Pins $p out_ $battle in_
   Connect-Pins $battle out_ $inBattle in_
   Connect-Pins $inBattle true_ $combatPose in_
   Connect-Pins $inBattle false_ $publish in_
   Connect-Pins $combatPose out_ $r in_
   Connect-Pins $publish out_ $r in_
-  Connect-Pins $r out_ $ack in_
+  Connect-Pins $r out_ $f in_
+  Connect-Pins $f out_ $ack in_
   Connect-Pins $ack out_ $reset in_
-    # Reserved IDs never reach the actor. Idle keeps the AI wait alive.
-  $route=$reset
-  if(!$isClient){
-    $joinTest=New-Branch $joinCmp out_
-    Connect-Pins $reset out_ $joinTest in_
-    Connect-Pins $joinTest true_ $joinOnce activateAndClose_
-    Connect-Pins $joinTest false_ $delay in_
-  }else{Connect-Pins $reset out_ $delay in_}
-  $check=New-ActorCheck $controlled
-  $exists=New-ActorCheck $puppet $true
-  Connect-Pins $delay out_ $exists in_
-  Connect-Pins $exists false_ $reject in_
-  Connect-Pins $exists true_ $check in_
-  Connect-Pins $check false_ $reject in_
+  # A missing companion only releases it. The loop itself never ends here.
+  Connect-Pins $delay out_ $entries[$k][1-$phase].alive in_
+  $low=New-Branch $controlLow out_
+  $high=New-Branch $controlHigh out_
   $active=New-Branch $cmp out_
-    if($isClient){Connect-Pins $reset out_ $active in_}
-  else{Connect-Pins $joinTest false_ $active in_}
+  Connect-Pins $reset out_ $low in_
+  Connect-Pins $low true_ $high in_
+  foreach($plain in @($low,'false_'),@($high,'false_')){
+    Connect-Pins $plain[0] $plain[1] $delay in_
+    Connect-Pins $plain[0] $plain[1] $active in_
+  }
+  # Character commands release the companion first.
+  Connect-Pins $high true_ $reject in_
+  $from=$high;$pin='true_';$hops=@{}
+  foreach($j in 0..3){
+    if($j -eq $k){continue}
+    $isLane=New-Branch $laneCmp[$j] out_
+    Connect-Pins $from $pin $isLane in_
+    $hop=New-Delay '0.1'
+    Connect-Pins $isLane true_ $hop in_
+    Connect-Pins $hop out_ $entries[$j][1-$phase].alive in_
+    $hops[$j]=$isLane
+    $from=$isLane;$pin='false_'
+  }
+  Connect-Pins $from false_ $delay in_
+  foreach($j in 0..3){
+    foreach($way in @($askCmp[$j],$takes[$j].ask),@($forceCmp[$j],$takes[$j].force),@($eventCmp[$j],$takes[$j].begin),@($fullCmp[$j],$takes[$j].full),@($groupCmp[$j],$takes[$j].regroup)){
+      $isTake=New-Branch $way[0] out_
+      Connect-Pins $from $pin $isTake in_
+      Connect-Pins $isTake true_ $way[1].enter in_
+      $from=$isTake;$pin='false_'
+    }
+  }
   Connect-Pins $active false_ $reject in_
-  $safe=New-SafePath $active true_ $reject $controlled
+  $guard=New-Guard $k $reject
+  Connect-Pins $active true_ $guard.enter in_
+  $safe=$guard.go
   $capture=New-VectorWrite $target outputPin_ $goal
   Connect-Pins $safe false_ $engage activateAndClose_
   $hold=New-Branch $idleCmp out_
@@ -287,7 +431,16 @@ function New-Phase($phase) {
   $air=New-Branch $airCmp out_
   Connect-Pins $hold false_ $face in_
   Connect-Pins $face false_ $air in_
-  Connect-Pins $air false_ $capture in_
+  $place=New-Branch $placeCmp out_
+  Connect-Pins $air false_ $place in_
+  Connect-Pins $place false_ $capture in_
+  $spot=New-VectorWrite $placeTarget outputPin_ $placeGoal
+  $put=New-TestNode $stock.type $placeProps
+  Connect-Pins $place true_ $spot in_
+  Connect-Pins $spot out_ $put in_
+  Connect-Pins $party $puppet $put actor_
+  Connect-Pins $placeGoal get_ $put position_
+  Connect-Pins $stance vector_ $put rotation_
   $aim=New-VectorWrite $target outputPin_ $faceGoal
   $lift=New-VectorWrite $airTarget outputPin_ $airGoal
   Connect-Pins $face true_ $aim in_
@@ -312,20 +465,15 @@ function New-Phase($phase) {
   Connect-Pins $airGoal get_ $airMove vector_
   Connect-Pins $lift out_ $airMove in_
   Connect-Pins $release out_ $airMove stop_
-  return @{face=$face;air=$air;aim=$aim;lift=$lift;airMove=$airMove;faceTurn=$faceTurn;hold=$hold;capture=$capture;turn=$turn;begin=$p;end=$check;reset=$reset;ack=$ack;move=$motion}
+  return @{face=$face;place=$place;spot=$spot;put=$put;air=$air;aim=$aim;lift=$lift;airMove=$airMove;faceTurn=$faceTurn;hold=$hold;capture=$capture;turn=$turn;begin=$p;delay=$delay;reset=$reset;ack=$ack;move=$motion;low=$low;high=$high;hops=$hops;active=$active}
 }
 $s1=New-Phase 0
 $s2=New-Phase 1
-if($isClient){
-  foreach($result in @($aResult,$bResult)){Connect-Pins $result true_ $s1.begin in_}
-}else{Connect-Pins $first false_ $s1.begin in_}
-Connect-Pins $s1.end true_ $s2.begin in_
-Connect-Pins $s2.end true_ $s1.begin in_
-
-return @{a=$s1;b=$s2;controlled=$controlled;puppet=$puppet;local=$local;position=$position;rotation=$rotation;goal=$goal}
+return @{a=$s1;b=$s2;puppet=$puppet;position=$position;goal=$goal;reject=$reject}
 }
-$hostSide=New-Side $false
-$clientSide=New-Side $true
+$lanes=@(foreach($k in 0..3){New-Lane $k})
+# Start with Gladio as the companion, as before.
+Connect-Pins $wait out_ $entries[1][0].alive in_
 # Preserve pointer text as well as the reference attributes when serializing.
 $source=(Get-Content $WriterPath -Raw).Replace('namespace Flagrum.Core.Entities.Xml2;', 'namespace LocalGraph;').Replace('el.AttributeList[index].Value == "Fixid"', 'el.AttributeList[index].Value == "Fixid" || el.AttributeList[index].Value == "pointer"')
 if(!('LocalGraph.XmlBinary2Writer' -as [type])){Add-Type -TypeDefinition $source}
@@ -356,9 +504,11 @@ $edges=0
 for($i=1155;$i -lt $actual.Count;$i++){
   $n=$actual[$i]
   foreach($link in $n.SelectNodes('.//connections_/reference')){
-    $p=$link.ParentNode.ParentNode.LocalName
+    $holder=$link.ParentNode.ParentNode
+    $p=$holder.LocalName
+    if($holder.ParentNode.LocalName -ne 'object'){$p="$($holder.ParentNode.LocalName).$p"}
     $peer=$actual[[int]$link.objectIndex]
-    $back=$peer.SelectNodes("$($link.relativePath)/connections_/reference[@objectIndex='$i' and @relativePath='$p']")
+    $back=$peer.SelectNodes("$($link.relativePath.Replace('.','/'))/connections_/reference[@objectIndex='$i' and @relativePath='$p']")
     if($peer.path -ne $link.object -or $back.Count -ne 1){throw "Invalid link $i $p"}
     $edges++
   }
@@ -372,13 +522,26 @@ function Assert-Links($node,$pin,$targets){
 }
 
 Assert-Links $start out_ @($once)
-
-Assert-Links $hostSide.a.begin in_ @($first,$hostSide.b.end)
-Assert-Links $clientSide.a.begin in_ @($aResult,$bResult,$clientSide.b.end)
-Assert-Links $request inPin_ @($joinSafe)
-Assert-Links $direct in_ @($second)
-foreach($side in $hostSide,$clientSide){
-  foreach($phase in $side.a,$side.b){
+Assert-Links $wait out_ @($entries[1][0].alive)
+foreach($k in 0..3){
+  $lane=$lanes[$k];$take=$takes[$k]
+  Assert-Links $take.request inPin_ @($take.ask.go)
+  Assert-Links $take.direct in_ @($take.force.go)
+  Assert-Links $take.event in_ @($take.last)
+  Assert-Links $take.lock inPin_ @($take.still,$take.lead)
+  Assert-Links $take.lead in_ @($take.free)
+  Assert-Links $take.play in_ @($take.group)
+  $sent=$actual[[int]$take.event.objectIndex]
+  $listens=$actual[519]
+  if($sent.eventId_.fixid -ne $listens.eventId_.fixid -or $sent.arguments_.Arg0.value_.InnerText -ne "$k"){throw 'Wrong change event'}
+  if($take.direct.newPlayer_.connections_.reference.relativePath -ne $members[$k] -or $take.number.value_.InnerText -ne "$k"){throw 'Wrong character'}
+  foreach($i in 0,1){
+    $phase=$lane.a,$lane.b | Select-Object -Index $i
+    $entry=$entries[$k][$i]
+    Assert-Links $phase.begin in_ @($entry.seed)
+    Assert-Links $phase.delay out_ @($entries[$k][1-$i].alive)
+    Assert-Links $phase.active in_ @($phase.low,$phase.high)
+    if($phase.hops.Count -ne 3 -or $phase.hops.ContainsKey($k)){throw 'Wrong lane hops'}
     Assert-Links $phase.face in_ @($phase.hold)
     Assert-Links $phase.aim in_ @($phase.face)
     Assert-Links $phase.faceTurn in_ @($phase.aim)
@@ -387,14 +550,20 @@ foreach($side in $hostSide,$clientSide){
     Assert-Links $phase.lift in_ @($phase.air)
     Assert-Links $phase.airMove in_ @($phase.lift)
     if($phase.airMove.move_3d_flag_.InnerText -ne 'True'){throw 'Missing vertical motion'}
-    Assert-Links $phase.capture in_ @($phase.air)
+    Assert-Links $phase.place in_ @($phase.air)
+    Assert-Links $phase.spot in_ @($phase.place)
+    Assert-Links $phase.put in_ @($phase.spot)
+    if($phase.spot.in_.connections_.reference.relativePath -ne 'true_'){throw 'Place command leaked to motion'}
+    if($phase.put.actor_.connections_.reference.relativePath -ne $lane.puppet){throw 'Wrong placed actor'}
+    if($phase.put.isUseRayCheck_.InnerText -ne 'True' -or $phase.put.isForceCreateActor_EvenRayCheckNG_.InnerText -ne 'False'){throw 'Missing ground check'}
+    Assert-Links $phase.capture in_ @($phase.place)
     Assert-Links $phase.turn in_ @($phase.capture)
     Assert-Links $phase.move in_ @($phase.capture)
-    Assert-Links $phase.move vector_ @($side.goal)
+    Assert-Links $phase.move vector_ @($lane.goal)
     if($phase.capture.in_.connections_.reference.relativePath -ne 'false_'){throw 'Idle leaked to motion'}
-    if($phase.move.inValue_.connections_.reference.relativePath -ne $side.puppet){throw 'Wrong remote actor'}
+    if($phase.move.inValue_.connections_.reference.relativePath -ne $members[$k]){throw 'Wrong companion'}
   }
-  if($side.local.inValue_.connections_.reference.relativePath -ne $side.controlled){throw 'Wrong local actor'}
 }
-"PASS shared role graph, guarded idle, $($edges/2) links, sibling integrity"
+if($local.inValue_.connections_.reference.relativePath -ne 'actor_'){throw 'Wrong local actor'}
+"PASS four companion lanes, character swap, guarded idle, $($actual.Count-1155) nodes, $($edges/2) links, sibling integrity"
 }finally{$b.Dispose();$c.Dispose()}
