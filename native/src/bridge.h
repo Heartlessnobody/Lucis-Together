@@ -4,6 +4,7 @@
 #pragma once
 #include "link.h"
 #include "roster.h"
+#include "leave.h"
 #include "memory.h"
 #include <atomic>
 #include <cstdarg>
@@ -13,7 +14,7 @@
 namespace lt {
 constexpr float TagReplica = 6317421, TagHost = 6517421, TagJoin = 6617421, TagEcho = 7423721,
                 TagInbox = 7543381, TagRotation = 8439513, TagStatus = 6817421, TagFacing = 6917421, Idle = -4567123, Combat = 10000;
-enum class Mode { Probe, Demo, Moves, Roam, Smooth, Swap, Host, Join };
+enum class Mode { Probe, Demo, Moves, Roam, Smooth, Swap, Leave, Host, Join };
 
 inline FILE* logFile;
 inline void log(const char* format, ...) {
@@ -57,13 +58,13 @@ class Bridge {
     Slot pos_, rot_, own_, inbox_, echo_, state_, face_; bool modded_; // modded_: mod 2.0, which reports its state
     Mode mode_; Link* link_; Motion demo_; std::atomic<bool> stop_;
     float ownTag_ = TagHost;
-    bool ready_, havePending_, canPlace_, facing_, chain_; float pending_[3];
+    bool ready_, havePending_, canPlace_, facing_, chain_, events_, join_; float pending_[3];
     Roam roam_;
     int seq_, refresh_, verified_, commands_, misses_, demoStart_;
     int64_t previous_, lastReport_; bool wasLinked_, wasBattle_;
     float anchor_[3], target_[3]; bool trace_; Smooth smooth_;
     int step_, stepAt_; float want_, topUp_; int topAt_, upAt_, downAt_; bool turnsOk_, jumpsOk_;
-    int swapStep_, swapAt_, swaps_, pairs_, spots_, tried_, toward_; bool swapDirect_; int swapShot_; float away_[2];
+    int swapStep_, swapAt_, swaps_, pairs_, spots_, tried_, toward_; int swapShot_; LeaveTest leave_; float away_[2];
     static int64_t now() { return int64_t(GetTickCount64()); }
 
     float tagOf(float w) const {
@@ -143,7 +144,7 @@ class Bridge {
                 modded_ = s != nullptr; if (s) state_ = *s;
                 facing_ = f && (features & 8); if (facing_) face_ = *f;
                 pos_ = *p; rot_ = *r; own_ = *o; echo_ = *e; inbox_ = *c; ownTag_ = own_.tag;
-                canPlace_ = features & 1; demo_.canPlace = canPlace_; if (link_) link_->motion.canPlace = canPlace_;
+                events_ = features & 16; canPlace_ = features & 1; demo_.canPlace = canPlace_; if (link_) link_->motion.canPlace = canPlace_;
                 log("Script features: %d", features);
                 return true;
             }
@@ -193,15 +194,16 @@ class Bridge {
         if (modded_) {
             const int bits = int(state_.v.z), lane = (bits >> 4) - 1; int me = Roster::Unknown;
             for (int k = 0; k < 4; k++) if (bits >> k & 1) me = k;
-            const int before = roster.me();
+            const int before = roster.me(); roster.events(events_);
             if (roster.script(me, lane, unsigned(state_.v.y), own_.battle, started)) { if (link_) link_->motion.newCompanion(); demo_.newCompanion(); }
             if (roster.me() != before) log("Playing %s, companion %s, party %d", Roster::name(roster.me()), Roster::name(lane), int(state_.v.y));
             roster.check(started);
         } else roster.fixed(ownTag_ == TagJoin ? Roster::Gladio : Roster::Noctis);
-        if (mode_ == Mode::Join && !modded_ && ownTag_ == TagHost) {
+        if (mode_ == Mode::Leave && leave_.tick(me.a, roster.me(), modded_, own_.battle, seq_, started)) join_ = true;
+        if ((mode_ == Mode::Join || join_) && !modded_ && ownTag_ == TagHost) {
             if (own_.battle) { havePending_ = false; wait(State::EndBattle); return; }
             if (ready_) {
-                if (send(phase, 0, JoinRequest, 0)) { log("Requested the switch to Gladio"); ownTag_ = TagJoin; wait(State::Switching); }
+                if (send(phase, 0, JoinRequest, 0)) { log("Requested the switch to Gladio"); ownTag_ = TagJoin; join_ = false; wait(State::Switching); }
                 havePending_ = ready_ = false;
             } else send(phase, 0, -float(1 + seq_ % 990000), 0);
             return;
@@ -212,6 +214,7 @@ class Bridge {
         else if (mode_ == Mode::Moves) go = moves(me, replica, prior, d);
         else if (mode_ == Mode::Roam) { go = roam_.tick(demo_, me, replica, seq_, prior, d, misses_); if (roam_.done()) advance(); }
         else if (mode_ == Mode::Swap) go = swapTest(me, replica, prior, d);
+        else if (mode_ == Mode::Leave) go = false;
         else if (mode_ == Mode::Smooth) { go = smooth_.run(me, replica, prior, seq_, d); if (smooth_.over()) advance(); }
         else {
             const int mine = character(roster.me()), wants = character(roster.want());
@@ -236,8 +239,8 @@ class Bridge {
         if (ready_) {
             if (send(phase, d[0], d[1], d[2]) && order != 0) {
                 roster.sent(order, started);
-                const int code = int(order - Roster::Ask); // three groups of five
-                log("Asked for %s: %s", code >= 10 ? "companion" : code >= 5 ? "direct change to" : "change to", Roster::name(code % 5));
+                const int code = int(order - Roster::Ask); // four groups of five
+                log("Asked for %s: %s", code >= 15 ? "the game's own switch to" : code >= 10 ? "companion" : code >= 5 ? "direct change to" : "change to", Roster::name(code % 5));
             }
         }
         else send(phase, 0, -float(1 + seq_ % 990000), 0);
@@ -289,8 +292,8 @@ class Bridge {
             if (n == 5) { roster.pick(goal, me.ms); if (roster.want() != goal) { char why[96]; roster.can(goal, why, sizeof why, me.ms); log("SWAP %s refused: %s", Roster::name(goal), why); return next(false); } return false; }
             if (roster.want() != goal) { log("SWAP %s FAILED: the game did not change character", Roster::name(goal)); return next(false); }
             if (roster.me() != goal) return false;
-            swapDirect_ = roster.lastDirect(); swaps_++;
-            log("SWAP %s ok after %.1f s, %s", Roster::name(goal), double(n - 5) / 10, swapDirect_ ? "direct change" : "game request");
+            swaps_++;
+            log("SWAP %s ok after %.1f s, %s", Roster::name(goal), double(n - 5) / 10, roster.way());
             tried_ = 0; toward_ = 0; swapAt_ = seq_; return false;
         }
         while (tried_ < 4 && (tried_ == goal || !(int(state_.v.y) >> tried_ & 1))) tried_++;
@@ -427,7 +430,7 @@ public:
     // Everything here lives in zeroed static storage, so a session starts by clearing it.
     void start(Mode mode, Link* link, bool trace = false) {
         trace_ = trace || mode == Mode::Moves; step_ = -1; stepAt_ = 0; want_ = NAN; topUp_ = 0; turnsOk_ = jumpsOk_ = true;
-        swapStep_ = swapAt_ = swaps_ = pairs_ = spots_ = tried_ = toward_ = 0; swapShot_ = -1; modded_ = false;
+        swapStep_ = swapAt_ = swaps_ = pairs_ = spots_ = tried_ = toward_ = 0; swapShot_ = -1; modded_ = events_ = join_ = false; leave_.begin();
         if (mode >= Mode::Swap) roster.begin(mode != Mode::Join, prefer);
         mode_ = mode; link_ = link; demo_ = Motion{}; roam_ = Roam{}; canPlace_ = facing_ = false; chain_ = false; previous_ = -1000; lastReport_ = 0; ownTag_ = TagHost;
         ready_ = havePending_ = wasLinked_ = wasBattle_ = false;
@@ -441,7 +444,7 @@ public:
         while (!stop_) {
             if (scan() && confirm()) {
                 if (stop_) break;
-                found = true; log("Live script found (%s)", modded_ ? "mod 2.0" : own_.tag == TagHost ? "Noctis" : "Gladio"); follow(); pause(500);
+                found = true; log("Live script found (%s)", modded_ ? "mod 2.0" : own_.tag == TagHost ? "Noctis" : "Gladio"); if (modded_ || own_.tag == TagHost) leave_.loaded(seq_); else leave_.joined(seq_); follow(); pause(500);
             } else { if (!found && now() - began > 30000) wait(State::NoScript); pause(3000); }
         }
         smooth_.stop();

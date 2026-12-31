@@ -28,12 +28,12 @@ static int trace(bool place) { // stdin: now got ms seq battle peer[6] own[3] ow
 }
 // Two players on a delayed, lossy link, picking at random. Each side's script takes
 // a while to change character and sometimes ignores the first way of asking.
-struct Copy { Roster r; int me = 0, lane = 1, to = -1, at = 0; bool deaf{}; };
+struct Copy { Roster r; int me = 0, lane = 1, to = -1, at = 0; bool deaf{}, events{}; };
 static bool swaps(unsigned seed) {
     srand(seed);
     static Copy side[2]; int64_t now = 1000;
     int sent[2][64][2]; const int delay = rand() % 8, busy = 3 + rand() % 30;
-    for (int i = 0; i < 2; i++) { side[i].me = i && rand() % 2 ? rand() % 4 : 0; side[i].lane = rand() % 4; side[i].to = -1; side[i].deaf = rand() % 3 == 0; side[i].r.begin(i == 0, rand() % 4 ? -1 : rand() % 4); }
+    for (int i = 0; i < 2; i++) { side[i].me = i && rand() % 2 ? rand() % 4 : 0; side[i].lane = rand() % 4; side[i].to = -1; side[i].deaf = rand() % 3 == 0; side[i].events = rand() % 2; side[i].r.begin(i == 0, rand() % 4 ? -1 : rand() % 4); }
     memset(sent, -1, sizeof sent);
     int plays[2]{-1, -1}, wants[2]{-1, -1};
     for (int n = 0; n < 1500; n++, now += 100) {
@@ -41,7 +41,7 @@ static bool swaps(unsigned seed) {
         for (int i = 0; i < 2; i++) {
             Copy& s = side[i]; Roster& r = s.r;
             if (s.to >= 0 && n >= s.at) { s.me = s.to; s.to = -1; }
-            r.script(s.me, s.lane, 15, false, now); r.check(now);
+            r.events(s.events); r.script(s.me, s.lane, 15, false, now); r.check(now);
             sent[i][n % 64][0] = r.me(); sent[i][n % 64][1] = r.want();
             const int from = n - delay - 1;
             if (from >= 0 && (quiet || rand() % 5)) { plays[i] = sent[1 - i][from % 64][0]; wants[i] = sent[1 - i][from % 64][1]; }
@@ -51,8 +51,8 @@ static bool swaps(unsigned seed) {
             const float y = r.command(now);
             if (y != 0) {
                 r.sent(y, now); const int code = int(y - Roster::Ask);
-                if (code >= 10) s.lane = code - 10;
-                else if (s.to < 0 && code % 5 != s.me && (code >= 5 || !s.deaf)) { s.to = code % 5; s.at = n + busy; }
+                if (code >= 10 && code < 15) s.lane = code - 10;
+                else if (s.to < 0 && code % 5 != s.me && (code >= 5 ? s.events == (code >= 15) : !s.deaf)) { s.to = code % 5; s.at = n + busy; }
             }
         }
     }
@@ -71,9 +71,14 @@ static int rosterRules() {
     r.script(0, 2, 7, true, t); CHECK(!r.can(1, why, 96, t) && !strcmp(why, "Finish the battle first"));
     r.script(0, 2, 7, false, t); r.pick(1, t); CHECK(r.want() == 1 && r.command(t) == Roster::Force + 1 && !r.steady()); r.sent(Roster::Force + 1, t);
     CHECK(r.command(t + 100) == 0); r.check(t + 1500); CHECK(r.command(t + 1500) == Roster::Ask + 1); r.sent(Roster::Ask + 1, t + 1500); r.script(1, 2, 7, false, t + 3000);
-    CHECK(r.steady() && !r.lastDirect()); r.pick(0, t + 6000); CHECK(r.command(t + 6000) == Roster::Ask); // the way that worked comes first
+    CHECK(r.steady() && !strcmp(r.way(), "game request")); r.pick(0, t + 6000); CHECK(r.command(t + 6000) == Roster::Ask); // the way that worked comes first
     for (int n = 60; n < 180; n++) { r.check(t + n * 100); const float y = r.command(t + n * 100); if (y != 0) r.sent(y, t + n * 100); }
     CHECK(r.want() == 1 && r.explain(why, 96, t + 18000) && strstr(why, "did not switch"));
+    r.begin(true); r.events(true); r.script(0, 1, 15, false, t); r.pick(3, t); CHECK(r.command(t) == Roster::Event + 3); r.sent(Roster::Event + 3, t); // the game's own switch
+    r.check(t + 9900); CHECK(r.command(t + 9900) == 0); r.check(t + 10000); CHECK(r.command(t + 10000) == Roster::Ask + 3); r.sent(Roster::Ask + 3, t + 10000);
+    r.check(t + 20000); CHECK(r.command(t + 20000) == Roster::Event + 3); r.sent(Roster::Event + 3, t + 20000);        // and never the direct change
+    r.script(3, 1, 15, false, t + 23000); CHECK(r.me() == 3 && !r.steady()); r.script(3, 1, 15, false, t + 25000); CHECK(r.steady() && !strcmp(r.way(), "game switch"));
+    r.only(2); r.pick(1, t + 26000); CHECK(r.command(t + 26000) == Roster::Force + 1); r.sent(Roster::Force + 1, t + 26000); r.check(t + 27500); CHECK(r.command(t + 27500) == Roster::Force + 1);
     r.begin(false); r.script(0, 1, 15, false, t); r.peer(true, false, -1, -1, t); CHECK(r.want() == 1);                 // joiner starts as Gladio
     r.script(1, 1, 15, false, t); CHECK(r.command(t) == Roster::Lane); r.script(1, 0, 15, false, t);
     r.peer(true, false, -1, -1, t + 4000); CHECK(!r.can(0, why, 96, t + 4000) && r.theirs(t + 4000) == 0);               // an older host is Noctis
