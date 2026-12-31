@@ -2,7 +2,7 @@
 
 `dinput8.dll` replaces the separate `LucisTogether.exe`. FFXV loads it from the game folder, and it talks to the Flagrum mod from inside the game process. It works with the 1.9.1 mod, and with mod 2.0 either player can control any of the four characters.
 
-Tested in the real game (Steam build 6575095) with a scripted second player on the same PC: hosting, joining, the lobby, walking, turning and jumping. Still open: two real PCs, and a clear look at turns on the joining side, and everything that needs mod 2.0. Character swapping has only run in the stand-in game.
+Tested in the real game (Steam build 6575095) with a scripted second player on the same PC: hosting, joining, the lobby, walking, turning and jumping. Still open: two real PCs, and a clear look at turns on the joining side, steering Gladiolus, Ignis or Prompto by hand after a swap, and swapping between two real games. With mod 2.0, one live game changed through all four characters and moved every companion with each.
 
 ## Install and remove
 
@@ -30,9 +30,10 @@ To remove it, close the game and delete `dinput8.dll` and the `LucisTogether*` f
 - Two players never keep the same character. If both want one, the joiner gives way. If you take your friend's character in the game's menu, you are switched back.
 - The companion that stands in for your friend is always the character your friend plays, so that character must be in your party too.
 - Party members nobody plays stay with each PC's own game AI. They can stand in different places on the two screens.
+- The game's own health display still shows Noctis as the main character after a swap.
 - The desktop overlay needs the 1.9.1 mod. A player with the DLL and the 1.9.1 mod can link with one on 2.0, but cannot swap.
 
-The mod reports the party, the player and the companion in a status vector (tag 6817421), and the companion's rotation in another (tag 6917421). Three groups of inbox commands ask for a character (999900 plus the game's player number), change to one directly (999905 plus it) or pick the companion (999910 plus it). The DLL asks first, tries the direct change after 4 seconds, and remembers which one worked.
+The mod reports the party, the player and the companion in a status vector (tag 6817421), and the companion's rotation in another (tag 6917421). Three groups of inbox commands ask for a character (999900 plus the game's player number), change to one directly (999905 plus it) or pick the companion (999910 plus it). The DLL uses the direct change first, tries the request after 4 seconds, and remembers which one worked. In the live game the request did nothing and the direct change took 0.2 seconds.
 
 ## How it reaches the script
 

@@ -28,6 +28,7 @@ private:
     int friend_ = Unknown, friendWant_ = Unknown;
     int64_t linkedAt_{}, asked_{}, laneAt_{}, rest_{}, noteAt_{};
     int tries_{}; bool direct_{}, moved_{}; // direct_: the way that worked last, or is tried next. moved_: a request is out
+    // Direct goes first: in the live game the change request did nothing, and the direct change took 0.2 s.
     char note_[96]{};
 
     bool in(int c) const { return c >= 0 && (party_ >> c & 1); }
@@ -64,7 +65,7 @@ private:
 public:
     void begin(bool host, int prefer = Unknown) {
         Guard g(lock_);
-        active_ = true; host_ = host; prefer_ = prefer; modded_ = battle_ = heard_ = linked_ = moved_ = direct_ = false;
+        active_ = true; host_ = host; prefer_ = prefer; modded_ = battle_ = heard_ = linked_ = moved_ = false; direct_ = true;
         me_ = want_ = previous_ = lane_ = friend_ = friendWant_ = Unknown; party_ = 0;
         linkedAt_ = asked_ = laneAt_ = rest_ = noteAt_ = 0; tries_ = 0; note_[0] = 0;
     }

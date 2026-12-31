@@ -96,7 +96,7 @@ int main(int c, char** v) {
     for (auto& t : templates) for (int i = 0; i < 5; i++) t.put(i, {0, i > 2 ? -4567123.f : 0, 0, (i == 1 ? t.tag : marks[i])});
 
     // --mod2: the four-lane script of mod 2.0. Members in the game's order.
-    const bool mod2 = option(c, v, "--mod2", 0) != 0, requests = option(c, v, "--requests", 1) != 0;
+    const bool mod2 = option(c, v, "--mod2", 0) != 0, requests = option(c, v, "--requests", 1) != 0, directs = option(c, v, "--directs", 1) != 0;
     const int party = option(c, v, "--party", 15), menuAt = option(c, v, "--menu-at", 0), menuTo = option(c, v, "--menu-to", 0);
     int player = option(c, v, "--player", 0), stale = 0, lane = 1, changeAt = -1, changeTo = 0;
     Actor cast[4] = {{100, 73, 200, 37}, {102, 73, 200, 0}, {101, 73, 202, 0}, {99, 73, 202, 0}};
@@ -129,7 +129,7 @@ int main(int c, char** v) {
         else if (code >= 0) {
             const int to = code % 5; const bool direct = code >= 5;
             if (to > 3 || !(party >> to & 1)) violation("change", in);
-            else if (!fighting && to != player && changeAt < 0 && (direct || requests)) { changeTo = to; changeAt = n + (direct ? 5 : 15); }
+            else if (!fighting && to != player && changeAt < 0 && (direct ? directs : requests)) { changeTo = to; changeAt = n + (direct ? 5 : 15); }
             printf("ASK %s %d\n", direct ? "direct" : "request", to);
         }
         if (menuAt && n == menuAt * 10) { changeTo = menuTo; changeAt = n; } // the game's own character menu

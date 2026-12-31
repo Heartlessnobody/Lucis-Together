@@ -82,7 +82,7 @@ def singles():
         'moves': Game('moves', 'Mode=moves', '--seconds', 72, '--walk', 0),
         'strong': Game('strong', 'Mode=moves', '--seconds', 72, '--walk', 0, '--lift', 270),
         'swap': Game('swap', 'Mode=swap', '--seconds', 90, '--walk', 0, '--mod2', 1),
-        'direct': Game('direct', 'Mode=swap', '--seconds', 95, '--walk', 0, '--mod2', 1, '--requests', 0),
+        'request': Game('request', 'Mode=swap', '--seconds', 95, '--walk', 0, '--mod2', 1, '--directs', 0),
         'absent': Game('absent', 'Mode=swap', '--seconds', 60, '--walk', 0, '--mod2', 1, '--party', 11),
         'oldmod': Game('oldmod', 'Mode=swap', '--seconds', 14, '--walk', 0),
         'moves2': Game('moves2', 'Mode=moves', '--seconds', 72, '--walk', 0, '--mod2', 1),
@@ -102,8 +102,8 @@ def singles():
     peaks = [float(x) for x in re.findall(r'JUMP (?:jump|run)\S+ peak=(\S+)', g['strong'].log)]
     check(peaks[0] > 1.8 and all(.8 < p < 1.35 for p in peaks[2:]), 'moves: a stronger push than recorded is learned within two jumps: ' + ' '.join(map(str, peaks)))
     x = g['swap']; print('     ' + '\n     '.join(re.findall('SWAPS? .*', x.log)))
-    check('SWAPS DONE: 4 of 4 changes, 12 of 12 companions, 0 missed, PASS' in x.log and x.log.count('game request') == 4, 'swap: plays all four, and all 12 companions follow commands')
-    x = g['direct']; check('SWAPS DONE: 4 of 4 changes, 12 of 12 companions, 0 missed, PASS' in x.log and x.log.count(', direct change') == 4 and x.text.count('ASK request') == 1, 'swap: finds the direct change when requests are ignored, then keeps using it')
+    check('SWAPS DONE: 4 of 4 changes, 12 of 12 companions, 0 missed, PASS' in x.log and x.log.count(', direct change') == 4, 'swap: plays all four, and all 12 companions follow commands')
+    x = g['request']; check('SWAPS DONE: 4 of 4 changes, 12 of 12 companions, 0 missed, PASS' in x.log and x.log.count('game request') == 4 and x.text.count('ASK direct') == 1, 'swap: falls back to the game request when direct changes are ignored, then keeps using it')
     x = g['absent']; check('SWAP Prompto refused: Prompto is not in your party' in x.log and 'SWAPS DONE: 3 of 4 changes' in x.log, 'swap: a missing party member is refused')
     check('STOP: the 2.0 mod is not loaded' in g['oldmod'].log and g['oldmod'].end['commands'] == 0, 'swap: says when the old mod is loaded')
     check('MOVES DONE: turns PASS, jumps PASS' in g['moves2'].log, 'moves: same result with mod 2.0')
