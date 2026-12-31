@@ -18,7 +18,18 @@ YOU BOTH NEED
   - Windowed or borderless display mode. Fullscreen hides the lobby.
 
 
-1. INSTALL (both players)
+1. BACK UP YOUR SAVES (both players)
+
+  The game can autosave by itself, so do this before every test.
+  a. Close FFXV.
+  b. Open Documents > My Games. Copy the whole FINAL FANTASY XV folder to
+     your desktop.
+  To restore it later: close FFXV, delete the FINAL FANTASY XV folder in
+  My Games and put your copy back. If Steam asks which saves to keep,
+  choose the ones on this PC.
+
+
+2. INSTALL (both players)
 
   a. Close FFXV.
   b. In Flagrum, install LucisTogether-1.9.1.fmod and enable it. If you
@@ -29,30 +40,45 @@ YOU BOTH NEED
   d. Do not run the old LucisTogether.exe.
 
 
-2. CONNECT YOUR PCs
+3. CONNECT YOUR PCs
 
-  Same home network: nothing to do. Go to step 3.
+  Same home network: nothing to do. Go to step 4.
 
-  Different homes: use Tailscale, a free private network.
-  a. Both players install it from tailscale.com and sign in, each with
-     their own account.
+  Different homes: use a free private network app. Pick ONE of these.
+
+  ZeroTier (best if one of you already has it)
+  a. Both install it from zerotier.com. The one with a network sends the
+     other its 16-character network ID.
+  b. The other right-clicks the ZeroTier tray icon > Join New Network,
+     and pastes the ID.
+  c. The network's owner signs in to ZeroTier Central on the website, opens
+     the network, and authorizes the new device in the members list.
+
+  Tailscale
+  a. Both install it from tailscale.com and sign in, each with their own
+     account.
   b. The host opens the Machines page at login.tailscale.com, clicks
      "..." next to their PC, then Share, and sends the link to the friend.
   c. The friend opens the link and accepts.
+
   Do not open ports on your router.
 
 
-3. PLAY
+4. PLAY
 
   a. Start the game with Launch Game in Flagrum. If that shows an API
      error, use the shortcut described at the end of this file.
-     Load the spare save. The Lucis Together lobby opens over the game.
-     F8 opens and closes it.
-  b. HOST: pick your network in the list. At home, pick your Wi-Fi or
-     Ethernet. With Tailscale, pick the address that starts with 100.
+     The Lucis Together lobby opens while the game is starting. Click
+     Hide, then load the spare save. F8 opens and closes the lobby.
+     A notice "(Debug) Lucis Together 1.9.1 - Open the lobby to Host /
+     Join" appears after loading. Close it and carry on.
+  b. HOST: press F8 and pick your network in the list. At home, pick your
+     Wi-Fi or Ethernet. Otherwise pick the line that names ZeroTier or
+     Tailscale. Check it, because the first line may be the wrong one.
      Click Host, then Copy invite. Send the code to your friend privately.
-  c. FRIEND: paste the code and click Join. Click back into the game.
-     Changing to Gladio takes up to 20 seconds.
+  c. FRIEND: press F8, paste the code and click Join. Click back into the
+     game. Changing to Gladio takes up to 20 seconds. A notice "(Debug)
+     LT A - requesting native change" is normal.
   d. Walk close to each other. The panel at the top left should say
      "Movement linked" on both PCs.
 
@@ -63,9 +89,10 @@ YOU BOTH NEED
   The friend stays Gladio until the game restarts, and can join again.
 
 
-4. STOP AND REMOVE
+5. STOP AND REMOVE
 
-  Close the game WITHOUT saving. To remove everything, delete dinput8.dll
+  Close the game WITHOUT saving, and restore your backup if you want to
+  undo any autosave. To remove everything, delete dinput8.dll
   and the LucisTogether files from the game folder, and disable the mod
   in Flagrum.
 
@@ -94,8 +121,8 @@ IF SOMETHING GOES WRONG
   "Waiting for player packets" or "Waiting for host packets"
       Your PCs cannot reach each other. Check the network the host picked.
       On the host's PC, open Windows Security > Firewall > Allow an app,
-      and allow FFXV (ffxv_s.exe). With Tailscale, tick Public as well as
-      Private if Private alone does not help.
+      and allow FFXV (ffxv_s.exe). With ZeroTier or Tailscale, tick Public
+      as well as Private if Private alone does not help.
   "Move closer"
       Walk towards each other. The panel shows the distance.
   Jumps or turns look wrong
@@ -105,7 +132,8 @@ IF SOMETHING GOES WRONG
           Turns=0
       Restart the game.
   Your antivirus reports a file
-      Stop. Do not turn protection off. Send Josh the name it shows.
+      Stop. Do not turn protection off or restore the file. Send Josh the
+      name it shows.
 
 After a test, please both send Josh LucisTogether.log from the game
 folder. It holds positions and timings, not your invite code.
