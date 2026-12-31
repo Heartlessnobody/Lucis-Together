@@ -100,7 +100,7 @@ static int rosterRules() {
     r.begin(true); r.events(true); r.script(0, 1, 15, false, t); CHECK(!r.refresh(t));                                 // Noctis in front of a wall, never changed by the mod
     r.begin(false); r.script(0, 1, 15, false, t); r.peer(true, false, -1, -1, t); CHECK(r.want() == 1);                 // joiner starts as Gladio
     r.script(1, 1, 15, false, t); CHECK(r.command(t) == Roster::Lane); r.script(1, 0, 15, false, t);
-    r.peer(true, false, -1, -1, t + 4000); CHECK(!r.can(0, why, 96, t + 4000) && r.theirs(t + 4000) == 0);               // an older host is Noctis
+    r.peer(true, false, -1, -1, t + 4000); CHECK(!r.can(0, why, 96, t + 4000) && r.theirs() == 0);               // an older host is Noctis
     CHECK(character(2) == Roster::Ignis && character(3) == Roster::Prompto && character(-1) == -1);
     for (unsigned seed = 1; seed <= 3000; seed++) if (!swaps(seed)) return 1;
     return 0;
