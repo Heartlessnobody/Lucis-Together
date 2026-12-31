@@ -23,10 +23,10 @@ function Get-OwnFile{
 }
 function Compare-OwnFile{
   if(!(Test-Path -LiteralPath $list)){return}
-  $was=@{};Import-Csv -LiteralPath $list|ForEach-Object{$was[$_.Path]=$_.Hash};$total=$was.Count;$n=0
-  foreach($f in Get-OwnFile){$old=$was[$f.Path];$was.Remove($f.Path);if($old -ne $f.Hash){$n++;"  $(if($old){'changed'}else{'new'}): $($f.Path)"}}
-  foreach($p in $was.Keys){$n++;"  gone: $p"}
-  "Own files compared by content with before the first start: $total, differences: $n"
+  $was=@{};Import-Csv -LiteralPath $list|ForEach-Object{$was[$_.Path]=$_.Hash};$total=$was.Count;$n=0;$bad=0
+  foreach($f in Get-OwnFile){$old=$was[$f.Path];$was.Remove($f.Path);if($old -ne $f.Hash){$n++;if($f.Path -match '[\\/]gameplay[\\/]'){$bad++};"  $(if($old){'changed'}else{'new'}): $($f.Path)"}}
+  foreach($p in $was.Keys){$n++;if($p -match '[\\/]gameplay[\\/]'){$bad++};"  gone: $p"}
+  "Own files compared by content with before the first start: $total, differences: $n, of them in saves: $bad$(if($bad){'. FAIL'})"
 }
 if($Mode -or $Remove){
   if(Get-Process ffxv_s -ErrorAction Ignore){throw 'Close FFXV first.'}
@@ -34,11 +34,11 @@ if($Mode -or $Remove){
     if(!(Test-Path -LiteralPath $source) -or (Get-FileHash -LiteralPath $dll).Hash -ne (Get-FileHash -LiteralPath $source).Hash){throw 'A different dinput8.dll is already in the game folder. If it is an older test build, remove it with the script it came with. Nothing was changed.'}
     Remove-Item -LiteralPath $dll
   }
-  foreach($f in $ini,$log,(Join-Path $GameDir 'LucisTogether-previous.log'),(Join-Path $GameDir 'LucisTogether-invite.txt')){if(Test-Path -LiteralPath $f){Remove-Item -LiteralPath $f}}
+  foreach($f in $ini,$log,(Join-Path $GameDir 'LucisTogether-previous.log'),(Join-Path $GameDir 'LucisTogether-invite.txt'),(Join-Path $GameDir 'LucisTogether-story-once.txt')){if(Test-Path -LiteralPath $f){Remove-Item -LiteralPath $f}}
   if($Remove){
     if(Test-Path -LiteralPath $list){ # this script ran the story check: its co-op copy goes, the backup stays
       Compare-OwnFile
-      foreach($f in 'Documents','next-start','own-files.txt'){$p=Join-Path $coop $f;if(Test-Path -LiteralPath $p){Remove-Item -LiteralPath $p -Recurse}}
+      foreach($f in 'Documents','AppData','next-start','own-files.txt'){$p=Join-Path $coop $f;if(Test-Path -LiteralPath $p){Remove-Item -LiteralPath $p -Recurse}}
       Remove-Item -LiteralPath $list
       if(Test-Path -LiteralPath $coop){"The backup of your saves stays in $coop."}
     }

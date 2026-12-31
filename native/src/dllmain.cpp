@@ -61,6 +61,10 @@ void storyTest() {
     using namespace lt;
     if (const char* t = story.trouble()) { log("STOP: %s", t); return; }
     if (!story.on()) {
+        // One restart for each install, whatever happens. LiveTest.ps1 removes this file.
+        wchar_t once[MAX_PATH]; besidePath(L"LucisTogether-story-once.txt", once); const HANDLE h = CreateFileW(once, GENERIC_WRITE, 0, nullptr, CREATE_NEW, 0, nullptr);
+        if (h == INVALID_HANDLE_VALUE) { log("STOP: FFXV was restarted once already, and this start is an ordinary one. Install the check again to repeat it"); return; }
+        CloseHandle(h);
         for (int i = 0; i < 120 && Story::cloud() < 0; i++) Sleep(1000);
         Sleep(20000);                                      // let the main menu come up
         std::vector<uint8_t> save; int age = 0; const char* no = Story::refusal();
@@ -68,6 +72,7 @@ void storyTest() {
         if (!no && !story.backup()) no = "The backup failed.";
         if (!no) no = story.install(save);
         if (!no) no = story.restart("");
+        if (!no) story.end();
         log("STOP: %s", no); return;
     }
     log("STORY: playing from the co-op folder. Choose Load: only one save should be there. Load it");
@@ -77,7 +82,7 @@ void storyTest() {
         Sleep(1000); const bool bad = story.changed(int64_t(GetTickCount64()));
         if (i % 10 == 9) log("STORY: %d files in the co-op folder were written since the start", story.touched());
         if (bad) { log("STORY DONE: FAIL, your own files changed"); return; }
-        if (bridge.passed() && story.same() >= 0) { Sleep(15000); const bool late = story.changed(int64_t(GetTickCount64())); log("STORY DONE: %s, a save loaded and FFXV wrote %d files in the co-op folder. %d own files, here and in Steam's copy, compared by content with just before the restart: %s", late ? "FAIL" : !story.touched() ? "UNCLEAR" : "PASS", story.touched(), story.held(), late ? "CHANGED" : "no difference, none added"); return; }
+        if (bridge.passed() && story.same() >= 0) { Sleep(15000); const bool late = story.changed(int64_t(GetTickCount64())); log("STORY DONE: %s, a save loaded and FFXV wrote %d files in the co-op folder. %d own files, here and in Steam's copy, were locked. Own saves by content against just before the restart: %s", late ? "FAIL" : !story.touched() ? "UNCLEAR" : "PASS", story.touched(), story.held(), late ? "CHANGED" : "no difference. No file added"); return; }
     }
 }
 
@@ -189,6 +194,7 @@ void lt::endSession() {
 }
 
 BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
+    if (reason == DLL_PROCESS_DETACH) lt::story.leaving();
     if (reason != DLL_PROCESS_ATTACH) return TRUE;
     self = module; DisableThreadLibraryCalls(module);
     wchar_t exe[MAX_PATH]{};

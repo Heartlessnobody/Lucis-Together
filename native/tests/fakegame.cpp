@@ -45,7 +45,7 @@ struct Side { // five live slots, seven with mod 2.0, separated by canaries as n
 };
 
 static int stealAt; // seconds until the game takes the keyboard, as after a click on its title bar
-static LRESULT CALLBACK gameProc(HWND w, UINT m, WPARAM a, LPARAM b) { if (m == WM_KEYDOWN) printf("GAMEKEY %d\n", int(a)); return DefWindowProcW(w, m, a, b); }
+static LRESULT CALLBACK gameProc(HWND w, UINT m, WPARAM a, LPARAM b) { if (m == WM_KEYDOWN) printf("GAMEKEY %d\n", int(a)); if (m == WM_CLOSE) { puts("CLOSED normally"); ExitProcess(0); } return DefWindowProcW(w, m, a, b); }
 // A window for the lobby to sit on. Echoes the invite box so the test can read it.
 static DWORD WINAPI windowThread(void* size) {
     WNDCLASSW k{}; k.lpfnWndProc = gameProc; k.lpszClassName = L"FakeGame"; k.hbrBackground = HBRUSH(GetStockObject(DKGRAY_BRUSH)); RegisterClassW(&k);

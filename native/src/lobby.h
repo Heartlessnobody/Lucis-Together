@@ -69,7 +69,7 @@ class Lobby {
         const RECT r = rect(t); if (r.right <= r.left) return false;
         if (t == BackB) return true;
         if (blocked_[0]) return false;
-        if (t == StoryB) { const auto g = share.guest(); return g != Share::Guest::Asking && g != Share::Guest::Getting; }
+        if (t == StoryB) { const auto g = share.guest(); return !story.closing() && g != Share::Guest::Asking && g != Share::Guest::Getting; }
         if (t == HostB) return !gladio_ && !addresses_.empty();
         if (t == NetB || t == NetPrev || t == NetNext) return !gladio_ && addresses_.size() > 1;
         if (t >= Pick0 && t <= Pick3) return started_;
@@ -294,7 +294,8 @@ class Lobby {
         if (!no && !story.backup()) no = "Your own saves could not be backed up, so nothing was changed. Is the disk full?";
         if (!no) no = story.install(save);
         if (!no) no = story.restart(textOf(invite_).c_str());
-        if (no) { log("STORY: %s", no); say(no); }
+        if (no) { log("STORY: %s", no); say(no); return; }
+        if (HANDLE t = CreateThread(nullptr, 0, [](void*) -> DWORD { story.end(); return 0; }, nullptr, 0, nullptr)) CloseHandle(t);
     }
     const char* urgent() const { // shown in play, while the menu is closed
         static char t[120]; if (!started_) return "";
@@ -324,6 +325,7 @@ class Lobby {
         else if (g == Share::Guest::Refused) snprintf(tale_, sizeof tale_, "%s didn't share their story. You can load an open world save of your own.", who);
         else if (g == Share::Guest::NoSave) snprintf(tale_, sizeof tale_, "No save was found on your friend's PC. They need to save once.");
         else if (g == Share::Guest::Damaged) snprintf(tale_, sizeof tale_, "The save arrived damaged. Ask for it again.");
+        else if (story.closing()) snprintf(tale_, sizeof tale_, "FFXV closes and opens again. This can take a minute.");
         else if (g == Share::Guest::Ready) snprintf(tale_, sizeof tale_, "%s's story is here. Choose Join their story to open it.", who);
         else if (story.on() && title) snprintf(tale_, sizeof tale_, "Choose Load and pick the first slot. It is your friend's save.");
         if (tale_[0] && (title || g == Share::Guest::Asking || g == Share::Guest::Getting)) snprintf(view_.note, sizeof view_.note, "%s", tale_);

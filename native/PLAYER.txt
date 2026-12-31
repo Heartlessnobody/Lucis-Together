@@ -131,7 +131,8 @@ YOU BOTH NEED
 5. STOP AND REMOVE
 
   FRIEND: always close the game before you play alone. The next normal
-  start opens your own saves. The co-op copy and a backup of your saves
+  start opens your own saves. Leave Steam Cloud off until you have checked
+  that they are all there. The co-op copy and backups of your saves
   are in the LucisTogether folder inside your Windows user folder.
   Close the game WITHOUT saving, and restore your backup if you want to
   undo any autosave. To remove everything, delete dinput8.dll
