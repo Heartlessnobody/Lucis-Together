@@ -57,7 +57,7 @@ DWORD WINAPI menuThread(void*) { SetThreadPriority(GetCurrentThread(), THREAD_PR
 
 // Mode=story, one PC: the player's own newest save stands in for the host's. Shows whether FFXV really
 // keeps to the co-op folder, and leaves the player's own saves alone.
-void storyTest() {
+void storyTest(int what) {
     using namespace lt;
     if (const char* t = story.trouble()) { log("STOP: %s", t); return; }
     if (!story.on()) {
@@ -67,15 +67,15 @@ void storyTest() {
         CloseHandle(h);
         for (int i = 0; i < 120 && Story::cloud() < 0; i++) Sleep(1000);
         Sleep(20000);                                      // let the main menu come up
-        std::vector<uint8_t> save; int age = 0; const char* no = Story::refusal();
-        if (!no && !story.newest(&save, age)) no = "No save was found on this PC.";
+        std::vector<uint8_t> save; int age = 0, slot = 0; const char* no = Story::refusal();
+        if (!no && !story.newest(&save, age, slot)) no = "No save was found on this PC.";
         if (!no && !story.backup()) no = "The backup failed.";
-        if (!no) no = story.install(save);
+        if (!no) no = story.install(save, slot, what);
         if (!no) no = story.restart("");
         if (!no) story.end();
         log("STOP: %s", no); return;
     }
-    log("STORY: playing from the co-op folder. Choose Load: only one save should be there. Load it");
+    log("STORY: playing from the co-op folder, try %d. Choose Load: %s", what, what == Story::Whole ? "copies of all your own saves should be there. Load the newest" : "only one save should be there. Load it");
     if (Story::cloud() == 1) { log("STOP: Steam Cloud is on"); return; }
     bridge.start(Mode::Probe, nullptr, trace); if (HANDLE t = CreateThread(nullptr, 0, bridgeThread, nullptr, 0, nullptr)) CloseHandle(t);
     for (int i = 0; ; i++) {
@@ -97,7 +97,7 @@ DWORD WINAPI work(void*) {
     besidePath(L"LucisTogether.log", path); besidePath(L"LucisTogether-previous.log", old);
     MoveFileExW(path, old, MOVEFILE_REPLACE_EXISTING);
     logFile = _wfopen(path, L"w");
-    log("Lucis Together native 2.0-alpha7-party, protocol LT19, mode %s", mode);
+    log("Lucis Together native 2.0-alpha8-party, protocol LT19, mode %s", mode);
     if (story.on()) { log("STORY: %d own files are locked", story.held()); if (HANDLE t = CreateThread(nullptr, 0, [](void*) -> DWORD { story.compare(); return 0; }, nullptr, 0, nullptr)) CloseHandle(t); }
     const char* problem = "";
     char who[16]; iniText(ini, L"Character", who, sizeof who);
@@ -124,7 +124,7 @@ DWORD WINAPI work(void*) {
         lobby.run(self, problem, second, ini); return 0;
     }
 
-    if (!_stricmp(mode, "story")) { storyTest(); return 0; }
+    if (!_stricmp(mode, "story")) { char w[8]; iniText(ini, L"Try", w, sizeof w); const int n = atoi(w); storyTest(n >= Story::Shared && n <= Story::Bare ? n : int(Story::Shared)); return 0; }
     if (!_stricmp(mode, "all")) { bridge.startAll(); bridge.run(); return 0; }
     if (!_stricmp(mode, "short")) { bridge.startShort(); bridge.run(); return 0; }
     const struct { const char* name; Mode mode; } alone[] = {{"probe", Mode::Probe}, {"demo", Mode::Demo}, {"moves", Mode::Moves}, {"roam", Mode::Roam}, {"swap", Mode::Swap}, {"smooth", Mode::Smooth}, {"leave", Mode::Leave}, {"go", Mode::Go}, {"party", Mode::Party}};

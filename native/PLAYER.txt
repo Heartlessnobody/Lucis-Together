@@ -10,7 +10,8 @@ WHAT WORKS
   You can switch character in the co-op menu, outside battle.
   The friend can join from the main menu and play in the host's story,
   from a copy of the host's save. The friend's own saves stay closed.
-  After loading it, they are taken to the host with a loading screen.
+  After loading it, they are taken to the host. The screen is dark while the
+  land there loads.
   You can walk up to about 100 metres apart. Farther than that, the
   character that stands in for your friend goes back to being a normal
   party member until you meet again.
@@ -105,13 +106,13 @@ YOU BOTH NEED
      HOST: press F10 when you see that your friend asks to play in your
      story, and choose Send a copy. It sends your newest save, so save first.
      FRIEND: after a few seconds, choose Restart. FFXV closes, opens again
-     and joins by itself. At the main menu choose Load and pick the first
-     slot. That is the host's save. A second loading screen may take you to
-     the host, and your game switches to Gladio by itself. Stay out of
+     and joins by itself. At the main menu choose Load and pick the only
+     save there. It is the host's. The screen may go dark while you are taken
+     to the host, and your game switches to Gladio by itself. Stay out of
      battle until then. Your own saves are locked until FFXV closes.
      If the list shows more than one save, stop and tell Josh.
      To catch up with the host's story later, choose Newest save in the
-     co-op menu, go to the main menu and load the first slot again.
+     co-op menu, go to the main menu and load the newest save.
      If you had a save loaded already and are far from the host, press F10
      and choose Go to your friend.
   e. Walk close to each other. The bar above your party's health at the

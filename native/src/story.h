@@ -142,12 +142,18 @@ public:
         if (flagrum().empty()) return "Start FFXV with Flagrum, so that it can open again with the mod.";
         return nullptr;
     }
-    // Host: the newest save on this PC. age: minutes since it was made. Only read.
-    bool newest(std::vector<uint8_t>* out, int& age) const {
+    // The number in ...\slot2\gameplay0.save, or -1.
+    static int slotOf(const Path& p) {
+        const Path tail = L"\\gameplay0.save"; if (p.size() <= tail.size() || p.compare(p.size() - tail.size(), tail.size(), tail)) return -1;
+        const Path at = p.substr(0, p.size() - tail.size()); const size_t s = at.find_last_not_of(L"0123456789"); // the folder's number
+        return s != Path::npos && s >= 4 && s + 1 < at.size() && at.size() - s < 4 && !at.compare(s - 4, 5, L"\\slot") ? int(wcstol(at.c_str() + s + 1, nullptr, 10)) : -1;
+    }
+    // Host: the newest save on this PC, and its slot. age: minutes since it was made. Only read.
+    bool newest(std::vector<uint8_t>* out, int& age, int& slot) const {
         const uint64_t id = steamId(); if (!id) return false;
-        File best{Path(), 0, 0}; const auto pick = [&](const File& f) { const Path tail = L"\\gameplay0.save"; if (f.name.size() > tail.size() && !f.name.compare(f.name.size() - tail.size(), tail.size(), tail) && f.time > best.time) best = f; };
+        File best{Path(), 0, 0}; const auto pick = [&](const File& f) { if (slotOf(f.name) >= 0 && f.time > best.time) best = f; };
         list(saves(on_ ? root() : home_, id) + L"\\gameplay", pick); if (!on_) list(cloudFolder(id), pick);
-        if (best.name.empty()) return false;
+        slot = slotOf(best.name); if (best.name.empty()) return false;
         FILETIME t; GetSystemTimeAsFileTime(&t); const uint64_t now = uint64_t(t.dwHighDateTime) << 32 | t.dwLowDateTime; age = now > best.time ? int((now - best.time) / 600000000) : 0;
         if (!out) return true;
         for (int i = 0; i < 3; i++) { // FFXV may be writing it
@@ -157,15 +163,29 @@ public:
         }
         return false;
     }
-    // Joiner: puts the host's save in the first slot of the co-op folder. Nothing else there or in the player's own folder changes.
-    const char* install(const std::vector<uint8_t>& save) {
+    // Joiner: puts the host's save in the co-op folder, in the slot it came from. The save knows its slot, and
+    // FFXV looks for it there and nowhere else. Older co-op saves are put aside. The player's own folder stays as it is.
+    // what: for the one-PC check. Whole: a copy of all the player's own files. Bare: without universal_data.
+    enum What { Shared = 1, Whole = 2, Bare = 3 };
+    const char* install(const std::vector<uint8_t>& save, int slot, int what = Shared) {
         if (!find() || home_.empty()) return "Steam doesn't answer. Start Steam and try again.";
         const Path mine = saves(home_, id_), to = saves(root(), id_); const char* const full = "Windows would not write the co-op folder. Is the disk full?";
-        if (!make(to + L"\\gameplay\\slot0") || !make(to + L"\\system")) return full;
+        if (slot < 0 || save.empty()) return "The save can't be used. Ask for it again.";
+        const Path games = to + L"\\gameplay", there = games + L"\\slot" + std::to_wstring(slot);
+        if (!on_ && folder(games)) {
+            SYSTEMTIME t; GetLocalTime(&t); wchar_t day[48]; swprintf(day, 48, L"\\%04d-%02d-%02d-%02d%02d%02d", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+            const Path old = root() + L"\\earlier-co-op-saves"; if (!make(old) || !MoveFileExW(games.c_str(), (old + day).c_str(), 0)) return "The earlier co-op saves are in use. Restart your PC and try again.";
+        }
+        if (!make(there) || !make(to + L"\\system")) return full;
         for (const wchar_t* f : {L"\\AppData\\Local", L"\\AppData\\LocalLow", L"\\AppData\\Roaming"}) if (!make(root() + f)) return full; // Windows can't find these for the game unless they exist
+        if (what == Whole) {
+            bool ok = true; ok &= list(mine, [&](const File& f) { const Path at = to + f.name.substr(mine.size()); ok = ok && make(at.substr(0, at.find_last_of(L'\\'))) && CopyFileW(f.name.c_str(), at.c_str(), FALSE); });
+            log("STORY: a copy of all own files is in the co-op folder%s", ok ? "" : ", NOT COMPLETE"); return ok ? nullptr : full;
+        }
+        if (what != Bare) CopyFileW((mine + L"\\gameplay\\universal_data.save").c_str(), (games + L"\\universal_data.save").c_str(), TRUE);
         for (const wchar_t* f : {L"\\GraphicsConfig.ini", L"\\KeyConfig.ini", L"\\system\\system_data.save", L"\\system\\live_config_data.save"}) CopyFileW((mine + f).c_str(), (to + f).c_str(), TRUE); // the player's own settings, once
-        if (!write(to + L"\\gameplay\\slot0\\gameplay0.save", save)) return full;
-        log("STORY: the host's save is in the co-op folder, %u bytes", unsigned(save.size())); return nullptr;
+        if (!write(there + L"\\gameplay0.save", save)) return full;
+        log("STORY: the host's save is in the co-op folder, slot %d, %u bytes%s", slot, unsigned(save.size()), what == Bare ? ", without universal_data" : ""); return nullptr;
     }
     // A copy of the player's own saves, one for each restart. Not needed if all goes well.
     bool backup() {

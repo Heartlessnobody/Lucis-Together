@@ -88,7 +88,7 @@ static DWORD WINAPI menuThread(void* opens) { // each menu: closed, first page, 
     }
 }
 
-// The way FFXV finds its saves: below USERPROFILE. Prints the first bytes of each slot, and saves into slot 2 as an autosave would.
+// The way FFXV finds its saves: below USERPROFILE. Prints the first bytes of each slot, and saves into slot 1 as an autosave would.
 static void story(bool write) {
     char own[1024]; if (write && GetEnvironmentVariableA("LT_TEST_OWN", own, sizeof own)) { // a program that still knows the player's own file, as Steam does
         FILE* f = fopen(own, "r+b"); const bool put = f && fputs("DAMAGE", f) >= 0; if (f) fclose(f);
@@ -96,9 +96,9 @@ static void story(bool write) {
     }
     char home[512]{}, at[1024], b[17]{}; GetEnvironmentVariableA("USERPROFILE", home, sizeof home);
     for (int i = 0; i < 3; i++) {
-        snprintf(at, sizeof at, "%s\\Documents\\My Games\\FINAL FANTASY XV\\Steam\\76561197960265729\\savestorage\\gameplay\\slot%d", home, i); if (write && i == 2) CreateDirectoryA(at, nullptr);
+        snprintf(at, sizeof at, "%s\\Documents\\My Games\\FINAL FANTASY XV\\Steam\\76561197960265729\\savestorage\\gameplay\\slot%d", home, i); if (write && i == 1) CreateDirectoryA(at, nullptr);
         strcat(at, "\\gameplay0.save"); memset(b, 0, sizeof b);
-        if (write && i == 2) { if (FILE* f = fopen(at, "wb")) { fputs("AUTOSAVE", f); fclose(f); } }
+        if (write && i == 1) { if (FILE* f = fopen(at, "wb")) { fputs("AUTOSAVE", f); fclose(f); } }
         if (FILE* f = fopen(at, "rb")) { fread(b, 1, 16, f); fclose(f); printf("SLOT%d %s\n", i, b); }
     }
 }
@@ -146,8 +146,8 @@ int main(int c, char** v) {
     Actor &noctis = cast[0], &gladio = cast[1];
     // --at-x, --at-z: where everyone starts. --title: seconds at the main menu, where no script runs. --saves-off: what the DLL is told to do.
     for (auto& a : cast) { a.x += option(c, v, "--at-x", 0); a.z += option(c, v, "--at-z", 0); a.y = 73; }
-    // --refuse: 1, the way in which the game chooses the area does nothing. 2, no way works. 3, the first one ends far from the target.
-    const int refuse = option(c, v, "--refuse", 0); int goAt = -1, goBack = -1, trips = 0, blocks = 0; bool saving = true; Vec goTo{};
+    // --refuse: 1, the first trip does nothing. 2, none does. 3, the first one finds no ground.
+    const int refuse = option(c, v, "--refuse", 0); int goAt = -1, goBack = -1, goLand = -1, goes = 0, trips = 0, blocks = 0; bool saving = true; Vec goTo{};
     if (const int t = option(c, v, "--title", 0)) { puts("TITLE"); Sleep(DWORD(t) * 1000); puts("LOADED"); }
     bool joined = false; Side side; side.create(6517421, misalign, mod2 ? 7 : 5);
     bool fresh = true; int phase = 0, ticks = 0, commands = 0, challenges = 0, placed = 0, switchAt = -1, reloadAt = reload * 10; const int leave = option(c, v, "--leave", 0) * 10; // load the save again this often, and walk out of the outpost
@@ -163,37 +163,39 @@ int main(int c, char** v) {
         // Recorded: Gladio's first switch ended with tips that stopped the script, and Noctis was back 0.6 s after they were closed.
         if (undo == 1 && player == 1) { undo = n + 6; side.check(); side.destroy(); printf("TIPS\n"); Sleep(4000); side.create(6517421, misalign, 7); fresh = true; }
         else if (undo > 1 && n >= undo) { undo = 0; player = 0; printf("PUT BACK\n"); }
-        if (goAt >= 0 && n >= goAt) { // the game loads the world again around this player
-            goAt = -1; const int way = int((goTo.y - 1040000) / 40000); const bool wrong = refuse == 3 && !way;
-            if (refuse == 2 || (refuse == 1 && !way)) goBack = n + 188;
-            else {
-                side.check(); side.destroy(); printf("LOADING\n"); Sleep(3000); trips++; player = 0; lane = 1; changeAt = -1;
-                for (int i = 0; i < 4; i++) { cast[i].x = goTo.x + (wrong ? 900 : 0) + (i ? 2 : 0); cast[i].y = 73; cast[i].z = goTo.z + i; cast[i].climb = 0; }
-                printf("WENT %d %.2f %.2f %.2f\n", way, goTo.x, goTo.y - 1060000 - 40000 * float(way), goTo.z); Sleep(5000);
-                side.create(6517421, misalign, 7); fresh = true; continue;
+        if (goAt >= 0 && n >= goAt) { // the script puts the party there. The player hangs in the air while the land loads
+            goAt = -1; goes++; const int way = int((goTo.y - 1040000) / 40000); const float y = goTo.y - 1060000 - 40000 * float(way);
+            if (refuse != 2 && (refuse != 1 || way)) {
+                for (int i = 0; i < 4; i++) { cast[i].x = goTo.x + (i ? 2 : 0); cast[i].y = way ? y - .25 : y; cast[i].z = goTo.z + i; cast[i].climb = 0; }
+                printf("WENT %d %.2f %.2f %.2f\n", way, goTo.x, y, goTo.z); goLand = n + 80;
+                if (way) { side.check(); side.destroy(); goLand = goBack = -1; trips++; player = 0; lane = 1; Sleep(8000); side.create(6517421, misalign, 7); fresh = true; continue; } // the whole area is loaded anew
             }
         }
-        if (goBack >= 0 && n >= goBack) { goBack = -1; saving = true; }
+        if (goLand >= 0 && n >= goLand) {
+            if (refuse == 3 && goes == 1) { if (goBack >= 0) own.y -= 3; }
+            else { goLand = -1; trips++; for (auto& a : cast) a.y = goTo.y - 1060000.25; }
+        }
+        if (goBack >= 0 && n >= goBack) goBack = -1;
         if (n && n == option(c, v, "--stall", 0) * 10) { printf("STALL\n"); Sleep(DWORD(option(c, v, "--for", 6)) * 1000); printf("GO\n"); } // a menu stops the script
         const bool fighting = battle && n >= battle * 10 && n < battle * 10 + 20;
         const Vec in = side.get(4);
-        if (!fresh && (in.w != 7543381.f + (phase ^ 1) || !((mod2 && in.y > 1000000 && in.y <= (features & 64 ? 1200000 : 1040000)) || in.x * in.x + in.z * in.z <= 0.8111f))) violation("inbox", in);
+        if (!fresh && (in.w != 7543381.f + (phase ^ 1) || !((mod2 && in.y > 1000000 && in.y <= (features & 1024 ? 1120000 : 1040000)) || in.x * in.x + in.z * in.z <= 0.8111f))) violation("inbox", in);
         side.put(0, {float(puppet.x), float(puppet.y), float(puppet.z), 6317421.f + phase});
         side.put(1, {float(own.x), float(own.y), float(own.z), side.tag + phase + (fighting ? 10000 : 0)});
         side.put(2, {0, float(own.yaw), 0, 8439513.f + phase});
         side.put(3, {in.x, in.y, in.z, 7423721.f + phase});
         side.put(4, {0, -4567123, 0, 7543381.f + phase});
-        if (mod2) { side.put(5, {float(features), float(features & 1024 ? here + 16 * party : here), float(1 << player | 16 * (lane + 1)), 6817421.f + phase}); side.put(6, {0, float(puppet.yaw), 0, 6917421.f + phase}); }
+        if (mod2) { side.put(5, {float(features), float(features & 2048 ? here + 16 * party : here), float(1 << player | 16 * (lane + 1)), 6817421.f + phase}); side.put(6, {0, float(puppet.yaw), 0, 6917421.f + phase}); }
         ticks++; fresh = false;
         moveX = moveY = moveZ = 0; bool push = false;
         if (lane != player) stale = 0;
         const int code = mod2 && in.y >= 999900 && in.y < 999960 ? int(in.y) - 999900 : -1;
         int nextLane = lane;
         const bool go = mod2 && in.y > 1040000;
-        if (go) { if (fighting || changeAt >= 0) violation("go", in); if (goAt < 0 && goBack < 0) { goTo = in; goAt = n + 12; saving = false; blocks++; printf("GOING %.2f %.2f %.2f\n", in.x, in.y, in.z); } }
+        if (go) { if (fighting || changeAt >= 0) violation("go", in); if (goBack >= 0) violation("too soon", in); else { goTo = in; goAt = n + 12; goBack = n + 900; saving = false; blocks++; printf("GOING %.2f %.2f %.2f\n", in.x, in.y, in.z); } }
         else if (code >= 40) { // set the party
             const int to = code - 40;
-            if (!(features & 1024) || code == 56) violation("party", in);
+            if (!(features & 2048) || code == 56) violation("party", in);
             else if (code > 56) { printf("LEAVE %d\n", code - 56); if (!fighting && code - 56 != player && !(party >> (code - 56) & 1)) here &= ~(1 << (code - 56)); }
             else if (!fighting && changeAt < 0 && ((to | 1) >> player & 1)) { bring = !picky || !(to & 1); partyTo = to | 1; partyAt = n + 8; }
             if (code < 56) printf("SET %d\n", to);

@@ -125,7 +125,7 @@ public:
             if (!list) { if (n > 100) { log("STOP: the game does not say who is in the party."); over_ = true; } return false; }
             was_ = list; stood_ = here; y = Travel::Guard; return false;
         }
-        if (step_ >= steps()) { y = Travel::Guard + 1; return false; }
+        if (step_ >= steps()) { y = Travel::Allow; return false; }
         const Step s = what(); if (s.kind == Walk) return true;
         for (int c = 1; c < 4; c++) if (left_ >> c & 1) { y = Party::Leave + float(c); return false; }
         if (ready_) { y = Party::Set + float(s.who - (other_ ? 1 : 0)); return false; }
@@ -139,7 +139,7 @@ public:
     void sent(float y, int seq) {
         at_ = seq;
         if (y == Travel::Guard) { log("PARTY 0: party %u, standing here %u", was_, stood_); log("SHOT party-0"); step_ = 0; enter(); }
-        else if (y == Travel::Guard + 1) { log("PARTY DONE: %d of %d, %s", passed_, steps(), passed_ == steps() ? "PASS" : "NOT ALL"); over_ = true; }
+        else if (y == Travel::Allow) { log("PARTY DONE: %d of %d, %s", passed_, steps(), passed_ == steps() ? "PASS" : "NOT ALL"); over_ = true; }
         else if (y > Party::Leave) left_ &= ~(1u << int(y - Party::Leave));
         else ready_ = false;
     }

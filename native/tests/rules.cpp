@@ -3,6 +3,7 @@
 #include "memory.h"
 #include "roster.h"
 #include "party.h"
+#include "story.h"
 #include "ui_pad.h"
 #include <cstdio>
 #include <cstdlib>
@@ -136,13 +137,17 @@ static int trips() {
     CHECK(!wait(100) && v.offered(s) && !v.pending());        // never by itself
     v.ask(); s.friendBusy = true; CHECK(!wait(300) && v.note(t)); s.friendBusy = false; s.live = false; CHECK(!wait(300)); s.live = true; CHECK(wait(200));
     CHECK(d[0] == peer[0] && d[2] == peer[2] && std::fabs(d[1] - 1060000 - 290) < .2f && Travel::onMap(d[0], d[2]));
-    v.sent(d[1], t); CHECK(v.going() && v.moved() && !wait(200)); v.found(); std::memcpy(me, peer, 12); CHECK(wait(20) && d[1] == Travel::Guard && !v.pending() && v.trips() == 1);
+    v.sent(d[1], t); CHECK(v.going() && v.moved() && !wait(20)); std::memcpy(me, peer, 12); me[1] = 290; CHECK(!wait(300) && v.going()); // hangs in the air: no ground yet
+    me[1] = 289.77f; CHECK(wait(30) && d[1] == Travel::Guard && !v.pending() && v.trips() == 1 && v.landed());
     while (v.guarding()) v.sent(Travel::Guard, t);
     CHECK(!wait(100) && !v.offered(s));                       // already there
-    CHECK(Travel::base(1, peer) == 1140000); peer[0] = 18107; CHECK(Travel::base(1, peer) == 1180000); peer[0] = 23293; CHECK(Travel::base(1, peer) == 1100000 && Travel::base(0, peer) == 1060000);
+    peer[0] = 23293;
     v.ask(); s.theirs = Where::Elsewhere; CHECK(!v.offered(s) && !wait(50) && v.note(t) && !v.holding() && v.pending()); CHECK(!wait(700) && !v.pending()); // gives up after a minute
     s.theirs = Where::Unknown; peer[0] = 0; CHECK(!v.offered(s)); peer[0] = 23293; CHECK(v.offered(s)); s.mine = Where::Elsewhere; CHECK(!v.offered(s)); s.mine = Where::Map;
     v.ask(); int n = 0; for (int i = 0; i < 40; i++) { peer[1] += 1; if (wait(1)) n++; } CHECK(!n); CHECK(wait(120)); // waits for a jumping friend, but not for ever
+    v = Travel{}; me[0] = 21930; v.ask(); CHECK(wait(200)); const float x = d[0]; v.sent(d[1], t); CHECK(!wait(900) && wait(60) && d[0] == x && std::fabs(d[1] - 1100000 - peer[1] - .25f) < .2f); v.sent(d[1], t); // not moved: the other way
+    CHECK(!wait(2390) && wait(20) && d[1] == Travel::Allow && !v.moved() && !v.pending()); // never left: saving is allowed again
+    v = Travel{}; me[0] = 21930; v.ask(); CHECK(wait(200)); v.sent(d[1], t); std::memcpy(me, peer, 12); for (int i = 0; i < 300; i++) { me[1] -= 3; CHECK(!wait(1)); } CHECK(!wait(600) && wait(80) && d[1] > 1090000); // fell: the other way
     s.able = false; v = Travel{}; v.ask(); CHECK(!wait(40) && !v.pending());
     return 0;
 }
@@ -182,6 +187,7 @@ static int names() {
 }
 // A save crosses the link: only when the host agrees, whole, in spite of loss, and refused if it was changed.
 static int stories() {
+    CHECK(Story::slotOf(L"C:\\x\\gameplay\\slot12\\gameplay0.save") == 12 && Story::slotOf(L"C:\\slot2\\gameplay0.save") == 2 && Story::slotOf(L"C:\\slot\\gameplay0.save") < 0 && Story::slotOf(L"C:\\x2\\gameplay0.save") < 0 && Story::slotOf(L"C:\\slot1\\universal_data.save") < 0);
     static Share host, guest; Note n; std::vector<uint8_t> save(3215797); unsigned seed = 7; for (auto& b : save) b = uint8_t((seed = seed * 1664525 + 1013904223) >> 24);
     static uint8_t piece[Share::Piece];
     const auto run = [&](int updates, int loss, bool harm) {
@@ -199,11 +205,11 @@ static int stories() {
     run(20, 0, false); CHECK(guest.guest() == Share::Guest::Off && host.host() == Share::Host::Quiet);
     guest.ask(5); run(20, 0, false); CHECK(host.host() == Share::Host::Asked && guest.guest() == Share::Guest::Asking && !host.piece(5, 0, piece)); // nothing leaves before the answer
     host.refuse(); run(5, 0, false); CHECK(guest.guest() == Share::Guest::Refused && guest.take().empty());
-    host.give(save); CHECK(host.host() == Share::Host::Refused);          // no is no, until a new question
-    guest.ask(6); run(5, 0, false); host.give({}); run(5, 0, false); CHECK(guest.guest() == Share::Guest::NoSave);
-    guest.ask(7); run(5, 0, false); host.give(save); run(60, 0, false); CHECK(guest.guest() == Share::Guest::Ready && guest.take() == save && host.host() == Share::Host::Sent);
-    guest.ask(8); run(5, 0, false); host.give(save); run(600, 25, false); CHECK(guest.guest() == Share::Guest::Ready && guest.take() == save); // a fifth of everything lost
-    guest.ask(9); run(5, 0, false); host.give(save); run(60, 0, true); CHECK(guest.guest() == Share::Guest::Damaged && guest.take().empty());
+    host.give(save, 7); CHECK(host.host() == Share::Host::Refused);          // no is no, until a new question
+    guest.ask(6); run(5, 0, false); host.give({}, 0); run(5, 0, false); CHECK(guest.guest() == Share::Guest::NoSave);
+    guest.ask(7); run(5, 0, false); host.give(save, 7); run(60, 0, false); CHECK(guest.guest() == Share::Guest::Ready && guest.take() == save && guest.slot() == 7 && host.host() == Share::Host::Sent);
+    guest.ask(8); run(5, 0, false); host.give(save, 7); run(600, 25, false); CHECK(guest.guest() == Share::Guest::Ready && guest.take() == save); // a fifth of everything lost
+    guest.ask(9); run(5, 0, false); host.give(save, 7); run(60, 0, true); CHECK(guest.guest() == Share::Guest::Damaged && guest.take().empty());
     return 0;
 }
 int main(int c, char** v) {

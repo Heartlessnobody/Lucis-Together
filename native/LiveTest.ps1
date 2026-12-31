@@ -6,8 +6,9 @@
 # While it waits, it saves a picture of the game window at each SHOT mark in the log.
 # At each FILM mark it saves twelve pictures from about a second as one sheet.
 # -Trace logs every update, with the companion's facing if it can be read.
+# -Try 2 or 3, with -Mode story: another content of the co-op folder, see STORY-TEST.md.
 # -Loopback adds 127.0.0.1 to the lobby, for a scripted player on the same PC.
-param([Parameter(Mandatory)][string]$GameDir,[ValidateSet('probe','demo','moves','roam','swap','leave','go','story','party','smooth','all','short','lobby')][string]$Mode,[int]$Wait,[switch]$Remove,[switch]$Loopback,[switch]$Trace)
+param([Parameter(Mandatory)][string]$GameDir,[ValidateSet('probe','demo','moves','roam','swap','leave','go','story','party','smooth','all','short','lobby')][string]$Mode,[int]$Wait,[switch]$Remove,[switch]$Loopback,[switch]$Trace,[ValidateSet(1,2,3)][int]$Try=1)
 $ErrorActionPreference='Stop'
 $game=Join-Path $GameDir 'ffxv_s.exe'
 if(!(Test-Path -LiteralPath $game)){throw "ffxv_s.exe is not in $GameDir"}
@@ -38,7 +39,7 @@ if($Mode -or $Remove){
   if($Remove){
     if(Test-Path -LiteralPath $list){ # this script ran the story check: its co-op copy goes, the backup stays
       Compare-OwnFile
-      foreach($f in 'Documents','AppData','next-start','own-files.txt'){$p=Join-Path $coop $f;if(Test-Path -LiteralPath $p){Remove-Item -LiteralPath $p -Recurse}}
+      foreach($f in 'Documents','AppData','next-start','own-files.txt','earlier-co-op-saves'){$p=Join-Path $coop $f;if(Test-Path -LiteralPath $p){Remove-Item -LiteralPath $p -Recurse}}
       Remove-Item -LiteralPath $list
       if(Test-Path -LiteralPath $coop){"The backup of your saves stays in $coop."}
     }
@@ -48,7 +49,7 @@ if($Mode -or $Remove){
     $own=@(Get-OwnFile);$own|Export-Csv -LiteralPath $list -NoTypeInformation -Encoding UTF8;"Noted the content of $($own.Count) of your own files."
   }
   Copy-Item -LiteralPath $source -Destination $dll
-  Set-Content -LiteralPath $ini -Value "[LucisTogether]`r`nMode=$Mode$(if($Loopback){"`r`nSecondCopy=1"})$(if($Trace){"`r`nTrace=1"})" -Encoding Ascii
+  Set-Content -LiteralPath $ini -Value "[LucisTogether]`r`nMode=$Mode$(if($Loopback){"`r`nSecondCopy=1"})$(if($Trace){"`r`nTrace=1"})$(if($Mode -eq 'story'){"`r`nTry=$Try"})" -Encoding Ascii
   "Installed in $Mode mode. Launch with the usual shortcut, load the spare save and stay in the game window."
 }
 if($Wait){
