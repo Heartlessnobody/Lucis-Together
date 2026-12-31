@@ -278,6 +278,8 @@ struct FightMsg {
     uint32_t round; uint8_t stage, asks;
     float dealt, most;
     float place[3], enemy[3];          // where it appears (host), where it is now
+    float yaw, motion;                 // where it faces, and the number of its last motion
+    uint8_t target;                    // the party member it goes for, 1 to 4, or 0
 };
 
 // ---- authenticated UDP ----------------------------------------------------
@@ -294,8 +296,8 @@ class Link {
     static constexpr int InfoSize = 123, InfoSigned = 91;
     static constexpr uint32_t Magic = 0x3931544c, PoseMagic = 0x31544c50;
     static constexpr int Size = 114, Signed = 82;
-    static constexpr uint32_t FightMagic = 0x3143544c; // LTC1
-    static constexpr int FightSize = 112, FightSigned = 80;
+    static constexpr uint32_t FightMagic = 0x3243544c; // LTC2
+    static constexpr int FightSize = 124, FightSigned = 92;
     static constexpr u_short Port = 41771;
     SOCKET socket_ = INVALID_SOCKET;
     sockaddr_in endpoint_{};
@@ -382,6 +384,8 @@ class Link {
         FightMsg m{}; m.stage = b[5]; m.asks = b[6];
         std::memcpy(&m.round, b + 44, 4); std::memcpy(&m.dealt, b + 48, 4); std::memcpy(&m.most, b + 52, 4);
         std::memcpy(m.place, b + 56, 12); std::memcpy(m.enemy, b + 68, 12);
+        std::memcpy(&m.yaw, b + 80, 4); std::memcpy(&m.motion, b + 84, 4); m.target = b[88];
+        if (!(std::fabs(m.yaw) <= 1000) || !(std::fabs(m.motion) < 1e10f) || m.target > 4) return false;
         if (m.stage > FightMsg::Ended || !(m.dealt >= 0 && m.dealt < 1e9f && m.most >= 0 && m.most < 1e9f)) return false;
         for (int i = 0; i < 3; i++) if (!(std::fabs(m.place[i]) < 1000000.f && std::fabs(m.enemy[i]) < 1000000.f)) return false;
         fightReceived_ = seq; fight = m; fightNew = true;
@@ -428,6 +432,7 @@ public:
         std::memcpy(b + 8, remote_, 16); std::memcpy(b + 24, nonce_, 16); std::memcpy(b + 40, &seq, 4);
         std::memcpy(b + 44, &m.round, 4); std::memcpy(b + 48, &m.dealt, 4); std::memcpy(b + 52, &m.most, 4);
         std::memcpy(b + 56, m.place, 12); std::memcpy(b + 68, m.enemy, 12);
+        std::memcpy(b + 80, &m.yaw, 4); std::memcpy(b + 84, &m.motion, 4); b[88] = m.target;
         if (!sign(b, b + FightSigned, FightSigned)) return;
         if (client_) send(socket_, reinterpret_cast<char*>(b), FightSize, 0);   // a lost one is replaced by the next
         else sendto(socket_, reinterpret_cast<char*>(b), FightSize, 0, reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);

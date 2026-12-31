@@ -569,6 +569,10 @@ foreach($phase in $fightA,$fightB){Assert-Links $phase.clear out_ @($phase.end,$
 Assert-Links $fightA.begin in_ @($wait,$fightB.end)
 Assert-Links $createOnce open_ @($keepEnemy,$create,$keepSpawn)
 Assert-Links $create in_ @($spawn)
+foreach($aim in $fightAims){
+  Assert-Links $aim.aim inSet_ @($aim.here)
+  if($aim.aim.inTargets_.connections_.reference.relativePath -ne $aim.member){throw 'Wrong target'}
+}
 Assert-Links $keepTaken in_ @($setHealth,$kill)
 foreach($pull in $fightPulls){
   Assert-Links $pull.pull in_ @($pull.played)

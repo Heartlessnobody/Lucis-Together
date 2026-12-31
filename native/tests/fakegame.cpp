@@ -46,18 +46,18 @@ struct Side { // five live slots, seven with mod 2.0, separated by canaries as n
 // The fight loop of src/Combat.ps1, with a loading delay and an enemy that loses
 // `hits` health per update to this game's own party.
 struct Fight {
-    Side side; int phase = 0, loading = 0, dying = 0, created = 0, killed = 0, orders = 0, hits = 0, shy = 0, beats = 0, party = 1800; bool fresh = true, alive = false, battle = false, stubborn = false; double regen = 0;
+    Side side; int phase = 0, loading = 0, dying = 0, created = 0, killed = 0, orders = 0, hits = 0, shy = 0, beats = 0, party = 1800, target = 0, drift = 0, seed = 0, ordinary = 0; Vec answer{}; float motion = 100; bool fresh = true, alive = false, battle = false, stubborn = false; double regen = 0;
     double health = 0, most = 0, taken = 0, local = 0; float at[3]{};
-    static constexpr float State = 7121521, Place = 7221637, Spot = 7321843, Order = 7331957, Team = 7441871, Idle = -4567123;
-    void open(int h, int m) { hits = h; most = m; side.create(0, false, 5); }
+    static constexpr float State = 7121521, Place = 7221637, Spot = 7321843, Order = 7331957, Team = 7441871, Aim = 7551233, Idle = -4567123;
+    void open(int h, int m) { hits = h; most = m; side.create(0, false, 6); }
     void remove() { beats = 0; alive = false; health = taken = 0; dying = 0; }
-    void tick(Actor& own, Actor* cast, int player) {
+    void tick(Actor& own, Actor* cast, int player, bool fighting) {
         if (alive && health > 0) health = fmin(most, health + regen); // seen in the real game: about 5 per update
         const Vec spot = side.get(2), in = side.get(3); const int n = int(in.y);
         if (!fresh && (spot.w != Spot + (phase ^ 1) || in.w != Order + (phase ^ 1))) violation("fight tag", in);
         if (!fresh && in.y != Idle) {
             orders++;
-            if (n < 1 || n > 12 || in.y != float(n)) violation("fight order", in);
+            if (n < 1 || n > 14 || in.y != float(n)) violation("fight order", in);
             const bool placed = spot.y != Idle; if (placed != (n == 1 || (n > 3 && n < 9))) violation("fight spot", spot);
             if (n == 1 && !alive && !loading) { loading = 12; memcpy(at, &spot, 12); }
             if (n == 2 && alive && in.x > taken) { health -= in.x - taken; taken = in.x; }
@@ -69,17 +69,28 @@ struct Fight {
             }
             if (n == 9 && alive) battle = true;
             if (n == 12 && alive && shy == 1) shy = 0; // shy: 1 attacks once it has a target, 2 never does
+            if (n == 12 && alive) target = in.x ? int(in.x) : player + 1;
+            if (n == 13 && alive) { motion = in.x; if (in.x == 500) beats = 39; }
+            if (n == 14 && !alive) { const int k = int(in.x); if (fighting && k < ordinary) answer = {5000.f + k, 300.f + k, k + 1.f, 0}; else answer.z = -in.x - 1; }
             if (n == 11 || (n == 10 && !stubborn)) battle = false; // the real game does not end it by itself
             if (n == 8 && alive) memcpy(at, &spot, 12);
         }
-        if (loading && !--loading) { alive = true; health = most; taken = 0; created++; printf("ENEMY created %.2f %.2f %.2f, player %.2f %.2f\n", at[0], at[1], at[2], own.x, own.z); }
+        if (loading && !--loading) { alive = true; target = 1 + (player + seed) % 4; health = most; taken = 0; created++; printf("ENEMY created %.2f %.2f %.2f, player %.2f %.2f\n", at[0], at[1], at[2], own.x, own.z); }
         if (alive && health > 0) { const double hit = fmin(hits, health); health -= hit; local += hit; }
-        if (alive && health > 0 && battle && !shy && ++beats % 40 == 0) party -= 30;
+        if (alive && health > 0 && battle && !shy) { beats++; motion = beats % 40 > 30 || beats % 40 == 0 ? 500.f : 100.f; if (beats % 40 == 0) party -= 30; }
+        if (alive && health > 0 && drift) { // each game's own AI: towards its target, and a habit of its own
+            const Actor& to = target - 1 == player ? own : cast[target - 1]; const double x = to.x - at[0], z = to.z - at[2], far_ = hypot(x, z), a = orders + beats * .1 * (seed ? -1 : 1);
+            if (far_ > 2) { at[0] += float(.25 * x / far_); at[2] += float(.25 * z / far_); }
+            at[0] += float(.12 * sin(a)); at[2] += float(.12 * cos(a));
+            if (beats % 50 == 49) target = 1 + (target + seed) % 4;
+            FILETIME f; GetSystemTimeAsFileTime(&f); printf("FOE %lld %.2f %.2f %d\n", ((int64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime) / 10000, at[0], at[2], target);
+        }
         if (alive && health <= 0) { health = 0; if (!dying++) { killed++; puts("ENEMY killed"); } else if (dying > 10) remove(); }
         side.put(0, {float(health), alive ? float(most) : 0, float(taken), State + phase});
         side.put(1, {alive ? at[0] : 0, alive ? at[1] : 0, alive ? at[2] : 0, Place + phase});
         side.put(2, {0, Idle, 0, Spot + phase}); side.put(3, {0, Idle, 0, Order + phase});
         side.put(4, {alive ? 700.f : 0, alive ? float(party) : 0, alive ? 1.f : 0, Team + phase});
+        side.put(5, alive ? Vec{float(target), 0, motion, Aim + phase} : Vec{answer.x, answer.y, answer.z, Aim + phase});
         phase ^= 1; fresh = false;
     }
 };
@@ -168,7 +179,7 @@ int main(int c, char** v) {
     Actor cast[4] = {{100, 73, 200, 37}, {102, 73, 200, 0}, {101, 73, 202, 0}, {99, 73, 202, 0}};
     Actor &noctis = cast[0], &gladio = cast[1];
     bool joined = false; Side side; side.create(6517421, misalign, mod2 ? 7 : 5);
-    Fight fight; if (const int hits = option(c, v, "--hits", 0)) fight.open(hits, option(c, v, "--health", 1000)); fight.regen = option(c, v, "--regen", 0); fight.stubborn = option(c, v, "--stubborn", 0); fight.shy = option(c, v, "--shy", 0);
+    Fight fight; if (const int hits = option(c, v, "--hits", 0)) fight.open(hits, option(c, v, "--health", 1000)); fight.regen = option(c, v, "--regen", 0); fight.stubborn = option(c, v, "--stubborn", 0); fight.shy = option(c, v, "--shy", 0); fight.drift = option(c, v, "--drift", 0); fight.seed = option(c, v, "--seed", 0); fight.ordinary = option(c, v, "--ordinary", 0);
     bool fresh = true; int phase = 0, ticks = 0, commands = 0, challenges = 0, placed = 0, switchAt = -1, reloadAt = reload * 10; const int leave = option(c, v, "--leave", 0) * 10; // load the save again this often, and walk out of the outpost
     float moveX = 0, moveY = 0, moveZ = 0, lastX = 0, lastZ = 0; double moved = 0; int gliding = 0;
     for (int n = 0; n < seconds * 10; n++) {
@@ -243,7 +254,7 @@ int main(int c, char** v) {
         printf("T %lld %d %.4f %.4f %.4f %.2f %.4f %.4f %.4f %.2f %d %d\n", ((int64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime) / 10000,
                joined, own.x, own.y, own.z, own.yaw, puppet.x, puppet.y, puppet.z, puppet.yaw, mod2 ? player : joined, mod2 ? lane : !joined);
         for (int frame = 0; frame < 6; frame++) { // ~60 fps
-            Sleep(16); if (frame == 3 && fight.side.page) fight.tick(own, cast, mod2 ? player : joined);
+            Sleep(16); if (frame == 3 && fight.side.page) fight.tick(own, cast, mod2 ? player : joined, fighting);
             if (!wall || puppet.x + moveX / 6 < wall || puppet.x >= wall) puppet.x += moveX / 6;
             puppet.y += moveY / 6; puppet.z += moveZ / 6;
             moved += sqrt(moveX * moveX + moveZ * moveZ) / 6;

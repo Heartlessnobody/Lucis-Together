@@ -28,14 +28,15 @@ static int trace(bool place) { // stdin: now got ms seq battle peer[6] own[3] ow
 }
 // The script's half of the fight, as src/Combat.ps1 does it.
 struct World {
-    float health = 0, most = 0, taken = 0, at[3]{}; int64_t ready = -1; bool dying = false; int kills = 0, made = 0; float size = 1000, regen = 0;
-    FightView view() const { return {health, most, taken, {at[0], at[1], at[2]}}; }
+    float health = 0, most = 0, taken = 0, at[3]{}; int64_t ready = -1; bool dying = false; int kills = 0, made = 0; float size = 1000, regen = 0; uint8_t target = 0;
+    FightView view() const { return {health, most, taken, {at[0], at[1], at[2]}, 0, 0, target}; }
     void run(const FightOrder& o, int64_t now, bool loads) {
         if (health > 0) health = std::fmin(most, health + regen); // after the DLL read it, before its order runs
         if (o.number == 1 && most == 0 && ready < 0) { ready = now + 900; std::memcpy(at, o.spot, 12); taken = 0; if (!loads) ready = -1; }
         if (o.number == 2 && most > 0 && o.value > taken) { health -= o.value - taken; taken = o.value; if (health <= 0) { health = 0; kills++; } }
         if (o.number == 3) health = most = 0;
         if (o.number == 8) std::memcpy(at, o.spot, 12);
+        if (o.number == 12) target = uint8_t(o.value);
         if (ready >= 0 && now >= ready) { ready = -1; health = most = size; made++; }
     }
 };
@@ -78,6 +79,23 @@ static int fights() {
         CHECK(!f[1].start(me[1], &me[0]));
         for (int i = 0; i < 60; i++) step(false);
         CHECK(f[0].message().stage == FightMsg::Ended && f[1].message().stage == FightMsg::Ended && w[0].most == 0 && w[1].most == 0);
+    }
+    // The guest's copy follows the host's, whatever its own AI does, and goes for the same person.
+    for (int game = 0; game < 40; game++) {
+        Fight f[2]; World w[2]; f[0].reset(true); f[1].reset(false); w[0].regen = w[1].regen = 5; Pose me[2]{}; me[1].a[0] = 3; me[0].ms = me[1].ms = 1000; FightOrder o; FightMsg last[2][4]{};
+        int64_t now = 1000; double sum = 0, worst = 0; int n = 0, agree = 0, orders = 0; CHECK(!f[0].start(me[0], &me[1]));
+        for (int i = 0; i < 400; i++) {
+            now += 100;
+            for (int k = 0; k < 2; k++) {
+                if (dice(10)) f[k].receive(last[1 - k][(i + 1) % 4], now);      // 300 ms late, a tenth lost
+                if (w[k].most > 0) { const double a = i * .05 * (k ? -1 : 1) + game; w[k].at[0] += float(.25 * sin(a)); w[k].at[2] += float(.25 * cos(a)); if (!k && i % 60 == 0) w[k].target = uint8_t(1 + dice(4)); if (k && dice(50) == 0) w[k].target = uint8_t(dice(5)); }
+                const bool go = f[k].tick(w[k].view(), nullptr, -1, &me[1 - k], now, o); w[k].run(go ? o : FightOrder{}, now, true); orders += k && go;
+                last[k][i % 4] = f[k].message();
+            }
+            if (i > 60) { const double d = std::hypot(w[0].at[0] - w[1].at[0], w[0].at[2] - w[1].at[2]); sum += d; worst = std::fmax(worst, d); n++; agree += w[0].target == w[1].target; }
+        }
+        if (!game || !(sum / n < 2 && worst < 4 && agree > n * 8 / 10 && orders < 300)) printf("game %d mean %.2f worst %.2f agree %d of %d, orders %d\n", game, sum / n, worst, agree, n, orders);
+        CHECK(sum / n < 2 && worst < 4 && agree > n * 8 / 10 && orders < 300);
     }
     { // refusals, a game that cannot load the enemy, and the companion's leash
         Fight f; World w; FightOrder o; f.reset(true); Pose me{}, mate{}, there{}; me.ms = 1000; there.a[0] = 50;
