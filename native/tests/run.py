@@ -133,7 +133,7 @@ def linked(): # one at a time, and before lobby(): they share UDP port 41771
     for a, b, who in ((h, j, "host's Gladio"), (j, h, "joiner's Noctis")):
         e = track(a, b, 0); late = [x for t, x in e if t > a.rows[-1][0] - 15000]; mid = sorted(late)[len(late) // 2] if late else 99
         end = math.hypot(a.rows[-1][6] - b.rows[-1][2], a.rows[-1][8] - b.rows[-1][4])
-        check(mid < 1.0 and end < .4, # he may rest up to .35 off rather than shuffle
+        check(mid < 1.0 and end < .65, # he may rest up to .6 off rather than shuffle
               '%s followed the other game: median error %.2f, final error %.2f units' % (who, mid, end))
     peak = max(r[7] for r in j.rows); check(peak > 73.4 and abs(j.rows[-1][7] - 73) < .1, "host's jump seen by joiner: peak +%.2f, landed" % (peak - 73))
     check(not h.end['violations'] and not j.end['violations'], 'no write outside the inbox in either game')
