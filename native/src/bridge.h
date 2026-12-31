@@ -360,7 +360,7 @@ class Bridge {
         const Motion& m = link_->motion;
         const bool live = link_->connected(), join = mode_ == Mode::Join;
         const bool linked = live && go && ready_ && commands_ > 0;
-        const char* stage = me.battle ? "Local battle - sync paused" : live && m.other.battle ? "Peer battle - sync paused" :
+        const char* stage = live && fight_.message().stage == FightMsg::Alive ? "Fighting together" : me.battle ? "Local battle - sync paused" : live && m.other.battle ? "Peer battle - sync paused" :
             link_->holding() && go ? "Connection unstable - holding" : !live ? (join ? "Waiting for host packets" : "Waiting for player packets") :
             !go ? "Peer online - move closer" : !linked ? "Peer online - checking commands" : "Movement linked";
         char text[128], ack[16] = "--";
