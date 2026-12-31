@@ -85,7 +85,7 @@ static DWORD WINAPI menuThread(void* opens) { // each menu: closed, first page, 
     for (int n = 0;; n++) {
         const int t = n - at * 10, which = t >= 80 && t < 160, u = which ? t - 80 : t;
         if (at && t >= 0 && t < 160 && u < 70) {
-            const Vec q{u < 40 || u >= 50 ? 1.f : 0.f, 0, 0, (which ? 7643617.f : 7643517.f) + float(n & 1)}; _mm_store_ps(&menuPage[which * 8].x, _mm_loadu_ps(&q.x));
+            const Vec q{u < 40 || u >= 50 ? 1.f : 0.f, 0, 0, (which ? 7643617.f : 7643517.f) + float(n & 1)}, r{q.x, u < 5 ? 1.f : 0.f, float(n), q.w}; _mm_store_ps(&menuPage[which * 8].x, _mm_loadu_ps(&r.x)); // paused for the first half second
             if (u == 0) printf("MENU open %d\n", which + 1);
             if (u == 69) { const Vec z{0, 0, 0, which ? 7643617.f : 7643517.f}; _mm_store_ps(&menuPage[which * 8].x, _mm_loadu_ps(&z.x)); printf("MENU closed %d\n", which + 1); }
         }
