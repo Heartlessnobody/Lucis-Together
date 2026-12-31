@@ -31,6 +31,7 @@ class Motion {
     float vx{}, vz{}; int64_t offset = INT64_MAX;
     float floorY{}, replicaFloor{}; int grounded{}; int64_t takeoff = -1;
     bool rising{}, landing{}, starting{};
+    bool paired{}; // only a companion already following the peer is held through a gap
     float trend = NAN; int64_t trendAt{}; const char* way = "";
 
     void track(const Pose& q, int64_t now) {
@@ -56,7 +57,7 @@ class Motion {
         rising = true;
         if (grounded >= 2 && y - floorY > 0.16f && y - floorY < 1.6f) { takeoff = other.ms; landing = false; starting = true; }
     }
-    bool release() { forget(); landing = false; return false; }
+    bool release() { forget(); landing = paired = false; return false; }
     static bool give(float out[3], float x, float y, float z) { out[0] = x; out[1] = y; out[2] = z; return true; }
     static bool lift(float out[3], float x, float dy, float z) { return give(out, x, 2 + std::fmax(-0.5f, std::fmin(0.5f, dy)), z); }
     // A companion left above its takeoff point is lowered before anything else.
@@ -113,7 +114,7 @@ public:
     bool move(const Pose& local, const Pose& replica, int seq, const float* prior, int64_t now, float out[3]) {
         away[0] = 0;
         if (local.battle) return release();
-        if (holding(now) && !other.battle) {
+        if (holding(now) && paired && !other.battle) {
             if (takeoff >= 0 && !starting) { landing = true; takeoff = -1; }
             gait = "Holding"; still = 0; lastYaw = NAN;
             return (landing && lower(replica, prior, 0, 0, out)) || give(out, 0, Hold, 0);
@@ -123,7 +124,7 @@ public:
         const float dx = other.a[0] - local.a[0], dz = other.a[2] - local.a[2];
         if (dx * dx + dz * dz > 225 || x * x + z * z > 144 || std::fabs(other.a[1] - local.a[1]) > 3 ||
             std::fabs(other.a[1] - replica.a[1]) > 2.8f) { directions(local, now); return release(); }
-        trend = NAN;
+        trend = NAN; paired = true;
         // Cover time since the pose was due. Full age overshoots when the peer stops.
         const int64_t late = now - other.ms - offset;
         const float age = float(late < 0 ? 0 : late > 200 ? 200 : late) / 1000 * 0.4f;
