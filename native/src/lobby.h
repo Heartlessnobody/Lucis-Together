@@ -174,10 +174,15 @@ class Lobby {
             SetForegroundWindow(window_);
         } else { ShowWindow(window_, SW_HIDE); if (game_) SetForegroundWindow(game_); }
     }
+    static void put(HWND w, int x, int y, int width, int height) {
+        SetWindowPos(w, HWND_TOPMOST, x, y, width, height, SWP_NOACTIVATE);
+    }
     void place() {
         RECT r; if (!game_ || !GetWindowRect(game_, &r)) return;
-        SetWindowPos(window_, HWND_TOPMOST, (r.left + r.right - px(520)) / 2, (r.top + r.bottom - px(388)) / 2, px(520), px(388), SWP_NOACTIVATE);
-        SetWindowPos(strip_, HWND_TOPMOST, r.left + px(24), r.top + px(50), px(430), px(56), SWP_NOACTIVATE);
+        // Raising the lobby would cover its own open address list.
+        if (!SendMessageW(combo_, CB_GETDROPPEDSTATE, 0, 0))
+            put(window_, (r.left + r.right - px(520)) / 2, (r.top + r.bottom - px(388)) / 2, px(520), px(388));
+        put(strip_, r.left + px(24), r.top + px(50), px(430), px(56));
     }
     void tick() {
         Find f{}; EnumWindows(consider, LPARAM(&f));
