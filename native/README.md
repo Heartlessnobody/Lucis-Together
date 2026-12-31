@@ -2,7 +2,7 @@
 
 `dinput8.dll` replaces the separate `LucisTogether.exe`. FFXV loads it from the game folder, and it talks to the **unchanged 1.9.1 Flagrum mod** from inside the game process.
 
-The first build passed 100 of 100 no-movement round trips in the real game (Steam build 6575095). The lobby and the current movement rules have only run in the stand-in game.
+Tested in the real game (Steam build 6575095) with a scripted second player on the same PC: hosting, joining, the lobby, walking, turning and jumping. Still open: two real PCs, and a clear look at turns on the joining side.
 
 ## Install and remove
 
