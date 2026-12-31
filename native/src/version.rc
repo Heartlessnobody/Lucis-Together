@@ -13,11 +13,11 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "Lucis Together"
       VALUE "FileDescription", "Lucis Together in-game bridge for FFXV"
-      VALUE "FileVersion", "2.0.0-alpha5"
+      VALUE "FileVersion", "2.0.0-alpha6"
       VALUE "InternalName", "LucisTogether"
       VALUE "OriginalFilename", "dinput8.dll"
       VALUE "ProductName", "Lucis Together"
-      VALUE "ProductVersion", "2.0.0-alpha5"
+      VALUE "ProductVersion", "2.0.0-alpha6"
       VALUE "Comments", "Open source: https://github.com/Heartlessnobody/Lucis-Together"
     END
   END

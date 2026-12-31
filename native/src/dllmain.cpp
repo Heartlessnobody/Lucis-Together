@@ -15,6 +15,7 @@ lt::Bridge bridge;   // static on purpose, see Bridge
 lt::Link link_;
 lt::Lobby lobby;
 bool allowed, jumps = true, turns = true, trace; // trace: write every update to the log
+int only = -1; // Way= in the ini, for tests
 int prefer = lt::Roster::Unknown; // Character= in the ini: whom to play when a session starts
 HANDLE session;      // the bridge thread while a session runs
 
@@ -49,7 +50,7 @@ bool supportedGame() {
 }
 
 void startLink(bool join) {
-    bridge.prefer = prefer; link_.motion.jumps = jumps; link_.motion.turns = turns;
+    bridge.prefer = prefer; bridge.way = only; link_.motion.jumps = jumps; link_.motion.turns = turns;
     bridge.start(join ? lt::Mode::Join : lt::Mode::Host, &link_, trace);
 }
 DWORD WINAPI bridgeThread(void*) { bridge.run(); return 0; }
@@ -66,10 +67,11 @@ DWORD WINAPI work(void*) {
     besidePath(L"LucisTogether.log", path); besidePath(L"LucisTogether-previous.log", old);
     MoveFileExW(path, old, MOVEFILE_REPLACE_EXISTING);
     logFile = _wfopen(path, L"w");
-    log("Lucis Together native 2.0-alpha5, protocol LT19, mode %s", mode);
+    log("Lucis Together native 2.0-alpha6, protocol LT19, mode %s", mode);
     const char* problem = "";
     char who[16]; iniText(ini, L"Character", who, sizeof who);
     for (int c = 0; c < 4; c++) if (!_stricmp(who, Roster::name(c))) prefer = c;
+    iniText(ini, L"Way", who, sizeof who); only = bridge.way = Roster::wayNamed(who); if (only >= 0) log("Way=%s: characters change only that way", who);
     jumps = GetPrivateProfileIntW(L"LucisTogether", L"Jumps", 1, ini) != 0; turns = GetPrivateProfileIntW(L"LucisTogether", L"Turns", 1, ini) != 0;
     trace = GetPrivateProfileIntW(L"LucisTogether", L"Trace", 0, ini) != 0;
     heldKey = GetPrivateProfileIntW(L"LucisTogether", L"HeldKey", 0, ini) != 0; // tests: a direction is held all the time

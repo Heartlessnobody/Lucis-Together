@@ -15,19 +15,25 @@ public:
     // The game's own player numbers. The lobby and the network use another order,
     // see character() below.
     enum { Noctis, Gladio, Prompto, Ignis, Unknown = -1 };
-    static constexpr float Ask = 999900, Force = 999905, Lane = 999910, Event = 999915, Both = 999920; // inbox commands, plus a player number
+    static constexpr float Ask = 999900, Force = 999905, Lane = 999910, Event = 999915, Both = 999920, Group = 999930; // inbox commands, plus a player number
     static const char* name(int c) { static const char* n[] = {"Noctis", "Gladiolus", "Prompto", "Ignis"}; return c >= 0 && c < 4 ? n[c] : "nobody"; }
-    static bool control(float y) { return y >= Ask && y < 999925; }
-    enum Way { Switch, Request, Direct, Full };
+    static bool control(float y) { return (y >= Ask && y < 999925) || (y >= Group && y < Group + 4); }
+    enum Way { Switch, Request, Direct, Full, Party };
 private:
     static constexpr int Tries = 4;
-    // Switch: FFXV's own switch, started by its script event. In a live test the game undid it.
-    // Mod 2.0 now locks the game's changes during it. Full: Direct and then Switch, in one command.
-    // Direct: control only, without the character's body, moves and weapons. He walks, but may stop
-    // answering when the player leaves an outpost, see refresh(). Request: the game's change
-    // request, which it ignored every time. Older scripts have only Direct and Request.
-    int64_t patience() const { return way_ == Direct ? 1500 : events_ ? 10000 : 4000; } // Switch loads files first
-    Way other() const { return only_ >= 0 ? Way(only_) : !events_ ? (way_ == Direct ? Request : Direct) : way_ == Switch ? Full : way_ == Full ? Direct : Switch; }
+    // Party: a new party led by the character, as in FFXV's multiplayer mode. In a live test he kept
+    // his own weapon and moves and answered outside the outpost. It names all four, so it needs all
+    // four present. Direct: control only, without the character's body, moves and weapons. It takes
+    // 0.2 s and stays, but he may stop answering when the player leaves an outpost, see refresh().
+    // Switch: FFXV's own switch, started by its script event. The game undid it after 1.4 s, twice.
+    // Full: Direct and then Switch, in one command. It did nothing then. Request: the game's change
+    // request, ignored every time. Older scripts have only Direct and Request.
+    int64_t patience() const { return way_ == Direct ? 1500 : 4000; }
+    Way other() const {
+        if (only_ >= 0) return Way(only_);
+        if (!events_) return way_ == Direct ? Request : Direct;
+        return way_ == Party ? Direct : way_ == Direct ? Switch : way_ == Switch ? Full : parties_ ? Party : Direct;
+    }
     mutable SRWLOCK lock_ = SRWLOCK_INIT;
     struct Guard { SRWLOCK* l; explicit Guard(SRWLOCK& x) : l(&x) { AcquireSRWLockExclusive(l); } ~Guard() { ReleaseSRWLockExclusive(l); } };
     bool active_{}, modded_{}, host_{}, battle_{}, heard_{}, linked_{};
@@ -36,7 +42,7 @@ private:
     int friend_ = Unknown, friendWant_ = Unknown;
     int64_t linkedAt_{}, asked_{}, laneAt_{}, rest_{}, noteAt_{};
     int tries_{}, only_ = -1; Way way_ = Direct; int got_ = Unknown, age_{}, undone_{}, via_ = Unknown; int64_t again_{}; // via_: played for a moment while refreshing
-     bool events_{}, moved_{}, calm_ = true; int64_t calmAt_{}; // way_: worked last, or is tried next. moved_: a request is out
+     bool events_{}, parties_{}, lacking_{}, moved_{}, calm_ = true; int64_t calmAt_{}; // way_: worked last, or is tried next. moved_: a request is out. lacking_: someone is away, so no party change
     char note_[96]{};
 
     bool in(int c) const { return c >= 0 && (party_ >> c & 1); }
@@ -73,12 +79,13 @@ private:
 public:
     void begin(bool host, int prefer = Unknown) {
         Guard g(lock_);
-        active_ = true; host_ = host; prefer_ = prefer; modded_ = battle_ = heard_ = linked_ = moved_ = events_ = false; got_ = via_ = Unknown; again_ = 0; age_ = undone_ = 0; way_ = Direct; only_ = -1; calm_ = true; calmAt_ = 0;
+        active_ = true; host_ = host; prefer_ = prefer; modded_ = battle_ = heard_ = linked_ = moved_ = events_ = parties_ = lacking_ = false; got_ = via_ = Unknown; again_ = 0; age_ = undone_ = 0; way_ = Direct; only_ = -1; calm_ = true; calmAt_ = 0;
         me_ = want_ = previous_ = lane_ = friend_ = friendWant_ = Unknown; party_ = 0;
         linkedAt_ = asked_ = laneAt_ = rest_ = noteAt_ = 0; tries_ = 0; note_[0] = 0;
     }
     // Whether the script can start the game's own switch. Call before script().
-    void events(bool on) { Guard g(lock_); if (on != events_) { events_ = on; way_ = on ? Switch : Direct; } if (only_ >= 0) way_ = Way(only_); }
+    void events(bool on) { Guard g(lock_); if (on != events_) { events_ = on; way_ = Direct; } if (only_ >= 0) way_ = Way(only_); }
+    void parties(bool on) { Guard g(lock_); if (on != parties_) { parties_ = on; way_ = on ? Party : Direct; lacking_ = false; } if (only_ >= 0) way_ = Way(only_); } // the script has the party change
     void only(int way) { Guard g(lock_); only_ = way; if (way >= 0) way_ = Way(way); } // for tests: no other way is tried
     void end() { Guard g(lock_); active_ = linked_ = false; }
     // The 1.9.1 script: fixed characters.
@@ -88,7 +95,11 @@ public:
         Guard g(lock_);
         modded_ = true; party_ = party; battle_ = battle; calm_ = now >= calmAt_;
         const bool changed = lane != lane_; lane_ = lane;
-        if (++age_ == 50) undone_ = 0;                     // counted in updates: a pause may last minutes
+        if (++age_ >= 50 && me_ == want_ && via_ < 0) undone_ = 0; // he stayed. Counted in updates: a pause may last minutes
+        if (want_ != me_ && !asked_ && only_ < 0 && parties_) { // choose before asking: the change itself may take people away for a moment
+            if (way_ == Party && party_ != 15) { way_ = Direct; lacking_ = true; }
+            else if (lacking_ && party_ == 15) { way_ = Party; lacking_ = false; }
+        }
         if (me < 0 || me == me_) return changed;
         const int before = me_; me_ = me;
         if (via_ >= 0) {                                   // on the way out of and back into the same character
@@ -129,15 +140,15 @@ public:
         if (!modded_ || me_ < 0 || battle_) return 0;
         const int s = stand();
         if (s != lane_ && s != me_ && in(s) && (!laneAt_ || now - laneAt_ >= 500)) return Lane + float(s);
-        if (want_ != me_ && in(want_) && calm_ && (!asked_ || now - asked_ >= patience())) return (way_ == Switch ? Event : way_ == Full ? Both : way_ == Direct ? Force : Ask) + float(want_);
+        if (want_ != me_ && in(want_) && calm_ && (!asked_ || now - asked_ >= patience())) return (way_ == Switch ? Event : way_ == Full ? Both : way_ == Party ? Group : way_ == Direct ? Force : Ask) + float(want_);
         if (via_ >= 0 && me_ == want_ && (!asked_ || now - asked_ >= patience())) return Force + float(via_);
         return 0;
     }
     // Takes the same character again directly, through someone else for a moment. A direct change made
-    // outside an outpost works there. One made inside stops answering outside. False if not possible now.
+    // outside an outpost works there. One made inside stops answering outside. False if not possible now, or if the mod did not put him there.
     bool refresh(int64_t now) {
         Guard g(lock_);
-        if (!modded_ || way_ != Direct || battle_ || me_ < 0 || me_ != want_ || via_ >= 0 || now < again_) return false;
+        if (!modded_ || way_ != Direct || got_ != me_ || battle_ || me_ < 0 || me_ != want_ || via_ >= 0 || now < again_) return false;
         for (int c = 0; c < 4; c++) if (in(c) && c != me_ && (via_ < 0 || c != lane_)) { via_ = c; if (c != lane_) break; }
         if (via_ < 0) return false;
         again_ = now + 20000; asked_ = 0; tries_ = 0; moved_ = false; return true;
@@ -168,8 +179,9 @@ public:
     // False while the companion must not be moved: it is not the friend's character yet, or a change is under way.
     bool steady() const { Guard g(lock_); return !modded_ || (calm_ && via_ < 0 && me_ >= 0 && want_ == me_ && lane_ == stand() && lane_ != me_); }
     bool modded() const { Guard g(lock_); return modded_; }
-    const char* way() const { Guard g(lock_); return way_ == Switch ? "game switch" : way_ == Full ? "full change" : way_ == Direct ? "direct change" : "game request"; }
+    const char* way() const { Guard g(lock_); return way_ == Switch ? "game switch" : way_ == Full ? "full change" : way_ == Party ? "party change" : way_ == Direct ? "direct change" : "game request"; }
     int me() const { Guard g(lock_); return me_; }
+    static int wayNamed(const char* s) { const char* n[] = {"switch", "request", "direct", "full", "party"}; for (int i = 0; i < 5; i++) if (!_stricmp(s, n[i])) return i; return -1; }
     int want() const { Guard g(lock_); return want_; }
     int lane() const { Guard g(lock_); return lane_; }
     int standIn() const { Guard g(lock_); return stand(); }
