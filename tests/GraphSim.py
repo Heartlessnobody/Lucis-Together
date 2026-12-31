@@ -140,13 +140,12 @@ class Sim:
             self.fire(i, 'out_')
         elif k == 'SequenceActionChangePlayer':
             if (i, 'newPlayer_') in self.links and self.links[i, 'newPlayer_']: self.change(self.actor(*self.one(i, 'newPlayer_')), 'direct', .5)
-            else: # Noctis is taken before his party, as FFXV does. Everyone else needs the party first
-                bank = self.nodes[i].find('playerBankNumber_').get('value'); assert bank == '0' or [bank] == self.first; self.change(SAVES[int(bank)], 'lead', .5)
+            else: assert [self.nodes[i].find('playerBankNumber_').get('value')] == self.first; self.change(SAVES[int(self.first[0])], 'lead', .5)
             self.fire(i, 'out_')
         elif k == 'SequenceActionChangeParty':
             four = [self.nodes[i].find('partySaveBankNumber%d_' % n) for n in range(1, 5)]
             assert all(NAMES[int(x.get('value'))] == x.text for x in four) and sorted(x.get('value') for x in four) == list('0123'), 'someone would leave the party'
-            assert set(self.party) == {0, 1, 2, 3} and not self.battle and (not self.changing or four[0].get('value') == '0' and self.log[-1][1:] == ('lead', 0))
+            assert set(self.party) == {0, 1, 2, 3} and not self.battle and not self.changing
             self.first = [four[0].get('value')]; self.log.append((self.now, 'group', SAVES[int(self.first[0])])); self.fire(i, 'started_')
         elif k == AI:
             who = self.actor(*self.one(i, 'actor_'))
@@ -234,7 +233,7 @@ def main(path):
     # The party change: all four stay, and the new character leads.
     s = Sim(path); s.run(5.05)
     for k in (1, 3, 2, 0):
-        t = s.now; s.send(0, 999930 + k); s.step(); s.send(0, 999930 + (k + 1) % 4); s.step(); assert [x for x in s.since(t) if x[0] != 'free'] == ([('group', k), ('lead', k)] if k else [('lead', 0), ('group', 0)]), s.since(t)
+        t = s.now; s.send(0, 999930 + k); s.step(); s.send(0, 999930 + (k + 1) % 4); s.step(); assert [x for x in s.since(t) if x[0] != 'free'] == [('group', k), ('lead', k)], s.since(t)
         s.run(2); assert s.status()[:2] == ([0, 1, 2, 3], k)
     t = s.now; s.battle = True; s.send(0, 999931); s.step(); s.battle = False; del s.party[2]; s.send(0, 999931); s.step(); s.send(0, 999932); s.step()
     assert not [x for x in s.since(t) if x[0] != 'free']; print('PASS the party change keeps all four, and never runs in battle or without a full party')

@@ -200,18 +200,10 @@ $takes=@(foreach($k in 0..3){
   foreach($j in 0..3){if($j -ne $k){$here=New-Branch $inParty[$j] resultPin_;Connect-Pins $from true_ $here in_;$from=$here}}
   $order=@($k)+@(0,1,3,2|Where-Object {$_ -ne $k})
   $slots='';foreach($i in 0..3){$slots+='<partySaveBankNumber'+($i+1)+'_ '+$saves[$order[$i]]+'</partySaveBankNumber'+($i+1)+'_>'}
-  $group=New-TestNode 'Black.Sequence.Actor.SequenceActionChangeParty' ($isolated+'<isUseRayCheck_ type="bool">False</isUseRayCheck_><UpperExtentOffset type="float">2</UpperExtentOffset><LowerExtentOffset type="float">3</LowerExtentOffset><isSpecifyParty_ type="bool">True</isSpecifyParty_>'+$slots+'<isSpecifyGuestParty_ type="bool">False</isSpecifyGuestParty_><partySaveBankNumber5_ value="-1" type="enum">SAVE_PLAYER_NONE</partySaveBankNumber5_><isNeedSetUserControlActor_ type="bool">'+($k -ne 0)+'</isNeedSetUserControlActor_><drawMenu_ type="bool">False</drawMenu_><toReleasePartyOverride_ type="bool">True</toReleasePartyOverride_><joinToBattle_ type="bool">False</joinToBattle_><noRefreshParty_ type="bool">False</noRefreshParty_>')
+  $group=New-TestNode 'Black.Sequence.Actor.SequenceActionChangeParty' ($isolated+'<isUseRayCheck_ type="bool">False</isUseRayCheck_><UpperExtentOffset type="float">2</UpperExtentOffset><LowerExtentOffset type="float">3</LowerExtentOffset><isSpecifyParty_ type="bool">True</isSpecifyParty_>'+$slots+'<isSpecifyGuestParty_ type="bool">False</isSpecifyGuestParty_><partySaveBankNumber5_ value="-1" type="enum">SAVE_PLAYER_NONE</partySaveBankNumber5_><isNeedSetUserControlActor_ type="bool">True</isNeedSetUserControlActor_><drawMenu_ type="bool">False</drawMenu_><toReleasePartyOverride_ type="bool">True</toReleasePartyOverride_><joinToBattle_ type="bool">False</joinToBattle_><noRefreshParty_ type="bool">False</noRefreshParty_>')
   $play=New-TestNode 'Black.Sequence.Action.Level.SequenceActionChangePlayer' ($isolated+'<playerBankNumber_ '+$saves[$k]+'</playerBankNumber_>')
-  # Back to Noctis, FFXV does it the other way round (chapter 13, worldshare_setup_load): the
-  # player first, then the party. With the party first he walked but did not attack, and the
-  # panel kept showing the other character.
-  if($k -eq 0){
-    Connect-Pins $from true_ $play in_
-    Connect-Pins $play out_ $group in_
-  }else{
-    Connect-Pins $from true_ $group in_
-    Connect-Pins $group started_ $play in_
-  }
+  Connect-Pins $from true_ $group in_
+  Connect-Pins $group started_ $play in_
   @{regroup=$regroup;group=$group;play=$play;ask=$ask;force=$force;begin=$begin;still=$still;last=$last;full=$full;lead=$lead;free=$free;event=$event;number=$number;request=$request;direct=$direct}
 })
 
@@ -532,7 +524,7 @@ foreach($k in 0..3){
   Assert-Links $take.direct in_ @($take.force.go)
   Assert-Links $take.last in_ @($take.still,$take.lead)
   Assert-Links $take.lead in_ @($take.free)
-  if($k -eq 0){Assert-Links $take.group in_ @($take.play)}else{Assert-Links $take.play in_ @($take.group)}
+  Assert-Links $take.play in_ @($take.group)
   $sent=$actual[[int]$take.event.objectIndex]
   $listens=$actual[519]
   if($sent.eventId_.fixid -ne $listens.eventId_.fixid -or $sent.arguments_.Arg0.value_.InnerText -ne "$k"){throw 'Wrong change event'}
