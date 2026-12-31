@@ -44,8 +44,10 @@ YOU BOTH NEED
 
 3. PLAY
 
-  a. Start the game with Launch Game in Flagrum. Load the spare save.
-     The Lucis Together lobby opens over the game. F8 opens and closes it.
+  a. Start the game with Launch Game in Flagrum. If that shows an API
+     error, use the shortcut described at the end of this file.
+     Load the spare save. The Lucis Together lobby opens over the game.
+     F8 opens and closes it.
   b. HOST: pick your network in the list. At home, pick your Wi-Fi or
      Ethernet. With Tailscale, pick the address that starts with 100.
      Click Host, then Copy invite. Send the code to your friend privately.
@@ -77,7 +79,18 @@ IF SOMETHING GOES WRONG
       Update the game in Steam, or verify its files there.
   "No script data"
       The mod is not loaded. Check that it is enabled in Flagrum and that
-      you started the game from Flagrum.
+      you started the game from Flagrum or with the shortcut below.
+  Launch Game in Flagrum shows an API error, or the mod does not load
+      Make a shortcut that starts the game with your mods:
+      1. Open Flagrum. In Task Manager, right-click Flagrum and choose
+         Open file location. You should see Flagrum.exe.
+      2. Right-click Flagrum.exe and create a shortcut on the desktop.
+      3. Right-click the shortcut > Properties. At the end of Target, after
+         any closing quote, add a space and --launch
+         Example:  "C:\Your folder\Flagrum.exe" --launch
+         Leave "Start in" as the folder that holds Flagrum.exe.
+      4. Close Flagrum and the game. From now on start the game with this
+         shortcut. The mod must stay enabled in Flagrum.
   "Waiting for player packets" or "Waiting for host packets"
       Your PCs cannot reach each other. Check the network the host picked.
       On the host's PC, open Windows Security > Firewall > Allow an app,
