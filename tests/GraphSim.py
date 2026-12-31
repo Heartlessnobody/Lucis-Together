@@ -32,7 +32,7 @@ class Sim:
         self.slots = {i: (0., 0., 0., 0.) for i, k in self.kind.items() if k == 'SequenceVariableVector' and i >= 1155}
         self.closed = {i: self.text(i, 'closed_') == 'True' for i, k in self.kind.items() if k == 'SequenceActionGate' and i >= 1155}
         self.party = {k: [100. + 10 * k, 73., 200. + 10 * k] for k in range(4)}
-        self.player = 0; self.battle = False; self.pending = False; self.changing = False; self.seen = set(); self.locked = False; self.current = 0; self.request_works = request_works; self.saving = True; self.world = 'LUCHIL_'; self.dark = False; self.land = 8. # seconds until the land is there, or None
+        self.player = 0; self.battle = False; self.pending = False; self.changing = False; self.seen = set(); self.locked = False; self.current = 0; self.request_works = request_works; self.saving = True; self.world = 'LUCHIL_'; self.dark = False; self.land = 8.; self.ground = 0.; self.weight = True # land: seconds until it is there, or None. ground: from when on there is any
         self.now = 0.; self.queue = []; self.count = itertools.count(); self.log = []; self.held = set(); self.steps = 0
         begin = [i for i, k in self.kind.items() if k == 'SequenceEventPlayerStarted' and i >= 1155]
         assert len(begin) == 1
@@ -157,13 +157,17 @@ class Sim:
             if self.links[i, 'rotation_']: # a companion, by itself
                 self.value(*self.one(i, 'rotation_')); assert who != self.player and who in self.party, 'placed the wrong character'; kind = 'place'
             else: # the trip to a friend
-                assert self.dark and not self.saving, 'left before the screen was dark and saving was off'; kind = 'go'
+                assert (self.dark or who != self.player or self.text(i, 'isUseRayCheck_') == 'True') and not self.saving, 'left before the screen was dark and saving was off'; kind = 'go'
                 if self.links[i, 'positionOffset_']: to = tuple(a + b for a, b in zip(to, self.value(*self.one(i, 'positionOffset_'))))
-            if who in self.party: self.party[who] = list(to[:3]); self.log.append((self.now, kind, who, to[:3]))
+            if kind == 'go' and who == self.player: assert not self.weight, 'the player would fall'
+            if kind == 'go' and self.text(i, 'isUseRayCheck_') == 'True': kind = 'down'; assert self.text(i, 'isForceCreateActor_EvenRayCheckNG_') == 'False'
+            if kind == 'down' and self.now < self.ground: pass # it leaves the player alone
+            elif who in self.party: self.party[who] = list(to[:3]); self.log.append((self.now, kind, who, to[:3]))
             self.fire(i, 'out_')
         elif k == 'SequenceActionSetAreaReStart':
             assert self.dark and not self.saving and self.text(i, 'isSetNewGame_') == self.text(i, 'isSetNewGamePlus_') == 'False'
             self.value(*self.one(i, 'valueRestartRotation_')); self.log.append((self.now, 'load', self.value(*self.one(i, 'valueRestartPosition_'))[:3]))
+        elif k == 'SequenceActionActorSetGravity': self.weight = self.text(i, 'gravityEnabled_') == 'True'; assert self.actor(*self.one(i, 'actor_')) == self.player; self.fire(i, 'out_')
         elif k == 'SequenceActionWaitTerrainLoading':
             assert pin == 'in_' and self.text(i, 'waitPackages_') == 'True'
             if self.land is not None: self.later(self.land, lambda: self.fire(i, 'finished_'))
@@ -181,7 +185,7 @@ class Sim:
         phase = self.tagged(INBOX)[0]; at = [i for i, v in self.slots.items() if v[3] == INBOX + phase]; assert len(at) == 1 and self.slots[at[0]][:3] == (0, IDLE, 0)
         self.slots[at[0]] = (float(x), float(y), float(z), float(INBOX + phase))
     def status(self):
-        phase, (features, party, who), _ = self.tagged(STATUS); assert features == 1147 + (256 if self.world == 'LUCHIL_' else 0), features
+        phase, (features, party, who), _ = self.tagged(STATUS); assert features == 2171 + (256 if self.world == 'LUCHIL_' else 0), features
         for tag in (POS, OWN, ROT, FACING, ECHO, INBOX): assert self.tagged(tag)[0] == phase, 'vectors out of step'
         who = int(who); played = [k for k in range(4) if who >> k & 1]
         return [k for k in range(4) if int(party) >> k & 1], played[0] if played else None, (who >> 4) - 1
@@ -254,21 +258,21 @@ def main(path):
     player, s.player = s.player, None; s.run(3); assert not s.held; s.player = player; s.run(1.2); a = s.tagged(POS)[0]; s.run(.1); assert s.tagged(POS)[0] != a and s.status()[1] == 0
     print('PASS a missing companion or player pauses commands, and both recover')
     # Going to a friend: the whole party is put there, once, in the dark and with saving off.
-    base = 1060000
+    base = 1060000; act = lambda s, t=0: [x[1:] for x in s.log if x[0] >= t and x[1] != 'free']
     for height in (-1000., 73.25, 1200.):
-        s = Sim(path); s.run(5.05); t = s.now; s.send(21930.5, base + height, 13750.25); s.step(); assert s.dark and not s.saving
-        s.send(5, base + 9, 5); s.step(); s.run(2); spot = (21930.5, height, 13750.25); want = [('go', 0, spot)]
-        assert [x for x in s.since(t) if x[0] != 'free'] == want; a = s.tagged(POS)[0]; s.run(.1); assert s.tagged(POS)[0] != a and s.dark
-        s.run(9); around = [('go', k, (spot[0] + x, height, spot[2] + z)) for k, x, z in ((3, 0, -1), (2, 0, 1), (1, -1, 0))]
-        assert [x for x in s.since(t) if x[0] != 'free'] == want * 2 + around and not s.dark and not s.saving, s.since(t)
-        s.send(1, base + 10, 1); s.step(); s.run(20); assert len([x for x in s.log if x[1] == 'go']) == 5; s.run(65); assert not s.dark and not s.saving
-        s.send(1, base + 10, 1); s.step(); s.run(12); assert len([x for x in s.log if x[1] == 'go']) == 10 and not s.dark
-    s = Sim(path); s.land = None; s.run(5.05); s.send(1, base + 10, 1); s.step(); s.run(85); assert s.dark; s.run(6); assert not s.dark and not s.saving, 'without land the screen stays dark'
-    s.land = 8.; s.send(1, base + 10, 1); s.step(); s.run(12); assert not s.dark and len([x for x in s.log if x[1] == 'go']) == 6
-    s = Sim(path); del s.party[1]; s.run(5.05); s.send(1, base + 10, 1); s.step(); s.run(12); assert not s.dark and len([x for x in s.log if x[1] == 'go']) == 4
-    s = Sim(path); s.run(5.05); s.send(21930.5, 1100073.25, 13750.25); s.step(); s.run(2); assert [x[1:] for x in s.log if x[1] != 'free'] == [('load', (21930.5, 73.25, 13750.25))] and s.dark; s.run(90); assert not s.dark and not s.saving
+        s = Sim(path); s.ground = 25.; s.run(5.05); spot = (21930.5, height, 13750.25); s.send(spot[0], base + height, spot[2]); s.step(); assert s.dark and not s.saving
+        s.send(5, base + 9, 5); s.step(); s.run(2); assert act(s) == [('go', 0, spot)] and not s.weight; a = s.tagged(POS)[0]; s.run(.1); assert s.tagged(POS)[0] != a and s.dark
+        s.run(25); got = act(s); assert got[1:] and set(got[1:]) == {('down', 0, spot)} and not s.weight and s.dark # on the ground, and waiting for the DLL
+        t = s.now; s.send(0, 999927); s.step(); around = [('go', k, (spot[0] + x, height, spot[2] + z)) for k, x, z in ((3, 0, -1), (2, 0, 1), (1, -1, 0))]
+        assert [x for x in act(s, t) if x[0] == 'go'] == around and s.weight and not s.dark and not s.saving; s.run(4); n = len(act(s)); s.run(10); assert len(act(s)) == n
+        s.send(1, base + 10, 1); s.step(); s.run(20); assert len(act(s)) == n; s.run(45); s.send(1, base + 10, 1); s.step(); s.run(3); assert len(act(s)) == n + 1 and s.dark
+    for land in (8., None): # no ground at all
+        s = Sim(path); s.land = land; s.ground = 1e9; s.run(5.05); s.send(1, base + 10, 1); s.step(); s.run(85); assert s.dark and not s.weight; s.run(6); assert not s.dark and s.weight and not s.saving, 'without land the screen stays dark'
+    s = Sim(path); s.run(5.05); s.send(21930.5, 1100073.25, 13750.25); s.step(); s.run(2); assert act(s) == [('load', (21930.5, 73.25, 13750.25))] and s.dark; s.run(20); s.send(0, 999927); s.step(); assert not s.dark and not s.saving and len(act(s)) == 1; s.run(90); assert len(act(s)) == 1
+    s = Sim(path); s.run(5.05); s.send(21930.5, 1100073.25, 13750.25); s.step(); s.run(95); assert not s.dark and not s.saving and len(act(s)) == 1
+    s = Sim(path); s.run(5.05); s.send(0, 999927); s.step(); assert act(s) == [] and not s.dark # after the script itself was loaded anew
     for state in ('battle', 'changing'): s = Sim(path); s.run(5.05); setattr(s, state, True); s.send(1, base + 10, 1); s.step(); s.run(2); assert s.saving and not s.dark and not [x for x in s.log if x[1] == 'go']
-    print('PASS going to a friend: exact spot, the party around the player, once, dark until the land is there, saving off, never in battle or during a switch, and the screen returns if no land comes')
+    print('PASS going to a friend: exact spot, held up until there is ground, the party around the player, once, saving off, never in battle or during a switch, and the screen returns if no land comes')
     s = Sim(path); s.run(5.05); s.send(0, 999925); s.step(); assert not s.saving; s.send(0, 999926); s.step(); assert s.saving
     print('PASS saving is blocked and allowed on request')
     class Away(Sim):

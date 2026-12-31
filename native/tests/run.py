@@ -116,8 +116,8 @@ def singles():
         'olddirect': Game('olddirect', 'Mode=swap', '--seconds', 125, '--walk', 0, '--mod2', 1, '--features', 11),
         'leave': Game('leave', 'Mode=leave\nHeldKey=1', '--seconds', 250, '--walk', 0, '--mod2', 1, '--leave', 80, '--stuck', 130, '--undo', 1),
         'leave1': Game('leave1', 'Mode=leave', '--seconds', 45, '--walk', 0, '--leave', 60, '--stuck', 130),
-        'go': Game('go', 'Mode=go', '--seconds', 260, '--walk', 0, '--mod2', 1, '--features', 1403),
-        'go-stuck': Game('go-stuck', 'Mode=go', '--seconds', 375, '--walk', 0, '--mod2', 1, '--features', 1403, '--refuse', 2),
+        'go': Game('go', 'Mode=go', '--seconds', 290, '--walk', 0, '--mod2', 1, '--features', 2427),
+        'go-stuck': Game('go-stuck', 'Mode=go', '--seconds', 390, '--walk', 0, '--mod2', 1, '--features', 2427, '--refuse', 2),
         'absent': Game('absent', 'Mode=swap', '--seconds', 80, '--walk', 0, '--mod2', 1, '--party', 11),
         'oldmod': Game('oldmod', 'Mode=swap', '--seconds', 14, '--walk', 0),
         'moves1': Game('moves1', 'Mode=moves', '--seconds', 72, '--walk', 0),
@@ -208,7 +208,7 @@ def changed():
     h.done(); j.done(); settled('a quest screen gives the joiner Noctis back: he gets Gladio again', h, j, (0, 1)); check('Playing Noctis' in j.log.split('Playing Gladiolus')[1], 'the joiner really was Noctis for a moment'); follows(h, j, 'after the quest screen')
     h = Game('mixed-host', 'Mode=host\nCharacter=ignis\nInvite=' + INVITE, '--seconds', 40, *new); j = Game('mixed-join', 'Mode=join\nInvite=' + INVITE, '--seconds', 40, '--seed', 2)
     h.done(); j.done(); check(cast(h) == (3, 1) and cast(j) == (1, 0), 'a joiner with the 1.9.1 mod still links with a host on 2.0'); follows(h, j, 'mixed mods')
-go = [*new, '--features', 1403]
+go = [*new, '--features', 2427]
 def trip(name, seconds, hostArgs, joinArgs): # the joiner starts later than the host
     h = Game(name + '-host', 'Mode=host\nInvite=' + INVITE, '--seconds', seconds + 22, '--at-x', 20900, '--at-z', 13800, '--walk', 0, *hostArgs)
     j = Game(name + '-join', 'Mode=join\nInvite=' + INVITE, '--seconds', seconds, '--seed', 2, '--title', 14, '--walk', 0, *joinArgs); h.done(); j.done(); print('     ' + '\n     '.join(re.findall(r'TRAVEL.*|Joined before.*|Friend found before.*', j.log))); return h, j
@@ -216,15 +216,15 @@ def travel():
     """The second player joins at the main menu, loads a save far away, and is taken to the host."""
     h, j = trip('title', 60, go, go)
     check('Friend found before a save is loaded' in j.log and 'Friend is in a menu or loading' in h.log, 'main menu: both games see each other before the save is loaded')
-    check(j.end['trips'] == 1 and 'WENT 0 21000.00 73.2' in j.text and 'PLAYING' not in j.text.split('WENT')[0], 'main menu: taken to the host once, and before becoming Gladio')
+    check(j.end['trips'] == 1 and 'WENT 1 21000.00 73.2' in j.text and j.text.count('SHOWN') == 1 and 'PLAYING' not in j.text.split('WENT')[0], 'main menu: taken to the host once, and before becoming Gladio')
     check(j.end['saving'] == 0 and j.end['blocks'] >= 2, 'main menu: saving is off, and switched off again after the trip'); settled('after the trip', h, j, (0, 1)); follows(h, j, "host's Gladio"); follows(j, h, "joiner's Noctis")
 def detour():
-    h, j = trip('title-again', 165, [*new], [*go, '--refuse', 1]) # the host has alpha 5
-    check(j.end['trips'] == 1 and 'WENT 1 ' in j.text and 'was not moved' in j.log, 'if the first way does nothing the area is loaded anew, and an alpha 5 host works'); settled('after the second try', h, j, (0, 1))
-    h, j = trip('title-fall', 165, go, [*go, '--refuse', 3]); check(j.end['trips'] == 1 and 'WENT 1 ' in j.text and 'fell through' in j.log, 'a player who falls because no land loaded is taken there the second way'); settled('after the fall', h, j, (0, 1))
+    h, j = trip('title-again', 330, [*new], [*go, '--refuse', 1]) # the host has alpha 5
+    check(j.end['trips'] == 1 and 'WENT 0 ' in j.text and 'was not moved' in j.log, 'if the area is not loaded anew the player is moved, and an alpha 5 host works'); settled('after the second try', h, j, (0, 1))
+    h, j = trip('title-anew', 85, go, [*go, '--refuse', 3]); check(j.end['trips'] == 1 and 'WENT 1 ' in j.text and j.end['saving'] == 0, 'the trip also works if the script is loaded anew with the area'); settled('after the script came back', h, j, (0, 1))
 def refused():
-    h, j = trip('title-fail', 380, go, [*go, '--refuse', 2]); check(j.end['trips'] == 0 and j.end['saving'] == 1 and 'TRAVEL FAILED' in j.log and cast(j) == (1, 0) and not j.end['violations'], 'if no way works, saving is back on and the player plays on as Gladio')
-    h, j = trip('title-story', 45, [*new, '--features', 1147], go); check(j.end['blocks'] == 0 and 'story area' in j.log and cast(j) == (1, 0), 'nobody is taken into a story area')
+    h, j = trip('title-fail', 420, go, [*go, '--refuse', 2]); check(j.end['trips'] == 0 and j.end['saving'] == 1 and 'TRAVEL FAILED' in j.log and cast(j) == (1, 0) and not j.end['violations'], 'if no way works, saving is back on and the player plays on as Gladio')
+    h, j = trip('title-story', 45, [*new, '--features', 2171], go); check(j.end['blocks'] == 0 and 'story area' in j.log and cast(j) == (1, 0), 'nobody is taken into a story area')
     h, j = trip('title-old', 45, go, [*new]); check(j.end['blocks'] == 0 and cast(j) == (1, 0), 'the alpha 5 mod never gets the command')
 def interop():
     for role in ('join', 'host'): # shipped C# link as the other player

@@ -234,8 +234,8 @@ $echo=New-VectorSlot
 # Status vector, tag 6817421. X: feature bits. Y: party members present, one bit
 # each. Z: the controlled member's bit, plus 16 * (1 + the companion's number).
 # Feature bits: 1 = place command, 2 = character swap, 8 = the companion's rotation, tag 6917421,
-# 64 = the save block, 1024 = the two go commands. 256 is added at run time on the main map (Leide, Duscae and Cleigne).
-$features=1147
+# 64 = the save block, 2048 = the go commands. 256 is added at run time on the main map (Leide, Duscae and Cleigne).
+$features=2171
 $status=New-VectorSlot
 $world=New-VectorSlot
 $map=New-TestNode 'Black.Sequence.Action.WorldMap.SequenceActionGetWorldMapType' $isolated
@@ -298,6 +298,7 @@ $controlLow=New-Threshold 999899 $true
 $controlHigh=New-Threshold 999930 $false
 $guardCmp=New-CommandComparison 999925
 $allowCmp=New-CommandComparison 999926
+$shownCmp=New-CommandComparison 999927
 $askCmp=@(foreach($k in 0..3){New-CommandComparison (999900+$k)})
 $forceCmp=@(foreach($k in 0..3){New-CommandComparison (999905+$k)})
 $fullCmp=@(foreach($k in 0..3){New-CommandComparison (999920+$k)})
@@ -317,14 +318,18 @@ if($stock.type -ne 'Black.Sequence.Action.Actor.SequenceActionActorSetTransform'
 $placeProps=($stock.ChildNodes|Where-Object {$_.LocalName -notin 'in_','out_','actor_','position_','rotation_'}|ForEach-Object {$_.OuterXml}) -join ''
 $placeProps=$placeProps.Replace('isUseRayCheck_ type="bool">False','isUseRayCheck_ type="bool">True').Replace('isForceCreateActor_EvenRayCheckNG_ type="bool">True','isForceCreateActor_EvenRayCheckNG_ type="bool">False')
 
-# Above 1040000 a command takes this player to an absolute X/Z on the main map. The height is
-# Y - 1060000, or Y - 1100000 for the second way. This is how a second player gets to the host. It works like the game's own way
-# back to a distant Regalia: go dark, move the player, wait for the land there, put the player
-# down once more, and show the game again. The second way, only for when the first fails, loads the
-# whole area anew, as when FFXV returns the party to a dungeon's entrance. That took over 30 seconds,
-# and FFXV did not come back when a second one was started before the first had ended.
-# The friend's own story state stays loaded. Saving is blocked first and stays blocked, so that
-# their save stays as it was until they load one again. Only command 999926 allows it.
+# Above 1040000 a command takes this player to an absolute X/Z on the main map. This is how a second
+# player gets to the host. The friend's own story state stays loaded. Saving is blocked first and stays
+# blocked, so that their save stays as it was until they load one again. Only command 999926 allows it.
+# There are two ways, each with its own height base. Command 999927 ends both: the DLL has seen the
+# player stand on ground, so the game is shown again.
+# 1100000: loads the area anew around the player, as when FFXV returns the party to a dungeon's
+# entrance. FFXV holds the player until there is ground. A second one started before the first had
+# ended left FFXV on its loading screen, so the DLL waits for minutes if it must.
+# 1060000: for when the first way fails. Moves the player as FFXV does when it takes them back to a
+# distant Regalia, waits for the land, and then looks for ground every 3 seconds. The land may be a
+# dungeon that the wait does not know of, so gravity is off until the end. Without that the player
+# fell through the world in a live run.
 $goCmp=New-Threshold 1040000 $true
 function New-SaveBlock {New-TestNode 'Black.Sequence.Action.Save.SequenceActionForbidAutoSave' ($isolated+'<notForbidFastTravel_ type="bool">False</notForbidFastTravel_><notForbidSaveAnyWhere_ type="bool">False</notForbidSaveAnyWhere_><onlyForbidReturnCamp_ type="bool">False</onlyForbidReturnCamp_><forbidType_ value="0" type="enum">TYPE_DEFAULT</forbidType_>')}
 $block=New-SaveBlock
@@ -341,13 +346,18 @@ Connect-Pins $goStill true_ $goOnce activateAndClose_
 $fade='<interpMode_ value="2" type="enum">IM_SPLINE</interpMode_><time_ type="float">0.666</time_><color_ type="Color">0,0,0,1</color_><forceAtPause_ type="bool">False</forceAtPause_><fadeSound_ value="0" type="enum">NONE_SOUND_FADE</fadeSound_>'
 $dark=New-TestNode 'Black.Sequence.ScreenEffect.SequenceActionColorFadeOut' ($isolated+$fade)
 $light=New-TestNode 'Black.Sequence.ScreenEffect.SequenceActionColorFadeIn' ($isolated+$fade)
-# Whichever comes first shows the game again: the player stands there, or 90 seconds have passed.
-# The next trip can start only after those 90 seconds, so that no old timer cuts it short.
+# After 90 seconds the script shows the game again in any case, and only then takes another trip, so
+# that no old timer cuts one short.
 $goShow=New-ControlGate $true
+$goEnd=New-ControlGate $true
+$goHold=New-ControlGate $true
+$shown=New-ControlGate $false
 $goFail=New-Delay 90
 Connect-Pins $goShow out_ $light in_
-Connect-Pins $goFail out_ $goShow activateAndClose_
+foreach($gate in $goShow,$goEnd){Connect-Pins $goFail out_ $gate activateAndClose_}
 Connect-Pins $goFail out_ $goOnce open_
+Connect-Pins $shown out_ $light in_
+foreach($gate in $goShow,$goEnd){Connect-Pins $shown out_ $gate activateAndClose_}
 # Keep the target before the one-shot inbox moves on, then let the screen go dark.
 $goAnew=New-Branch (New-Threshold 1080000 $true) out_
 $goWays=@(foreach($base in 1060000,1100000){
@@ -367,22 +377,36 @@ $goLoad=New-TestNode 'Black.Sequence.Action.Level.SequenceActionSetAreaReStart' 
 Connect-Pins $goWays[1].pause out_ $goLoad in_
 Connect-Pins $goSpot get_ $goLoad valueRestartPosition_
 Connect-Pins $rotation vector_ $goLoad valueRestartRotation_
-$goRest=New-Delay 1
-function New-Move([bool]$teleport,[bool]$ground,[string]$turn) {
-  $props=$isolated+'<entityGroupFlag_ type="bool">False</entityGroupFlag_><isTeleportCamera_ type="bool">'+$teleport+'</isTeleportCamera_><affectRotTypeForTargetActorPin_ '+$turn+'</affectRotTypeForTargetActorPin_><isUseRayCheck_ type="bool">False</isUseRayCheck_><isForceCreateActor_EvenRayCheckNG_ type="bool">True</isForceCreateActor_EvenRayCheckNG_><upperRayOffset type="float">2</upperRayOffset><lowerRayOffset type="float">3</lowerRayOffset><bRayCastShiftBlockCollision_ type="bool">False</bRayCastShiftBlockCollision_><isRaycastBGOnly_ type="bool">False</isRaycastBGOnly_><waitCollisionAfterSetTrans_ type="bool">'+$ground+'</waitCollisionAfterSetTrans_><isAffectRotYTargetActorPin_ type="bool">False</isAffectRotYTargetActorPin_><isWorldRotationOffset_ type="bool">False</isWorldRotationOffset_><isMoveToTargetActorScene_ type="bool">False</isMoveToTargetActorScene_><rotatePositionOffsetWithTargetActorRotation type="bool">False</rotatePositionOffsetWithTargetActorRotation>'
+$goAgain=New-Delay 3
+function New-Move([bool]$teleport,[bool]$ground,[string]$turn,[bool]$check=$false) {
+  $props=$isolated+'<entityGroupFlag_ type="bool">False</entityGroupFlag_><isTeleportCamera_ type="bool">'+$teleport+'</isTeleportCamera_><affectRotTypeForTargetActorPin_ '+$turn+'</affectRotTypeForTargetActorPin_><isUseRayCheck_ type="bool">'+$check+'</isUseRayCheck_><isForceCreateActor_EvenRayCheckNG_ type="bool">'+(!$check)+'</isForceCreateActor_EvenRayCheckNG_><upperRayOffset type="float">2</upperRayOffset><lowerRayOffset type="float">3</lowerRayOffset><bRayCastShiftBlockCollision_ type="bool">False</bRayCastShiftBlockCollision_><isRaycastBGOnly_ type="bool">False</isRaycastBGOnly_><waitCollisionAfterSetTrans_ type="bool">'+$ground+'</waitCollisionAfterSetTrans_><isAffectRotYTargetActorPin_ type="bool">False</isAffectRotYTargetActorPin_><isWorldRotationOffset_ type="bool">False</isWorldRotationOffset_><isMoveToTargetActorScene_ type="bool">False</isMoveToTargetActorScene_><rotatePositionOffsetWithTargetActorRotation type="bool">False</rotatePositionOffsetWithTargetActorRotation>'
   $move=New-TestNode $stock.type $props
   Connect-Pins $goSpot get_ $move position_
   return $move
 }
 $goThere=New-Move $true $true 'value="0" type="enum">ROT_NONE'
-$goDown=New-Move $true $false 'value="0" type="enum">ROT_NONE'
+$goDown=New-Move $true $false 'value="0" type="enum">ROT_NONE' $true
 foreach($move in $goThere,$goDown){Connect-Pins $pc actor_ $move actor_}
 $goLand=New-TestNode 'Black.Sequence.Action.WorldMap.SequenceActionWaitTerrainLoading' ($isolated+'<waitCurve_ type="bool">True</waitCurve_><waitFoliage_ type="bool">False</waitFoliage_><waitPackages_ type="bool">True</waitPackages_>')
-Connect-Pins $goWays[0].pause out_ $goThere in_
+function New-Gravity([bool]$on){
+  $node=New-TestNode 'Black.Sequence.Actor.SequenceActionActorSetGravity' ($isolated+'<gravityEnabled_ type="bool">'+$on+'</gravityEnabled_><gravityAcceleration_ type="float">9.8</gravityAcceleration_>')
+  Connect-Pins $pc actor_ $node actor_
+  return $node
+}
+$goFloat=New-Gravity $false
+$goWeigh=New-Gravity $true
+foreach($gate in $goEnd,$goHold){Connect-Pins $goWays[0].keep out_ $gate open_}
+Connect-Pins $goWays[0].pause out_ $goFloat in_
+Connect-Pins $goFloat out_ $goThere in_
 Connect-Pins $goThere out_ $goLand in_
-Connect-Pins $goLand finished_ $goDown in_
+Connect-Pins $goLand finished_ $goHold in_
+Connect-Pins $goHold out_ $goDown in_
+Connect-Pins $goDown out_ $goAgain in_
+Connect-Pins $goAgain out_ $goHold in_
+Connect-Pins $goEnd out_ $goHold activateAndClose_
+Connect-Pins $goEnd out_ $goWeigh in_
 # The party stands around the player, as when the game returns it to a dungeon's entrance.
-$last=$goDown
+$last=$goWeigh
 $goParty=@(foreach($spot in @('actorIgnisPin_','0 0 -1'),@('actorPromptoPin_','0 0 1'),@('actorGladiolusPin_','-1 0 0')){
   $offset=[int[]]($spot[1] -split ' ')
   $move=New-Move $false $false 'value="1" type="enum">ROT_Y'
@@ -392,8 +416,6 @@ $goParty=@(foreach($spot in @('actorIgnisPin_','0 0 -1'),@('actorPromptoPin_','0
   $last=$move
   $move
 })
-Connect-Pins $last out_ $goRest in_
-Connect-Pins $goRest out_ $goShow activateAndClose_
 
 # One lane per possible companion. Only one lane loops at a time. Telemetry keeps
 # running while the player changes character.
@@ -491,7 +513,7 @@ function New-Phase($phase) {
       $from=$isTake;$pin='false_'
     }
   }
-  foreach($save in @($guardCmp,$block,'forbid_'),@($allowCmp,$allow,'permit_')){
+  foreach($save in @($guardCmp,$block,'forbid_'),@($allowCmp,$allow,'permit_'),@($shownCmp,$shown,'in_')){
     $isSave=New-Branch $save[0] out_
     Connect-Pins $from $pin $isSave in_
     Connect-Pins $isSave true_ $save[1] $save[2]
@@ -606,11 +628,15 @@ Assert-Links $goOnce open_ @($goFail)
 Assert-Links $goBlock forbid_ @($goWays.keep)
 Assert-Links $goLoad in_ @($goWays[1].pause)
 Assert-Links $goLoad valueRestartPosition_ @($goSpot)
-Assert-Links $goThere in_ @($goWays[0].pause)
+Assert-Links $goFloat in_ @($goWays[0].pause)
+Assert-Links $goThere in_ @($goFloat)
 Assert-Links $goLand in_ @($goThere)
-Assert-Links $goDown in_ @($goLand)
-Assert-Links $goShow activateAndClose_ @($goFail,$goRest)
-Assert-Links $light in_ @($goShow)
+Assert-Links $goDown in_ @($goHold)
+Assert-Links $goEnd activateAndClose_ @($goFail,$shown)
+Assert-Links $goWeigh in_ @($goEnd)
+foreach($node in $goFloat,$goWeigh){Assert-Links $node actor_ @($pc)}
+Assert-Links $goShow activateAndClose_ @($goFail,$shown)
+Assert-Links $light in_ @($goShow,$shown)
 if($actual[[int]$allow.objectIndex].SelectNodes('permit_/connections_/reference').Count -ne 8){throw 'Only the eight lanes may allow saving again'}
 foreach($move in @($goThere,$goDown)+$goParty){Assert-Links $move position_ @($goSpot)}
 foreach($move in $goThere,$goDown){Assert-Links $move actor_ @($pc)}

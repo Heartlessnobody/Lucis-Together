@@ -135,18 +135,18 @@ static int trips() {
     const auto wait = [&](int n) { for (int i = 0; i < n; i++) { t += 100; if (v.tick(s, t, d)) return true; } return false; };
     CHECK(!wait(100) && v.offered(s) && !v.pending());        // never by itself
     v.ask(); s.friendBusy = true; CHECK(!wait(300) && v.note(t)); s.friendBusy = false; s.live = false; CHECK(!wait(300)); s.live = true; CHECK(wait(200));
-    CHECK(d[0] == peer[0] && d[2] == peer[2] && std::fabs(d[1] - 1060000 - 290) < .2f && Travel::onMap(d[0], d[2]));
+    CHECK(d[0] == peer[0] && d[2] == peer[2] && std::fabs(d[1] - 1100000 - 290) < .2f && Travel::onMap(d[0], d[2]));
     v.sent(d[1], t); CHECK(v.going() && v.moved() && !wait(20)); std::memcpy(me, peer, 12); me[1] = 290; CHECK(!wait(300) && v.going()); // hangs in the air: no ground yet
-    me[1] = 289.77f; CHECK(wait(30) && d[1] == Travel::Guard && !v.pending() && v.trips() == 1 && v.landed());
+    me[1] = 289.77f; CHECK(wait(30) && d[1] == Travel::Shown && !v.pending() && v.trips() == 1 && v.landed()); v.sent(d[1], t); CHECK(wait(1) && d[1] == Travel::Guard);
     while (v.guarding()) v.sent(Travel::Guard, t);
     CHECK(!wait(100) && !v.offered(s));                       // already there
     peer[0] = 23293;
     v.ask(); s.theirs = Where::Elsewhere; CHECK(!v.offered(s) && !wait(50) && v.note(t) && !v.holding() && v.pending()); CHECK(!wait(700) && !v.pending()); // gives up after a minute
     s.theirs = Where::Unknown; peer[0] = 0; CHECK(!v.offered(s)); peer[0] = 23293; CHECK(v.offered(s)); s.mine = Where::Elsewhere; CHECK(!v.offered(s)); s.mine = Where::Map;
     v.ask(); int n = 0; for (int i = 0; i < 40; i++) { peer[1] += 1; if (wait(1)) n++; } CHECK(!n); CHECK(wait(120)); // waits for a jumping friend, but not for ever
-    v = Travel{}; me[0] = 21930; v.ask(); CHECK(wait(200)); const float x = d[0]; v.sent(d[1], t); CHECK(!wait(900) && wait(60) && d[0] == x && std::fabs(d[1] - 1100000 - peer[1] - .25f) < .2f); v.sent(d[1], t); // not moved: the other way
-    CHECK(!wait(2390) && wait(20) && d[1] == Travel::Allow && !v.moved() && !v.pending()); // never left: saving is allowed again
-    v = Travel{}; me[0] = 21930; v.ask(); CHECK(wait(200)); v.sent(d[1], t); std::memcpy(me, peer, 12); for (int i = 0; i < 300; i++) { me[1] -= 3; CHECK(!wait(1)); } CHECK(!wait(600) && wait(80) && d[1] > 1090000); // fell: the other way
+    v = Travel{}; me[0] = 21930; v.ask(); CHECK(wait(200)); const float x = d[0]; v.sent(d[1], t); CHECK(!wait(2390) && wait(60) && d[0] == x && std::fabs(d[1] - 1060000 - peer[1] - .25f) < .2f); v.sent(d[1], t); // not moved: the other way
+    CHECK(!wait(990) && wait(20) && d[1] == Travel::Shown && !v.moved() && !v.pending()); v.sent(d[1], t); CHECK(wait(1) && d[1] == Travel::Allow); // never left: saving is allowed again
+    v = Travel{}; me[0] = 21930; v.ask(); CHECK(wait(200)); v.sent(d[1], t); std::memcpy(me, peer, 12); me[1] = -500; for (int i = 0; i < 300; i++) { me[1] -= 3; CHECK(!wait(1)); } CHECK(!wait(2000) && wait(150) && d[1] < 1080000); // fell: the other way
     s.able = false; v = Travel{}; v.ask(); CHECK(!wait(40) && !v.pending());
     return 0;
 }
