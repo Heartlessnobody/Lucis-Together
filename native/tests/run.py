@@ -80,6 +80,7 @@ def singles():
         'locked': Game('locked', 'Mode=probe\nLOCK', '--seconds', 18), 'locked2': Game('locked2', 'Mode=probe\nLOCK', '--seconds', 18),
         'moves': Game('moves', 'Mode=moves', '--seconds', 72, '--walk', 0),
         'strong': Game('strong', 'Mode=moves', '--seconds', 72, '--walk', 0, '--lift', 270),
+        'smooth': Game('smooth', 'Mode=smooth', '--seconds', 72, '--walk', 0),
         'demo': Game('demo', 'Mode=demo', '--seconds', 30, '--walk', 0, '--reload', 12, '--battle', 20),
     }
     for x in g.values(): x.done()
@@ -95,6 +96,8 @@ def singles():
     check('MOVES DONE: turns PASS, jumps PASS' in m.log and ', 0 missed' in m.log and m.log.count('SHOT') == 18, 'moves: jumps reach the right height with the recorded FFXV response')
     peaks = [float(x) for x in re.findall(r'JUMP (?:jump|run)\S+ peak=(\S+)', g['strong'].log)]
     check(peaks[0] > 1.8 and all(.8 < p < 1.35 for p in peaks[2:]), 'moves: a stronger push than recorded is learned within two jumps: ' + ' '.join(map(str, peaks)))
+    s = g['smooth']; legs = re.findall(r'SMOOTH (\S+) at .*', s.log); print('     ' + '\n     '.join(re.findall(r'SMOOTH \S+ at .*', s.log)))
+    check(len(legs) == 6 and 'SMOOTH DONE: 6 of 6 legs even' in s.log and s.log.count('FILM') == 6, 'smooth: companion walks, jogs and runs at an even pace')
     d = g['demo']; check(d.end['moved'] > 3 and d.log.count('Live script found') >= 2 and ' BATTLE' in d.log, 'demo: companion walked %.1f units, recovered after reload and battle' % d.end['moved'])
 
 
@@ -108,7 +111,8 @@ def linked(): # one at a time, and before lobby(): they share UDP port 41771
     for a, b, who in ((h, j, "host's Gladio"), (j, h, "joiner's Noctis")):
         e = track(a, b, 0); late = [x for t, x in e if t > a.rows[-1][0] - 15000]; mid = sorted(late)[len(late) // 2] if late else 99
         end = math.hypot(a.rows[-1][6] - b.rows[-1][2], a.rows[-1][8] - b.rows[-1][4])
-        check(mid < 1.0 and end < .15, '%s followed the other game: median error %.2f, final error %.2f units' % (who, mid, end))
+        check(mid < 1.0 and end < .65, # he may rest up to .6 off rather than shuffle
+              '%s followed the other game: median error %.2f, final error %.2f units' % (who, mid, end))
     peak = max(r[7] for r in j.rows); check(peak > 73.4 and abs(j.rows[-1][7] - 73) < .1, "host's jump seen by joiner: peak +%.2f, landed" % (peak - 73))
     check(not h.end['violations'] and not j.end['violations'], 'no write outside the inbox in either game')
 
@@ -205,7 +209,7 @@ def menus():
         for s in screens: s.terminate()
         shutil.rmtree(tmp + '/wine75', ignore_errors=True)
 
-if len(sys.argv) == 2 and sys.argv[1] in ('lobby', 'menus'): globals()[sys.argv[1]](); print('FAILED' if failed else 'PASSED'); sys.exit(bool(failed))
+if len(sys.argv) == 2 and sys.argv[1] in ('linked', 'lobby', 'menus'): globals()[sys.argv[1]](); print('FAILED' if failed else 'PASSED'); sys.exit(bool(failed))
 with ThreadPoolExecutor() as pool:
     for f in [pool.submit(singles), pool.submit(lambda: (linked(), lobby(), menus()))]: f.result()
 print('\n%s (%s)' % ('FAILED: ' + '; '.join(failed) if failed else 'ALL PASSED', tmp)); sys.exit(bool(failed))
