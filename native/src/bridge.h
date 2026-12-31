@@ -63,7 +63,7 @@ class Bridge {
     int seq_, refresh_, verified_, commands_, misses_, demoStart_;
     int64_t previous_, lastReport_; bool wasLinked_, wasBattle_;
     Pose last_; int64_t beatAt_, stalledAt_; bool placed_, wasAway_; // last_: what the friend was told last. placed_: the friend has sent a real position
-    Travel travel_; std::atomic<bool> asked_; Where where_; bool early_; int goLeg_, goAt_; // early_: joined before a save was loaded
+    Travel travel_; std::atomic<bool> asked_; Where where_; bool early_, fresh_; int goLeg_, goAt_; // early_: joined before a save was loaded
     float anchor_[3], target_[3]; bool trace_; Smooth smooth_;
     int step_, stepAt_; float want_, topUp_; int topAt_, upAt_, downAt_; bool turnsOk_, jumpsOk_;
     int swapStep_, swapAt_, swaps_, pairs_, spots_, tried_, toward_; int swapShot_, taken_, goShown_; LeaveTest leave_; float away_[2];
@@ -286,7 +286,7 @@ class Bridge {
     void hello(int64_t t) {
         if (t - beatAt_ < 100) return;
         beatAt_ = previous_ = t; Pose p{}; p.ms = t; link_->me.wants = Info::Away; link_->where = Where::Title; link_->exchange(p);
-        View v = status.get(); const bool live = link_->connected();
+        View v = status.get(); const bool live = link_->connected(); v.fresh = fresh_;
         if (link_->friendKnown) std::memcpy(v.friendName, link_->other.name, sizeof v.friendName);
         if (v.live == live && (v.state == State::Title) == live) { if (live) status.set(v); return; }
         if (live) { log("Friend found before a save is loaded"); v.state = State::Title; } else if (v.state == State::Title) v.state = State::Searching;
@@ -533,20 +533,21 @@ public:
         mode_ = mode; link_ = link; demo_ = Motion{}; roam_ = Roam{}; canPlace_ = facing_ = false; chain_ = short_ = false; previous_ = -1000; lastReport_ = 0; ownTag_ = TagHost;
         ready_ = havePending_ = wasLinked_ = wasBattle_ = placed_ = wasAway_ = false; last_ = Pose{}; beatAt_ = stalledAt_ = 0;
         seq_ = refresh_ = verified_ = commands_ = misses_ = demoStart_ = 0; stop_ = false;
-        travel_ = Travel{}; asked_ = false; where_ = Where::Unknown; canGo_ = false; early_ = mode == Mode::Join && title; goLeg_ = goAt_ = goShown_ = 0; taken_ = Roster::Unknown;
+        travel_ = Travel{}; asked_ = false; where_ = Where::Unknown; canGo_ = false; early_ = mode == Mode::Join && title; fresh_ = false; goLeg_ = goAt_ = goShown_ = 0; taken_ = Roster::Unknown;
         wait(State::Searching);
     }
     void startAll() { start(Mode::Swap, nullptr, true); chain_ = true; }
     void startShort() { start(Mode::Swap, nullptr, true); short_ = true; } // two changes with Noctis following, then the player walks out as Gladio
     void stop() { stop_ = true; }
+    bool passed() const { return mode_ == Mode::Probe && verified_ >= 100; }
     void run() {
         const int64_t began = now(); bool found = false;
         while (!stop_) {
             if (scan() && confirm()) {
                 if (stop_) break;
-                found = true; travel_.found(); log("Live script found (%s)", modded_ ? "mod 2.0" : own_.tag == TagHost ? "Noctis" : "Gladio"); if (modded_ || own_.tag == TagHost) leave_.loaded(seq_); else leave_.joined(seq_); follow(); pause(500);
+                found = true; fresh_ = false; travel_.found(); log("Live script found (%s)", modded_ ? "mod 2.0" : own_.tag == TagHost ? "Noctis" : "Gladio"); if (modded_ || own_.tag == TagHost) leave_.loaded(seq_); else leave_.joined(seq_); follow(); pause(500);
             } else {
-                if (early_) { early_ = false; log("Joined before a save was loaded"); travel_.ask(); }
+                if (early_) { early_ = false; fresh_ = true; log("Joined before a save was loaded"); travel_.ask(); }
                 if (!found && now() - began > 30000 && !(link_ && link_->connected())) wait(State::NoScript);
                 pause(3000);
             }

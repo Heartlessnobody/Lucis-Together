@@ -36,6 +36,22 @@ To remove it, close the game and delete `dinput8.dll` and the `LucisTogether*` f
 
 The mod reports the party, the player and the companion in a status vector (tag 6817421), and the companion's rotation in another (tag 6917421). Five groups of inbox commands, each plus the game's player number, ask for a character (999900), change to one directly (999905), pick the companion (999910), send the game's own switch event (999915) or make the full change (999920). FFXV ignored the first in every live test, so the DLL uses it only with an older 2.0 script. "Changing character" below gives the order it tries them in.
 
+## Playing in the host's story
+
+Not run in the real game yet. It works between two copies of the stand-in game, see `story` in `tests/run.py`.
+
+- A player who joins at the main menu asks for the host's story. The host is asked first, and nothing is sent before the host chooses **Send a copy**.
+- The host's newest save file is copied over the session's connection. Each packet is signed with the invite's key, and the whole file is checked by its SHA-256. It is not encrypted, so use a home network or a VPN such as Tailscale, which encrypts.
+- The joiner then agrees to a restart. FFXV closes, and Flagrum starts it again with `USERPROFILE` set to `%USERPROFILE%\LucisTogether`. FFXV looks for its saves below that folder, so it finds only the host's. The player's settings and keys are copied there once. No function is hooked and no code is changed.
+- The next ordinary start knows nothing of this and opens the player's own saves.
+- The player's own save files are only read, to make a backup in the `LucisTogether` folder once a day. While the co-op folder is in use, the DLL checks every ten seconds that none of them changed and warns if one did.
+- Steam Cloud must be off for FFXV on the joiner's PC. With it on, FFXV may take the player's own saves from Steam. The DLL reads that setting through Steam's public interface, refuses while it is on, and never changes it.
+- **Newest save** in the menu asks the host again later, without another restart. The joiner then loads the first slot.
+- The save file itself is never opened or decoded. Whether FFXV accepts one from another Steam account is not proven here. Players report that a [Microsoft Store save loads on Steam](https://steamcommunity.com/app/637650/discussions/0/2837788120353863549/). If it is refused, this does not work around it.
+- Steam achievements earned while playing the host's story count for the joiner. They are not part of a save.
+
+`Mode=story` tests this on one PC with the player's own newest save.
+
 ## Inside the game's own menus (needs the co-op menu mod)
 
 A second Flagrum mod, still in testing, changes the scripts of the main menu, map, quest list, map photos and Esc menu. With it:

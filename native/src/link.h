@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include "share.h"
 #include "trail.h"
 #include "ui_status.h"
 
@@ -287,6 +288,8 @@ class Link {
     static constexpr int InfoSize = 123, InfoSigned = 91;
     static constexpr uint32_t WhereMagic = 0x3157544c;          // "LTW1"
     static constexpr int WhereSize = 74, WhereSigned = 42;
+    static constexpr uint32_t NoteMagic = 0x3153544c, PieceMagic = 0x3143544c; // "LTS1" and "LTC1", see share.h
+    static constexpr int NoteSize = 118, NoteSigned = 86, PieceSize = 1103, PieceSigned = 1071;
     static constexpr uint32_t Magic = 0x3931544c, PoseMagic = 0x31544c50;
     static constexpr int Size = 114, Signed = 82;
     static constexpr u_short Port = 41771;
@@ -295,7 +298,7 @@ class Link {
     bool haveEndpoint_{}, client_{};
     BCRYPT_ALG_HANDLE alg_{};
     uint8_t key_[16]{}, nonce_[16]{}, remote_[16]{};
-    int32_t received_{}, sent_{}, infoReceived_{}, whereReceived_{}; uint8_t said_[2]{255, 255};
+    int32_t received_{}, sent_{}, infoReceived_{}, whereReceived_{}, noteReceived_{}; uint8_t said_[2]{255, 255};
     int64_t stamp_[16]{};
     // How many updates old an acknowledgement may be. Must stay below 16.
     static constexpr int Window = 12;
@@ -355,6 +358,46 @@ class Link {
         whereReceived_ = seq; friendWhere = b[41] <= uint8_t(Where::Title) ? Where(b[41]) : Where::Unknown;
         return true;
     }
+    // Every message besides the pose starts alike and is tied to both sides' session numbers.
+    void head(uint8_t* b, uint32_t magic) { std::memcpy(b, &magic, 4); b[4] = client_; std::memcpy(b + 5, remote_, 16); std::memcpy(b + 21, nonce_, 16); }
+    bool ours(const uint8_t* b, uint32_t magic, int length) {
+        uint8_t mac[32]; uint32_t m; std::memcpy(&m, b, 4);
+        if (m != magic || !sign(b, mac, length)) return false;
+        int bad = 0;
+        for (int i = 0; i < 32; i++) bad |= mac[i] ^ b[length + i];
+        return !bad && (b[4] != 0) != client_ && !std::memcmp(b + 5, nonce_, 16) && !std::memcmp(b + 21, remote_, 16);
+    }
+    void post(const uint8_t* b, int size) {
+        if (client_) send(socket_, reinterpret_cast<const char*>(b), size, 0);
+        else sendto(socket_, reinterpret_cast<const char*>(b), size, 0, reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);
+    }
+    // Asks, answers and progress of a shared save. Older versions drop these by their size.
+    void talk() {
+        const uint8_t zero[16]{}; Note n; uint8_t b[NoteSize]{};
+        if (!std::memcmp(remote_, zero, 16) || !connected() || !share.next(client_, now(), n) || (n.kind != Note::Need && sent_ % 3)) return;
+        head(b, NoteMagic); std::memcpy(b + 37, &sent_, 4); b[41] = n.kind; std::memcpy(b + 42, &n.id, 4); std::memcpy(b + 46, &n.size, 4); std::memcpy(b + 50, &n.base, 4); std::memcpy(b + 54, n.bits, 32);
+        if (sign(b, b + NoteSigned, NoteSigned)) post(b, NoteSize);
+    }
+    bool acceptNote(const uint8_t* b) {
+        int32_t seq; std::memcpy(&seq, b + 37, 4);
+        if (!ours(b, NoteMagic, NoteSigned) || seq <= noteReceived_ || b[41] > Note::NoSave) return false;
+        noteReceived_ = seq; Note n; n.kind = Note::Kind(b[41]); std::memcpy(&n.id, b + 42, 4); std::memcpy(&n.size, b + 46, 4); std::memcpy(&n.base, b + 50, 4); std::memcpy(n.bits, b + 54, 32);
+        share.heard(client_, n);
+        if (client_ || n.kind != Note::Need || n.base > Share::Most / Share::Piece) return true;
+        uint8_t c[PieceSize]; int count = 0;
+        for (uint32_t i = 0; i < uint32_t(Share::Span) && count < Share::AtOnce; i++) {
+            const uint32_t at = n.base + i;
+            if (!(n.bits[i / 8] >> i % 8 & 1) || !share.piece(n.id, at, c + 47)) continue;
+            head(c, PieceMagic); std::memcpy(c + 37, &n.id, 4); std::memcpy(c + 41, &at, 4); c[45] = c[46] = 0; count++;
+            if (sign(c, c + PieceSigned, PieceSigned)) post(c, PieceSize);
+        }
+        return true;
+    }
+    bool acceptPiece(const uint8_t* b) {
+        uint32_t id, at; std::memcpy(&id, b + 37, 4); std::memcpy(&at, b + 41, 4);
+        if (!client_ || !ours(b, PieceMagic, PieceSigned)) return false;
+        share.arrived(id, at, b + 47); return true;
+    }
     bool accept(const uint8_t* b, int size) {
         uint8_t mac[32];
         if (size != Size || !sign(b, mac)) return false;
@@ -371,7 +414,7 @@ class Link {
         if (!std::memcmp(b + 30, zero, 16)) return false;
         if (std::memcmp(b + 30, remote_, 16)) {
             if (connected()) return false;
-            std::memcpy(remote_, b + 30, 16); received_ = infoReceived_ = whereReceived_ = 0; friendKnown = false; other = Info{}; friendWhere = Where::Unknown; motion.drop();
+            std::memcpy(remote_, b + 30, 16); received_ = infoReceived_ = whereReceived_ = noteReceived_ = 0; friendKnown = false; other = Info{}; friendWhere = Where::Unknown; motion.drop();
         }
         if (q.seq <= received_) return false;
         received_ = q.seq;
@@ -402,6 +445,7 @@ public:
         if (socket_ == INVALID_SOCKET) return false;
         BOOL on = TRUE; u_long async = 1;
         setsockopt(socket_, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<char*>(&on), sizeof on);
+        const int room = 1 << 20; setsockopt(socket_, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&room), sizeof room); // a shared save arrives in bursts
         endpoint_.sin_family = AF_INET; endpoint_.sin_port = htons(Port); endpoint_.sin_addr.s_addr = address;
         const auto* to = reinterpret_cast<sockaddr*>(&endpoint_);
         const int bad = client ? connect(socket_, to, sizeof endpoint_) : bind(socket_, to, sizeof endpoint_);
@@ -417,7 +461,7 @@ public:
         *this = Link{};
     }
     void exchange(Pose own) {
-        uint8_t b[256];
+        uint8_t b[1200];
         own.seq = ++sent_; stamp_[sent_ % 16] = now();
         if (haveEndpoint_ && pack(own, b)) {
             const int n = client_ ? send(socket_, reinterpret_cast<char*>(b), Size, 0)
@@ -435,7 +479,8 @@ public:
             if (client_) send(socket_, reinterpret_cast<char*>(b), WhereSize, 0);
             else sendto(socket_, reinterpret_cast<char*>(b), WhereSize, 0, reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);
         }
-        for (int i = 0; i < 64; i++) {
+        if (haveEndpoint_) talk();
+        for (int i = 0; i < 256; i++) {
             sockaddr_in from{}; int size = sizeof from;
             const int n = recvfrom(socket_, reinterpret_cast<char*>(b), sizeof b, 0, reinterpret_cast<sockaddr*>(&from), &size);
             if (n < 0) {
@@ -450,6 +495,8 @@ public:
             if (!privateAddress(from.sin_addr.s_addr) || (!client_ && connected() && !same)) { rejected++; continue; }
             if (n == InfoSize) { if (!acceptInfo(b)) rejected++; continue; }
             if (n == WhereSize) { if (!acceptWhere(b)) rejected++; continue; }
+            if (n == NoteSize) { if (!acceptNote(b)) rejected++; continue; }
+            if (n == PieceSize) { if (!acceptPiece(b)) rejected++; continue; }
             const int32_t before = received_; uint8_t peer[16]; std::memcpy(peer, remote_, 16);
             if (!accept(b, n)) rejected++;
             if (!client_ && (received_ != before || std::memcmp(peer, remote_, 16))) { endpoint_ = from; haveEndpoint_ = true; }

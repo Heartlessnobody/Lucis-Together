@@ -87,7 +87,19 @@ static DWORD WINAPI menuThread(void* opens) { // each menu: closed, first page, 
     }
 }
 
+// The way FFXV finds its saves: below USERPROFILE. Prints the first bytes of each slot, and saves into slot 2 as an autosave would.
+static void story(bool write) {
+    char home[512]{}, at[1024], b[17]{}; GetEnvironmentVariableA("USERPROFILE", home, sizeof home);
+    for (int i = 0; i < 3; i++) {
+        snprintf(at, sizeof at, "%s\\Documents\\My Games\\FINAL FANTASY XV\\Steam\\76561197960265729\\savestorage\\gameplay\\slot%d", home, i); if (write && i == 2) CreateDirectoryA(at, nullptr);
+        strcat(at, "\\gameplay0.save"); memset(b, 0, sizeof b);
+        if (write && i == 2) { if (FILE* f = fopen(at, "wb")) { fputs("AUTOSAVE", f); fclose(f); } }
+        if (FILE* f = fopen(at, "rb")) { fread(b, 1, 16, f); fclose(f); printf("SLOT%d %s\n", i, b); }
+    }
+}
+
 int main(int c, char** v) {
+    if (option(c, v, "--story", 0)) { setvbuf(stdout, nullptr, _IONBF, 0); LoadLibraryW(L"steam_api64.dll"); LoadLibraryW(L"flagrum\\Drautos.dll"); story(option(c, v, "--autosave", 0) != 0); }
     stealAt = option(c, v, "--steal", 0);
     if (const int h = option(c, v, "--window", 0)) CreateThread(nullptr, 0, windowThread, reinterpret_cast<void*>(INT_PTR(h)), 0, nullptr);
     setvbuf(stdout, nullptr, _IONBF, 0);

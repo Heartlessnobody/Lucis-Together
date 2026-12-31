@@ -156,6 +156,32 @@ static int names() {
     CHECK(host.friendWhere == Where::Title && guest.friendWhere == Where::Map);
     host.close(); guest.close(); thief.close(); return 0;
 }
+// A save crosses the link: only when the host agrees, whole, in spite of loss, and refused if it was changed.
+static int stories() {
+    static Share host, guest; Note n; std::vector<uint8_t> save(3215797); unsigned seed = 7; for (auto& b : save) b = uint8_t((seed = seed * 1664525 + 1013904223) >> 24);
+    static uint8_t piece[Share::Piece];
+    const auto run = [&](int updates, int loss, bool harm) {
+        for (int64_t t = 1000; updates--; t += 100) {
+            if (guest.next(true, t, n) && int((seed = seed * 1664525 + 1013904223) >> 25) >= loss) {
+                host.heard(false, n); const Note want = n;
+                if (n.kind == Note::Need) for (uint32_t i = 0; i < uint32_t(Share::Span); i++) if (want.bits[i / 8] >> i % 8 & 1 && host.piece(want.id, want.base + i, piece)) {
+                    if (harm) piece[5] ^= 1;
+                    if (int((seed = seed * 1664525 + 1013904223) >> 25) >= loss) guest.arrived(want.id, want.base + i, piece);
+                }
+            }
+            if (host.next(false, t, n)) guest.heard(true, n);
+        }
+    };
+    run(20, 0, false); CHECK(guest.guest() == Share::Guest::Off && host.host() == Share::Host::Quiet);
+    guest.ask(5); run(20, 0, false); CHECK(host.host() == Share::Host::Asked && guest.guest() == Share::Guest::Asking && !host.piece(5, 0, piece)); // nothing leaves before the answer
+    host.refuse(); run(5, 0, false); CHECK(guest.guest() == Share::Guest::Refused && guest.take().empty());
+    host.give(save); CHECK(host.host() == Share::Host::Refused);          // no is no, until a new question
+    guest.ask(6); run(5, 0, false); host.give({}); run(5, 0, false); CHECK(guest.guest() == Share::Guest::NoSave);
+    guest.ask(7); run(5, 0, false); host.give(save); run(60, 0, false); CHECK(guest.guest() == Share::Guest::Ready && guest.take() == save && host.host() == Share::Host::Sent);
+    guest.ask(8); run(5, 0, false); host.give(save); run(600, 25, false); CHECK(guest.guest() == Share::Guest::Ready && guest.take() == save); // a fifth of everything lost
+    guest.ask(9); run(5, 0, false); host.give(save); run(60, 0, true); CHECK(guest.guest() == Share::Guest::Damaged && guest.take().empty());
+    return 0;
+}
 int main(int c, char** v) {
     if (c > 1) return trace(!strcmp(v[1], "place"));
     AddVectoredExceptionHandler(1, onFault);
@@ -179,7 +205,7 @@ int main(int c, char** v) {
     CHECK(!decodeInvite("LT8-10.0.0.1-AAAAAAAAAAAAAAAAAAAAAA==", ip, back));
     CHECK(!decodeInvite("LT9-10.0.0.1-AAAA", ip, back));
     CHECK(wrap(181) == -179 && wrap(-181) == 179);
-    if (rosterRules() || trips() || words() || names()) return 1;
-    puts("PASS character rules, trips to a friend, 3000 random sessions settle, atomic inbox write, fault recovery, invites, wording, names, controller");
+    if (rosterRules() || trips() || words() || stories() || names()) return 1;
+    puts("PASS character rules, trips to a friend, 3000 random sessions settle, atomic inbox write, fault recovery, invites, wording, names, controller, a shared save");
     return 0;
 }

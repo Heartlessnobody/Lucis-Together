@@ -23,6 +23,7 @@ struct View {
     int ack = -1, friendCharacter = -1;
     bool canGo = false;                // this player can be taken to the friend now
     bool moved = false;                // this player was taken to the friend, so the game does not save
+    bool fresh = false;                // joined, and a first look has shown that no save is loaded
     char friendName[48] = "";
     char note[96] = "";                // news about who plays whom. Shown in place of the advice
 };
