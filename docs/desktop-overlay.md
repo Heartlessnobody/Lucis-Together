@@ -8,7 +8,7 @@ Up to version 1.9.1, Lucis Together used a separate Windows program, `LucisToget
 
 1. Close the game and the program.
 2. Delete `LucisTogether.exe` and its folder. If your antivirus has quarantined it, leave it there.
-3. Keep the Flagrum mod if it is version 1.9.1, because the DLL uses the same one. Delete older versions in Flagrum.
+3. In Flagrum, delete older versions of the mod and install the one that came with your DLL.
 
 The program and the DLL refuse to run together.
 
