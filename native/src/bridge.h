@@ -173,13 +173,13 @@ class Bridge {
     bool echoed() const { return havePending_ && echo_.v.x == pending_[0] && echo_.v.y == pending_[1] && echo_.v.z == pending_[2]; }
 
     // ---- the shared fight. The script runs it in a loop of its own.
-    Slot foe_[6]; bool haveFight_; int fightPhase_, fightPeers_; int64_t fightAt_, fightSeen_;
+    Slot foe_[6]; bool haveFight_, extras_; int fightPhase_, fightPeers_; int64_t fightAt_, fightSeen_;
     Fight fight_; std::atomic<bool> fightKey_; Pose me_, replica_; bool posed_;
     int64_t engageAt_; int engages_; bool wasBattling_, begun_; float areaSeen_[2]; int calms_; int64_t calmAt_;
     float hurt_, teamSeen_, mineSeen_, mineHurt_; int hurts_; int64_t battleAt_, hurtAt_; bool forced_, hurtTold_; float motion_, hitMotion_; int motions_; uint8_t aim_; // what the enemy did to this game's party
     int trial_, trialNear_; int64_t trialAt_, trialNext_, trialSeen_, trialGap_; FightMsg partner_; float trialFrom_, pullFrom_[3], pullTo_[3]; bool trialOk_;
 
-    void bindFight() {              // keeps looking until all six vectors have been seen changing
+    void bindFight() {              // keeps looking until its vectors have been seen changing
         const Slot* found[6]{};
         for (int i = 0; i < slotCount_; i++) {
             Slot& s = slots_[i];
@@ -188,10 +188,14 @@ class Bridge {
             if (found[k]) return;   // never guess between two
             found[k] = &s;
         }
-        if (!found[0] || !found[1] || !found[2] || !found[3] || !found[4] || !found[5]) return;
-        for (int k = 0; k < 6; k++) foe_[k] = *found[k];
+        if (!found[0] || !found[1] || !found[2] || !found[3]) return;
+        // The last two, party health and the enemy's target, are left out of the plain script.
+        // If one is changing, wait until both are certain.
+        extras_ = found[4] && found[5];
+        for (int i = 0; i < slotCount_ && !extras_; i++) if ((slots_[i].tag == TagTeam || slots_[i].tag == TagAim) && slots_[i].flips > 0) return;
+        for (int k = 0; k < 6; k++) foe_[k] = found[k] ? *found[k] : Slot{};
         haveFight_ = true; fightPhase_ = -1; fightSeen_ = now();
-        log("Shared fight ready");
+        log("Shared fight ready%s", extras_ ? "" : ", without party health and targets");
     }
     static bool put(Slot& s, int phase, float x, float y, float z) {
         alignas(16) Vec expected{0, Idle, 0, s.tag + float(phase)}, value{x, y, z, s.tag + float(phase)};
@@ -203,9 +207,9 @@ class Bridge {
         if (!haveFight_) { if (t - fightAt_ > 20) { fightAt_ = t; bindFight(); } if (!haveFight_) { if (fightKey_.exchange(false)) tell("This mod version has no shared fight. Update the Flagrum mod"); return; } }
         if (!foe_[0].sample()) { haveFight_ = t - fightSeen_ < 1000; return; }
         if (foe_[0].phase == fightPhase_) return;
-        Sleep(3);                   // the script writes all six within one update
+        Sleep(3);                   // the script writes them all within one update
         const int phase = foe_[0].phase;
-        for (Slot& s : foe_) if (!s.sample() || s.phase != phase) return;
+        for (int k = 0; k < (extras_ ? 6 : 4); k++) if (!foe_[k].sample() || foe_[k].phase != phase) return;
         fightPhase_ = phase; fightSeen_ = t;
         if (!foe_[0].v.y && (foe_[1].v.x != areaSeen_[0] || foe_[1].v.y != areaSeen_[1])) { // no enemy: how the last battle area went
             areaSeen_[0] = foe_[1].v.x; areaSeen_[1] = foe_[1].v.y;
@@ -304,7 +308,7 @@ class Bridge {
         if (trial_ == 0) {
             if (!trialAt_) { trialAt_ = t; trialOk_ = true; log("Trial: %s", fightDelay ? "starts by itself" : "walk to open ground where weapons are allowed, then press F9"); }
             const bool key = fightDelay ? t - trialAt_ >= fightDelay * 1000 : (GetAsyncKeyState(VK_F9) & 0x8000) != 0; // this test mode has no hotkeys
-            if (me_.battle && !v.present()) return survey(t, o);
+            if (me_.battle && !v.present()) return extras_ && survey(t, o);
             if (!key || me_.battle) return false;
             if (!roster.steady()) { if (t - trialNext_ > 2000) { trialNext_ = t; log("Trial: not ready, playing %s and asked for %s", Roster::name(roster.me()), Roster::name(roster.want())); } return false; }
             wasBattling_ = false;
@@ -318,6 +322,7 @@ class Bridge {
         const auto attacked = [&](const char* missing) { // reports once whether the enemy ever hurt anyone
             if (hurtTold_) return;
             hurtTold_ = true;
+            if (!extras_) { log("Trial: this mod does not measure attacks. The screen shows whether it attacks"); return; }
             if (hurts_) snprintf(s, sizeof s, "the party lost %.0f health in %d hits, %.0f of it the player's, first after %.1f s of battle, %s", hurt_, hurts_, mineHurt_, double(hurtAt_ - battleAt_) / 1000, forced_ ? "but only after we chose its target" : "by itself");
             result("attack", hurts_ > 0, hurts_ ? s : missing);
         };
@@ -354,12 +359,12 @@ class Bridge {
             if (t - trialAt_ > 6000) {
                 const float mx = replica_.a[0] - pullFrom_[0], mz = replica_.a[2] - pullFrom_[2], moved = std::sqrt(mx * mx + mz * mz);
                 snprintf(s, sizeof s, "moved %.1f, from %.1f,%.1f to %.1f,%.1f, asked for %.1f,%.1f, near it in %d of about 60 updates", moved, pullFrom_[0], pullFrom_[2], replica_.a[0], replica_.a[2], to[0], to[2], trialNear_);
-                result("companion", trialNear_ > 10 && moved > 3, s); log("SHOT fight-4-companion"); if (!hurts_) log("Trial: nobody was hurt yet. Stand still beside the enemy, for up to 40 s"); next(10); return go;
+                result("companion", trialNear_ > 10 && moved > 3, s); log("SHOT fight-4-companion"); if (!hurts_) log("Trial: nobody was hurt yet. Stand still beside the enemy, for up to %d s", extras_ ? 40 : 20); next(10); return go;
             }
             if (go || t < trialNext_ || far_ < 3) return go;
             trialNext_ = t + 1000; o = FightOrder{}; o.number = 4 + roster.lane(); o.spotted = true; std::memcpy(o.spot, to, 12); return true; }
         case 10: // the enemy has to fight back
-            if (!hurts_ && m.stage != FightMsg::Dead && t - trialAt_ < 40000) return go;
+            if (!hurts_ && m.stage != FightMsg::Dead && t - trialAt_ < (extras_ ? 40000 : 20000)) return go;
             attacked(m.stage == FightMsg::Dead ? "it fell before it ever hurt anyone" : "it never hurt anyone in the party"); log("SHOT fight-5-attack");
             if (m.stage == FightMsg::Dead) { next(7); return go; }
             std::memcpy(steerFrom_, v.enemy, 12); std::memcpy(steerTo_, v.enemy, 12); steerTo_[0] += v.enemy[0] < me_.a[0] ? -3.f : 3.f; steerBest_ = 99; trialNext_ = 0; next(11); return go;
@@ -367,7 +372,7 @@ class Bridge {
             if (m.stage == FightMsg::Dead) { result("steer", false, "it fell during this test"); next(7); return go; }
             const float x = steerTo_[0] - v.enemy[0], z = steerTo_[2] - v.enemy[2], far_ = std::sqrt(x * x + z * z); steerBest_ = std::fmin(steerBest_, far_);
             if (steerBest_ < .6f || t - trialAt_ > 5000) {
-                snprintf(s, sizeof s, "came within %.1f of a spot 3.0 away, after %.1f s", steerBest_, double(t - trialAt_) / 1000); result("steer", steerBest_ < .6f, s); trialNext_ = 0; next(12); return go;
+                snprintf(s, sizeof s, "came within %.1f of a spot 3.0 away, after %.1f s", steerBest_, double(t - trialAt_) / 1000); result("steer", steerBest_ < .6f, s); trialNext_ = 0; trialFrom_ = m.dealt; next(extras_ ? 12 : 6); return go;
             }
             if (go || t < trialNext_) return go;
             const float k = std::fmin(1.2f / far_, .5f); trialNext_ = t + 190; o = FightOrder{}; o.number = 8; o.spotted = true;

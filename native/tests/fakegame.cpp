@@ -18,7 +18,7 @@ static int option(int c, char** v, const char* name, int fallback) {
     for (int i = 1; i + 1 < c; i++) if (!strcmp(v[i], name)) return atoi(v[i + 1]);
     return fallback;
 }
-static int violations;
+static int violations, lite; // lite: the plain fight script, without party health and targets
 static void violation(const char* what, Vec v) { violations++; printf("VIOLATION %s %g %g %g %g\n", what, v.x, v.y, v.z, v.w); }
 
 struct Side { // five live slots, seven with mod 2.0, separated by canaries as neighbouring node fields would be
@@ -49,7 +49,7 @@ struct Fight {
     Side side; int phase = 0, loading = 0, dying = 0, created = 0, killed = 0, orders = 0, hits = 0, shy = 0, beats = 0, party = 1800, target = 0, drift = 0, seed = 0, ordinary = 0; Vec answer{}; float motion = 100; bool fresh = true, alive = false, battle = false, stubborn = false; double regen = 0;
     double health = 0, most = 0, taken = 0, local = 0; float at[3]{};
     static constexpr float State = 7121521, Place = 7221637, Spot = 7321843, Order = 7331957, Team = 7441871, Aim = 7551233, Idle = -4567123;
-    void open(int h, int m) { hits = h; most = m; side.create(0, false, 6); }
+    void open(int h, int m) { hits = h; most = m; side.create(0, false, lite ? 4 : 6); }
     void remove() { beats = 0; alive = false; health = taken = 0; dying = 0; }
     void tick(Actor& own, Actor* cast, int player, bool fighting) {
         if (alive && health > 0) health = fmin(most, health + regen); // seen in the real game: about 5 per update
@@ -57,7 +57,7 @@ struct Fight {
         if (!fresh && (spot.w != Spot + (phase ^ 1) || in.w != Order + (phase ^ 1))) violation("fight tag", in);
         if (!fresh && in.y != Idle) {
             orders++;
-            if (n < 1 || n > 14 || in.y != float(n)) violation("fight order", in);
+            if (n < 1 || n > (lite ? 12 : 14) || in.y != float(n)) violation("fight order", in);
             const bool placed = spot.y != Idle; if (placed != (n == 1 || (n > 3 && n < 9))) violation("fight spot", spot);
             if (n == 1 && !alive && !loading) { loading = 12; memcpy(at, &spot, 12); }
             if (n == 2 && alive && in.x > taken) { health -= in.x - taken; taken = in.x; }
@@ -89,8 +89,8 @@ struct Fight {
         side.put(0, {float(health), alive ? float(most) : 0, float(taken), State + phase});
         side.put(1, {alive ? at[0] : 0, alive ? at[1] : 0, alive ? at[2] : 0, Place + phase});
         side.put(2, {0, Idle, 0, Spot + phase}); side.put(3, {0, Idle, 0, Order + phase});
-        side.put(4, {alive ? 700.f : 0, alive ? float(party) : 0, alive ? 1.f : 0, Team + phase});
-        side.put(5, alive ? Vec{float(target), 0, motion, Aim + phase} : Vec{answer.x, answer.y, answer.z, Aim + phase});
+        if (!lite) side.put(4, {alive ? 700.f : 0, alive ? float(party) : 0, alive ? 1.f : 0, Team + phase});
+        if (!lite) side.put(5, alive ? Vec{float(target), 0, motion, Aim + phase} : Vec{answer.x, answer.y, answer.z, Aim + phase});
         phase ^= 1; fresh = false;
     }
 };
@@ -140,7 +140,7 @@ static DWORD WINAPI menuThread(void* opens) { // each menu: closed, first page, 
 }
 
 int main(int c, char** v) {
-    stealAt = option(c, v, "--steal", 0);
+    lite = option(c, v, "--lite", 0); stealAt = option(c, v, "--steal", 0);
     if (const int h = option(c, v, "--window", 0)) CreateThread(nullptr, 0, windowThread, reinterpret_cast<void*>(INT_PTR(h)), 0, nullptr);
     setvbuf(stdout, nullptr, _IONBF, 0);
     static const GUID anyId{};

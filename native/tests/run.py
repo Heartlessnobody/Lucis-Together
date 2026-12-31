@@ -123,6 +123,7 @@ def singles():
         'moves': Game('moves', 'Mode=moves', '--seconds', 72, '--walk', 0, '--mod2', 1),
         'strong': Game('strong', 'Mode=moves', '--seconds', 72, '--walk', 0, '--lift', 270),
         'fight': Game('fight', 'Mode=fight\nFightDelay=9', '--seconds', 80, '--battle', 4, '--ordinary', 3, '--health', 1500, '--walk', 0, '--hits', 2, '--mod2', 1),
+        'plainfight': Game('plainfight', 'Mode=fight\nFightDelay=9', '--seconds', 80, '--battle', 4, '--health', 1500, '--walk', 0, '--hits', 2, '--mod2', 1, '--lite', 1),
         'calm': Game('calm', 'Mode=fight\nFightDelay=5', '--seconds', 120, '--walk', 0, '--hits', 2, '--health', 4000, '--mod2', 1, '--shy', 2),
         'recovers': Game('recovers', 'Mode=fight\nFightDelay=5', '--seconds', 100, '--shy', 1, '--walk', 0, '--hits', 7, '--regen', 5, '--stubborn', 1, '--mod2', 1),
         'fightas': Game('fightas', 'Mode=fight\nFightDelay=5\nCharacter=Gladiolus', '--seconds', 80, '--walk', 0, '--hits', 2, '--health', 1500, '--mod2', 1),
@@ -157,6 +158,7 @@ def singles():
     check([t[0] for t in trials] == ['create', 'friend-damage', 'own-damage', 'battle', 'companion', 'attack', 'steer', 'aim', 'last-hit', 'end', 'second'] and 'FIGHT DONE: PASS' in f.log and f.log.count('SHOT') == 7 and re.search('the party was hurt [1-9] more times', f.log) and 'by itself' in f.log, 'fight: the one-PC check passes against the stand-in')
     check('Ordinary enemy 3: character 5002, health 302' in f.log and 'Ordinary enemies listed: 3' in f.log, 'fight: the enemies of an ordinary battle are listed first')
     check('FIGHT created=2 killed=1' in f.text and 'alive=0' in f.text and not f.end['violations'], 'fight: two enemies created, one beaten, one removed')
+    x = g['plainfight']; check([t[0] for t in re.findall(r'TRIAL (\S+) (\w+): (.*)', x.log)] == ['create', 'friend-damage', 'own-damage', 'battle', 'companion', 'steer', 'last-hit', 'end', 'second'] and 'FIGHT DONE: PASS' in x.log and 'without party health and targets' in x.log and not x.end['violations'], 'fight: the plain script, which has fewer vectors, passes too')
     x = g['calm']; check('TRIAL attack FAIL: it never hurt anyone in the party' in x.log and 'Fight order 12' in x.log and 'FIGHT DONE: FAIL' in x.log and x.log.count(' FAIL: ') == 1, 'fight: an enemy that never attacks fails the check, and only that step')
     x = g['recovers']; check('FIGHT DONE: PASS' in x.log and 'only after we chose its target' in x.log and 'killed=1' in x.text and not x.end['violations'], 'fight: an enemy that keeps recovering health still falls to the friend\'s last hit')
     x = g['fightas']; check('Trial: playing Gladiolus, companion Noctis' in x.log and 'FIGHT DONE: PASS' in x.log and not x.end['violations'], 'fight: the same check passes while playing Gladiolus')

@@ -567,8 +567,8 @@ foreach($k in 0..3){
 }
 foreach($phase in $fightA,$fightB){Assert-Links $phase.clear out_ @($phase.end,$fightTests[0])}
 Assert-Links $fightA.begin in_ @($wait,$fightB.end)
-Assert-Links $createOnce open_ @($keepEnemy,$create,$keepSpawn)
-Assert-Links $create in_ @($spawn)
+Assert-Links $createOnce open_ @(if($env:LT_PLAIN_ENEMY){$keepEnemy,$create}else{$keepEnemy,$create,$keepSpawn})
+if(!$env:LT_PLAIN_ENEMY){Assert-Links $create in_ @($spawn)}
 foreach($aim in $fightAims){
   Assert-Links $aim.aim inSet_ @($aim.here)
   if($aim.aim.inTargets_.connections_.reference.relativePath -ne $aim.member){throw 'Wrong target'}
