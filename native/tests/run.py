@@ -195,6 +195,13 @@ def basics():
     check(len(lj) == 2 and 'Friend is back' in lj[1] and 'Peer quiet' not in j.log and 'Peer quiet' not in h.log.split('Searching again')[0],
           'a menu that stops the script keeps the connection and tells the friend')
     check(back.count('peer=live') > 1 and not h.end['violations'], 'the host carries on after the menu')
+    check('runs again where it was' in back and back.count('Live script found') == 0, 'the host finds the same script again without a new search')
+    h, j = pair('blip', ['--walk', 0, '--stall', 25, '--blip', 700], ['--walk', 0], 34) # a short hitch, as seen on two real PCs
+    check('Friend is in a menu' not in j.log and 'Searching again' not in h.log and 'Peer live, reconnects=0' in j.log and 'reconnects=1' not in j.log and not h.end['violations'], 'a hitch of 0.7 s is not called a menu and keeps the connection')
+def rejoin(): # the friend leaves and joins the same session again
+    h = Game('rejoin-host', 'Mode=host\nInvite=' + INVITE, '--seconds', 58, '--walk', 0, *new)
+    for n in (1, 2): j = Game('rejoin-join%d' % n, 'Mode=join\nInvite=' + INVITE, '--seconds', 24, '--seed', 2, *new).done()
+    h.done(); check(h.log.count('Peer live') >= 2 and 'Peer live' in j.log and not h.end['violations'], 'a friend who left joins again with the same invite'); follows(j, h, 'after joining again', 12000)
 def apart():
     h, j = pair('apart', ['--trek', 130, '--walk', 0, *new], ['--walk', 0, *new], 96)
     end = math.hypot(j.rows[-1][6] - h.rows[-1][2], j.rows[-1][8] - h.rows[-1][4]); far = max(r[2] for r in h.rows) - 100; follow = max(r[6] for r in j.rows) - 102
@@ -234,7 +241,7 @@ def interop():
     peak = max(r[7] for r in x.rows); held = [round(r[9]) % 360 for r in x.rows]; yaws = {a for a, b in zip(held, held[8:]) if a == b} # headings kept for 0.8 s
     check('PEER DONE' in t and peak > 73.9 and len({0, 90, 180, 270} & {round(y / 10) * 10 % 360 for y in yaws}) >= 3, 'live check script: jump +%.2f, headings %s' % (peak - 73, sorted(yaws)))
     rises = [float(r) for r in re.findall('SEEN the player rise ([0-9.]+)', t)]; check(len(rises) >= 4 and all(.8 < r < 1.5 for r in rises), 'live check script: it reports the player\'s own jumps: %s' % rises)
-LINKED = {'basics': basics, 'apart': apart, 'walls': walls, 'chosen': chosen, 'changed': changed, 'interop': interop}
+LINKED = {'basics': basics, 'apart': apart, 'walls': walls, 'chosen': chosen, 'changed': changed, 'interop': interop, 'rejoin': rejoin}
 def linked():
     """Two linked games at a time. They all use UDP port 41771, so each group gets its own network namespace and Wine server."""
     ps = []
@@ -292,6 +299,7 @@ def lobby(new=()): # new: mod 2.0, and the characters are picked by clicking
         saved = open(h.dir + '/LucisTogether.ini', 'rb').read(); check(b'Name=Nyx' in saved.replace(b'\0', b''), 'name is remembered')
         h.done(); j.done(); lh, lj = h.log, j.log
         check('Disconnected' in lh and 'Movement' not in lh and h.end['commands'] > 20 and j.end['commands'] > 20 and 'Peer live' in lj, 'linked through the lobby, then disconnected cleanly')
+        check('Friend left' in lj and 'Peer quiet' not in lj and 'Status: 17' in lj, 'the joiner reads that the friend left, not that contact was lost')
         check(code not in lh + lj and code.split('-')[2] not in lh + lj, 'invite never logged')
         check(not h.end['violations'] and not j.end['violations'], 'lobby games: no write outside the inbox and the session flag')
         flags = [re.findall(r'COOP%d (\d)' % i, g.text) for g in (h, j) for i in (0, 1)]

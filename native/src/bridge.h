@@ -56,7 +56,8 @@ class Bridge {
     Slot slots_[MaxSlots]; int slotCount_;
     alignas(16) uint8_t buffer_[Chunk + 16];
     Slot pos_, rot_, own_, inbox_, echo_, state_, face_; bool modded_; // modded_: mod 2.0, which reports its state
-    Mode mode_; Link* link_; Motion demo_; std::atomic<bool> stop_;
+    Mode mode_; Link* link_; Motion demo_; std::atomic<bool> stop_, quit_, done_; // quit_: end the scan. done_: end the keeper
+    SRWLOCK busy_ = SRWLOCK_INIT; bool kept_, back_; int64_t triedAt_; // busy_: held by an update or by the keeper. kept_: the lost script's vectors are still in place. back_: and it runs again
     float ownTag_ = TagHost;
     bool ready_, havePending_, canPlace_, facing_, chain_, short_, events_, parties_, join_; int heldFor_; float held_[6], stood_[3]; float pending_[3];
     Roam roam_;
@@ -94,16 +95,17 @@ class Bridge {
         }
     }
     bool scan() {
-        slotCount_ = 0;
+        slotCount_ = 0; quit_ = false; if (stop_) return false; // stop() sets both, in the other order
         const int64_t begin = now();
-        const uint64_t total = walkMemory(buffer_, Chunk, stop_, [this](uint8_t* from, size_t size) {
-            beat(); const int before = slotCount_;
+        const uint64_t total = walkMemory(buffer_, Chunk, quit_, [this](uint8_t* from, size_t size) {
+            back(); const int before = slotCount_;
             candidates(size, from);
             // A vector on a chunk seam is seen twice. Keep one.
             if (before && slotCount_ > before && slots_[before].at == slots_[before - 1].at)
                 std::memmove(&slots_[before], &slots_[before + 1], sizeof(Slot) * size_t(--slotCount_ - before));
         });
         std::memset(buffer_, 0, sizeof buffer_);
+        if (back_) return false;
         int kinds[6]{};
         for (int i = 0; i < slotCount_; i++) {
             const Slot& s = slots_[i];
@@ -125,7 +127,7 @@ class Bridge {
     // Compiled templates carry the same tags but never change phase.
     bool confirm() {
         for (int i = 0; i < 200 && !stop_; i++) {
-            Sleep(10); beat();
+            Sleep(10); if (back()) return false;
             int kept = 0;
             for (int j = 0; j < slotCount_; j++) if (slots_[j].sample()) { if (kept != j) slots_[kept] = slots_[j]; kept++; }
             slotCount_ = kept;
@@ -198,6 +200,7 @@ class Bridge {
             for (int k = 0; k < 4; k++) if (bits >> k & 1) me = k;
             const int before = roster.me(); roster.events(events_); roster.parties(parties_);
             if (roster.script(me, lane, unsigned(state_.v.y), own_.battle, started)) { if (link_) link_->motion.newCompanion(); demo_.newCompanion(); }
+            if (roster.me() != before && link_) link_->motion.fresh = true;
             if (roster.me() != before) log("Playing %s, companion %s, party %d", Roster::name(roster.me()), Roster::name(lane), int(state_.v.y));
             roster.check(started); unstick(started);
         } else roster.fixed(ownTag_ == TagJoin ? Roster::Gladio : Roster::Noctis);
@@ -264,15 +267,36 @@ class Bridge {
     }
     void wait(State s) { View v; v.state = s; v.join = mode_ == Mode::Join; v.gladio = !modded_ && ownTag_ == TagJoin; status.set(v); }
     // The game's own menus and loading screens stop the script. Keep telling the friend where this
-    // player stands, or the connection would look lost. Called from every loop that waits for the script.
+    // player stands, or the connection would look lost. The keeper calls this from its own thread: a scan
+    // of a busy game can wait more than a second for Windows. Shorter pauses than 1.2 s are not a menu.
     void beat() {
-        const int64_t t = now(); if (!link_ || !last_.ms) return;
+        const int64_t t = now(); if (!last_.ms) return;
         if (last_.seq) { if (t - previous_ < 350) return; last_.seq = 0; stalledAt_ = t; } // seq is unused on the way out, so it marks the start
         else if (t - beatAt_ < 100) return;
         previous_ = beatAt_ = last_.ms = t; // the next update continues instead of restarting the link
-        ready_ = havePending_ = false; link_->me.wants = Info::Away; link_->exchange(last_);
-        if (t - stalledAt_ < 1200) return;
+        const bool away = t - stalledAt_ >= 850; // it began 350 ms late
+        ready_ = havePending_ = false; if (away) link_->me.wants = Info::Away; link_->exchange(last_);
+        if (!away) return;
         View v = status.get(); v.state = State::Stopped; v.live = link_->connected(); status.set(v);
+    }
+    struct Hold_ { SRWLOCK& l; explicit Hold_(SRWLOCK& x) : l(x) { AcquireSRWLockExclusive(&l); } ~Hold_() { ReleaseSRWLockExclusive(&l); } };
+    static DWORD WINAPI keeper(void* p) {
+        auto& b = *static_cast<Bridge*>(p); SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+        while (!b.done_) { { Hold_ h(b.busy_); b.beat(); } Sleep(20); }
+        return 0;
+    }
+    // A menu or a tip often leaves the script where it was. Notice when it runs again, instead of
+    // finishing a search that can take 13 s. Called from every loop that waits for the script.
+    bool back() {
+        if (back_ || !kept_ || now() - triedAt_ < 10) return back_;
+        triedAt_ = now(); bool all = true;
+        for (Slot* s : {&pos_, &rot_, &own_, &echo_, &inbox_, &state_, &face_}) {
+            if ((s == &state_ && !modded_) || (s == &face_ && !facing_)) continue;
+            if (!s->sample()) return kept_ = false;
+            all &= s->flips >= 3;
+        }
+        if (all) back_ = quit_ = true;
+        return back_;
     }
     void show(const Pose& me, bool go) {
         const Motion& m = link_->motion; const Pose& q = m.other;
@@ -281,7 +305,7 @@ class Bridge {
         View v; v.join = mode_ == Mode::Join; v.gladio = !modded_ && ownTag_ == TagJoin; v.live = live; v.placed = placed_; v.ack = link_->ackMs;
         roster.explain(v.note, sizeof v.note, now());
         v.state = me.battle ? State::MyBattle : live && q.battle ? State::FriendBattle : roster.want() != roster.me() ? State::Switching : away ? State::FriendAway :
-            link_->holding() && go ? State::Holding : !live ? (placed_ ? State::Lost : State::Waiting) : !placed_ || !roster.steady() ? State::Checking :
+            !live && link_->other.left ? State::Left : link_->holding() && go ? State::Holding : !live ? (placed_ ? State::Lost : State::Waiting) : !placed_ || !roster.steady() ? State::Checking :
             m.follow == Motion::State::Blocked ? State::Blocked : !go || m.follow == Motion::State::Apart ? State::Apart : m.follow == Motion::State::CatchingUp ? State::CatchingUp :
             ready_ && commands_ > 0 ? State::Linked : State::Checking;
         if (live && placed_) {
@@ -291,7 +315,7 @@ class Bridge {
         if (link_->count) v.friendCharacter = friendCharacter();
         if (link_->friendKnown) std::memcpy(v.friendName, link_->other.name, sizeof v.friendName);
         status.set(v);
-        if (live != wasLinked_) { wasLinked_ = live; if (live) log("Peer live, reconnects=%d", link_->resumes); else log("Peer quiet for 400 ms"); }
+        if (live != wasLinked_) { wasLinked_ = live; if (live) log("Peer live, reconnects=%d", link_->resumes); else log(link_->other.left ? "Friend left" : "Peer quiet for 400 ms"); }
         if (away != wasAway_) { wasAway_ = away; log(away ? "Friend is in a menu or loading" : "Friend is back"); }
         if (me.battle != wasBattle_) { wasBattle_ = me.battle; log(me.battle ? "Native battle started" : "Native battle ended"); }
     }
@@ -458,14 +482,15 @@ class Bridge {
             if (!pos_.sample() || !rot_.sample()) break;
             if (pos_.phase == rot_.phase && pos_.phase != last) {
                 last = pos_.phase; changed = now(); seq_++;
-                tick(last, changed);
+                Hold_ h(busy_); tick(last, changed);
                 if (ownTag_ != tag) break;
             }
-            beat(); Sleep(2);
+            Sleep(2);
         }
-        ready_ = havePending_ = false;
+        { Hold_ h(busy_); ready_ = havePending_ = false; }
         if (stop_) return;
-        if (ownTag_ == tag) { if (last_.ms) beat(); else wait(State::Stopped); }
+        if (ownTag_ == tag && !last_.ms) wait(State::Stopped);
+        kept_ = ownTag_ == tag; back_ = false; for (Slot* s : {&pos_, &rot_, &own_, &echo_, &inbox_, &state_, &face_}) s->flips = 0;
         log("Script vectors stopped updating. Searching again.");
     }
 public:
@@ -477,23 +502,25 @@ public:
         if (mode >= Mode::Swap) { roster.begin(mode != Mode::Join, prefer); roster.only(way); }
         mode_ = mode; link_ = link; demo_ = Motion{}; roam_ = Roam{}; canPlace_ = facing_ = false; chain_ = short_ = false; previous_ = -1000; lastReport_ = 0; ownTag_ = TagHost;
         ready_ = havePending_ = wasLinked_ = wasBattle_ = placed_ = wasAway_ = false; last_ = Pose{}; beatAt_ = stalledAt_ = 0;
-        seq_ = refresh_ = verified_ = commands_ = misses_ = demoStart_ = 0; stop_ = false;
+        seq_ = refresh_ = verified_ = commands_ = misses_ = demoStart_ = 0; stop_ = quit_ = done_ = kept_ = back_ = false; triedAt_ = 0;
         wait(State::Searching);
     }
     void startAll() { start(Mode::Swap, nullptr, true); chain_ = true; }
     void startShort() { start(Mode::Swap, nullptr, true); short_ = true; } // two changes with Noctis following, then the player walks out as Gladio
-    void stop() { stop_ = true; }
+    void stop() { stop_ = true; quit_ = true; }
     void run() {
         const int64_t began = now(); bool found = false;
+        HANDLE beats = link_ ? CreateThread(nullptr, 0, keeper, this, 0, nullptr) : nullptr;
         while (!stop_) {
-            if (scan() && confirm()) {
+            if (back() || (scan() && confirm()) || back_) {
                 if (stop_) break;
-                found = true; log("Live script found (%s)", modded_ ? "mod 2.0" : own_.tag == TagHost ? "Noctis" : "Gladio"); if (modded_ || own_.tag == TagHost) leave_.loaded(seq_); else leave_.joined(seq_); follow(); pause(500);
+                found = true; if (back_) log("The script runs again where it was"); else log("Live script found (%s)", modded_ ? "mod 2.0" : own_.tag == TagHost ? "Noctis" : "Gladio"); if (modded_ || own_.tag == TagHost) leave_.loaded(seq_); else leave_.joined(seq_); kept_ = back_ = false; follow(); pause(500);
             } else { if (!found && now() - began > 30000) wait(State::NoScript); pause(3000); }
         }
-        smooth_.stop();
+        smooth_.stop(); done_ = true;
+        if (beats) { WaitForSingleObject(beats, INFINITE); CloseHandle(beats); }
     }
 private:
-    void pause(int ms) { for (; ms > 0 && !stop_; ms -= 50) { Sleep(50); beat(); } }
+    void pause(int ms) { for (; ms > 0 && !stop_ && !back(); ms -= 50) Sleep(50); }
 };
 } // namespace lt

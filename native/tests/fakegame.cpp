@@ -142,7 +142,7 @@ int main(int c, char** v) {
         if (undo == 1 && player == 1) { undo = n + 6; side.check(); side.destroy(); printf("TIPS\n"); Sleep(4000); side.create(6517421, misalign, 7); fresh = true; }
         else if (undo > 1 && n >= undo) { undo = 0; player = 0; printf("PUT BACK\n"); }
         if (n == backAt) { player = backTo; printf("PUT BACK\n"); }
-        if (n && n == option(c, v, "--stall", 0) * 10) { printf("STALL\n"); Sleep(DWORD(option(c, v, "--for", 6)) * 1000); printf("GO\n"); } // a menu stops the script
+        if (n && n == option(c, v, "--stall", 0) * 10) { printf("STALL\n"); Sleep(DWORD(option(c, v, "--blip", option(c, v, "--for", 6) * 1000))); printf("GO\n"); } // a menu stops the script
         const bool fighting = battle && n >= battle * 10 && n < battle * 10 + 20;
         const Vec in = side.get(4);
         if (!fresh && (in.w != 7543381.f + (phase ^ 1) || !((mod2 && in.y > 1000000 && in.y <= 1040000) || in.x * in.x + in.z * in.z <= 0.8111f))) violation("inbox", in);

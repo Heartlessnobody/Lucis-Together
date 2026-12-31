@@ -136,6 +136,7 @@ public:
     const char* gait = "Idle"; char away[96]{};
     bool jumps = true, turns = true;           // Jumps=0 and Turns=0 in the ini switch these off
     enum class State { Following, CatchingUp, Apart, Blocked } follow = State::Following;
+    bool fresh{};                              // someone just changed character: put the companion in place at once
     bool canPlace{};                           // the installed script has the place command
     float reach = 100;                         // how far from the player the companion may go
     float kick = 0.25f;                        // upward command for a one-unit jump
@@ -146,7 +147,7 @@ public:
         lastYaw = NAN; still = 0; gait = "Idle"; path.clear(); leap = 0; grounded = 0; rising = false;
     }
     void drop() { valid = false; forget(); }
-    void newCompanion() { release(); strayed = false; tries = 0; retryAt = -1; }         // another character now stands in for the peer
+    void newCompanion() { release(); strayed = false; tries = 0; retryAt = -1; fresh = true; }         // another character now stands in for the peer
     // Returns true when this pose ends an interruption.
     bool receive(const Pose& q, int64_t now, bool first) {
         const bool resumed = !connected(now) && !first;
@@ -182,7 +183,8 @@ public:
             stuck = mx * mx + mz * mz < 1 ? stuck + 1 : 0;
             checkAt = now; markX = replica.a[0]; markZ = replica.a[2];
         }
-        const bool lost = !settling && (placing || lag > most * most || stuck >= (canPlace ? 2 : 10));
+        if (!behind || settling) fresh = false;
+        const bool lost = !settling && (placing || (fresh && canPlace) || lag > most * most || stuck >= (canPlace ? 2 : 10));
         if (now < retryAt || (lost && (!canPlace || tries >= 3))) {
             if (now >= retryAt) retryAt = now + 10000;
             tries = 0; follow = State::Blocked; snprintf(away, sizeof away, "Companion can't reach your friend yet");
@@ -277,8 +279,9 @@ inline bool decodeInvite(const char* text, uint32_t& address, uint8_t key[16]) {
 // character: the one this player controls now, 0 to 3 as in characterName().
 // wants: the one they asked for, equal to character when not switching. 255: unknown.
 // While this player's game stands still, as in a menu or while loading, wants is Away.
-// Versions that do not know Away read it as unknown.
-struct Info { char name[48] = ""; uint8_t character = 255, wants = 255; bool away = false; static constexpr uint8_t Away = 254; };
+// Bye: this player left on purpose. It is the last message of a session.
+// Versions that do not know Away or Bye read them as unknown.
+struct Info { char name[48] = ""; uint8_t character = 255, wants = 255; bool away = false, left = false; static constexpr uint8_t Away = 254, Bye = 253; };
 
 class Link {
     static constexpr uint32_t InfoMagic = 0x3149544c;           // "LTI1"
@@ -330,8 +333,13 @@ class Link {
         std::memcpy(&magic, b, 4); std::memcpy(&seq, b + 37, 4);
         if (bad || magic != InfoMagic || (b[4] != 0) == client_ || std::memcmp(b + 5, nonce_, 16) || std::memcmp(b + 21, remote_, 16) || seq <= infoReceived_) return false;
         infoReceived_ = seq; friendKnown = true; other.character = b[41] < 4 ? b[41] : 255; other.wants = b[42] < 4 ? b[42] : 255; other.away = b[42] == Info::Away;
+        if (b[42] == Info::Bye) { other.left = true; if (seq > received_) received_ = seq; motion.drop(); } // and refuse their late packets
         cleanName(reinterpret_cast<const char*>(b + 43), 48, other.name);
         return true;
+    }
+    void tell(const uint8_t* b) {
+        if (client_) send(socket_, reinterpret_cast<const char*>(b), InfoSize, 0);
+        else sendto(socket_, reinterpret_cast<const char*>(b), InfoSize, 0, reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);
     }
     bool accept(const uint8_t* b, int size) {
         uint8_t mac[32];
@@ -393,6 +401,14 @@ public:
         if (alg_) BCryptCloseAlgorithmProvider(alg_, 0);
         *this = Link{};
     }
+    // Before close(). The network may drop one, so say it three times.
+    void bye() {
+        me.wants = Info::Bye; uint8_t b[InfoSize];
+        for (int i = 0; i < 3 && haveEndpoint_; i++) {
+            if (i) Sleep(20);
+            ++sent_; if (packInfo(b)) tell(b);
+        }
+    }
     void exchange(Pose own) {
         uint8_t b[256];
         own.seq = ++sent_; stamp_[sent_ % 16] = now();
@@ -404,8 +420,7 @@ public:
             const bool news = me.character != said_[0] || me.wants != said_[1];
             if ((news || sent_ % 10 == 0) && packInfo(b)) {
                 said_[0] = me.character; said_[1] = me.wants;
-                if (client_) send(socket_, reinterpret_cast<char*>(b), InfoSize, 0);
-                else sendto(socket_, reinterpret_cast<char*>(b), InfoSize, 0, reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);
+                tell(b);
             }
         }
         for (int i = 0; i < 64; i++) {

@@ -87,7 +87,7 @@ An invite looks like `LT9-<address>-<key>`. The address is the host's private IP
 | 26 to 81 | The pose: `PLT1`, own session ID, message number, time, position, rotation |
 | 82 to 113 | HMAC-SHA256 of everything before it, using the key |
 
-**Info message, `LTI1`, 123 bytes, about once a second:** the player's name, character, and whether their game is in a menu or loading. It is signed the same way. Version 1.9.1 of the old overlay ignores it.
+**Info message, `LTI1`, 123 bytes, about once a second:** the player's name, character, and whether their game is in a menu or loading (paused for 1.2 seconds or more) or they left on purpose. It is signed the same way. Version 1.9.1 of the old overlay ignores it.
 
 Rules that keep the link safe:
 

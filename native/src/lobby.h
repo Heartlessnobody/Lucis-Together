@@ -122,7 +122,7 @@ class Lobby {
         const int mine = myCharacter(); char role[48]; snprintf(role, sizeof role, "Playing as %s", mine >= 0 ? characterName(mine) : "one of the party");
         const struct { const char* text; bool done, wrong; } steps[] = {
             {"Save loaded with the mod", script, s == State::NoScript}, {role, script && mine >= 0 && s != State::Switching && s != State::EndBattle, false},
-            {"Friend connected", view_.live, s == State::Lost}, {"Moving together", s == State::Linked || s == State::CatchingUp, false}};
+            {"Friend connected", view_.live, s == State::Lost || s == State::Left}, {"Moving together", s == State::Linked || s == State::CatchingUp, false}};
         ui_.panel(RowX, y, RowW, 134, "Connection"); bool current = true; y += 46;
         for (const auto& p : steps) {
             const ui::ARGB c = p.done ? ui::Teal : p.wrong ? ui::Red : current ? ui::Amber : ui::Off;
@@ -406,8 +406,12 @@ class Lobby {
     }
     void follow() { // take over the bridge's news
         View v = status.get(); if (!started_) return;
-        // The script renews itself every half minute, which looks like a short pause.
-        if (v.state == State::Checking && view_.state == State::Linked) { if (!unsteady_) unsteady_ = now(); if (now() - unsteady_ < 1000) v.state = State::Linked; }
+        // The script renews itself every half minute, which looks like a short pause. And a friend who
+        // sprints gets a few units ahead for up to 2 s, because the companion starts to run a little later.
+        if ((v.state == State::Checking || v.state == State::CatchingUp) && view_.state == State::Linked) {
+            if (!unsteady_) unsteady_ = now();
+            if (now() - unsteady_ < (v.state == State::Checking ? 1000 : 2500)) v.state = State::Linked;
+        }
         else unsteady_ = 0;
         if (v.state != view_.state) { since_ = now(); log("Status: %d", int(v.state)); }
         if (v.live && !view_.live && focus_ == CopyB) focus_ = BackB; // the invite has done its job
