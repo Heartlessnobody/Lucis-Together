@@ -33,7 +33,7 @@ function New-TestNode($type,$properties){
 }
 function Connect-Pins($left,$lp,$right,$rp){
   for($i=0;$i -lt 2;$i++){
-    $pin=$left.SelectSingleNode($lp.Replace('.','/'))
+    $pin=$left.SelectSingleNode($lp)
     if(!$pin){
       $pin=$x.CreateElement($lp)
       $pin.InnerXml='<connections_ />'
@@ -419,10 +419,9 @@ $edges=0
 for($i=1155;$i -lt $actual.Count;$i++){
   $n=$actual[$i]
   foreach($link in $n.SelectNodes('.//connections_/reference')){
-    $pinNode=$link.ParentNode.ParentNode
-    $p=if($pinNode.ParentNode.LocalName -eq 'refOutPorts_'){"refOutPorts_.$($pinNode.LocalName)"}else{$pinNode.LocalName}
+    $p=$link.ParentNode.ParentNode.LocalName
     $peer=$actual[[int]$link.objectIndex]
-    $back=$peer.SelectNodes("$($link.relativePath.Replace('.','/'))/connections_/reference[@objectIndex='$i' and @relativePath='$p']")
+    $back=$peer.SelectNodes("$($link.relativePath)/connections_/reference[@objectIndex='$i' and @relativePath='$p']")
     if($peer.path -ne $link.object -or $back.Count -ne 1){throw "Invalid link $i $p"}
     $edges++
   }

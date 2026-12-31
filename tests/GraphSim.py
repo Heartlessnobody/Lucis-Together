@@ -25,9 +25,8 @@ class Sim:
         for i, e in self.nodes.items():
             if i < 1155: continue
             for pin in e:
-                for part in [pin] + (list(pin) if pin.tag == 'refOutPorts_' else []):
-                  for r in part.findall('./connections_/reference'):
-                    self.links[i, pin.tag if part is pin else pin.tag + '.' + part.tag].append((int(r.get('objectIndex')), r.get('relativePath')))
+                for r in pin.findall('./connections_/reference'):
+                    self.links[i, pin.tag].append((int(r.get('objectIndex')), r.get('relativePath')))
         self.slots = {i: VARIABLES[k] for i, k in self.kind.items() if k in VARIABLES and i >= 1155}
         self.enemies = {}; self.area = None; self.joins = 0; self.used = []; self.lists = collections.defaultdict(list); self.loads = True   # number: [health, highest, position]; False: the game cannot create one
         self.closed = {i: self.text(i, 'closed_') == 'True' for i, k in self.kind.items() if k == 'SequenceActionGate' and i >= 1155}
@@ -71,8 +70,6 @@ class Sim:
         if k == 'SequenceOperatorSubtract': return self.value(*self.one(i, 'in1_')) - self.value(*self.one(i, 'in2_'))
         if k == 'SequenceConstVector': return tuple(float(x) for x in self.text(i, 'value_').split(','))
         if k == 'SequenceConstFixid': return self.text(i, 'data_/value_')
-        if k == 'SequenceVariableParamTable':
-            assert pin == 'refOutPorts_.parameter0_' and self.text(i, 'tagId_') == 'TERITORY_LAYOUT' and self.value(*self.one(i, 'variableElementId_')) == 'DYNAMIC_BATTLE_TEST'; return 'table'
         if k == 'SequenceConstFloat': return float(self.text(i, 'value_'))
         if k == 'SequenceVariableInt': return int(self.text(i, 'value_'))
         if k == 'SequenceConversionVectorToFloat': return self.value(*self.one(i, 'v_'))['x_ y_ z_ w_'.split().index(pin)]
@@ -163,12 +160,14 @@ class Sim:
             who = self.actor(*self.one(i, 'actor_')); to = self.value(*self.one(i, 'position_')); turn = self.value(*self.one(i, 'rotation_'))
             assert who != self.player and who in self.party and turn[1] == 45. + who, 'moved the wrong character'
             self.log.append((self.now, 'place', who, tuple(round(b - a, 3) for a, b in zip(self.party[who], to))))
+        elif k == 'SequenceActionSetBattleAreaCondition':
+            assert self.value(*self.one(i, 'valueBattleAreaConditionFixid_')) == 'BA_DEFAULT' and self.value(*self.one(i, 'valueBattleAreaFixid_')) == self.used[-1]; self.fire(i, 'isChanged_' if self.area else 'isFailed_')
         elif 'DynamicBattleArea' in k:
             ident = self.slots[self.one(i, 'battleAreaFixidIn_')[0]]; assert not self.text(i, 'teritoryFixId_')
             if k.endswith('Delete'): self.area = None; self.fire(i, 'out_')
             elif k == 'SequenceActionSetDynamicBattleArea':
                 there = self.area is not None
-                if not there: assert ident in ('table', 'REINFORCEMENT_DYNAMIC_BA_00') and self.text(i, 'overwriteTeritoryHeight_') == '100'; self.used.append(ident); self.area = [tuple(self.enemies[self.actor(*self.one(i, 'dynamicBattleAreaObject_'))][2])]; self.log.append((self.now, 'area', self.area[0]))
+                if not there: assert ident in ('DYNAMIC_BATTLE_TEST_AREA', 'DYNAMIC_BATTLE_ROAD_AREA') and self.text(i, 'overwriteTeritoryHeight_') == '100'; self.used.append(ident); self.area = [tuple(self.enemies[self.actor(*self.one(i, 'dynamicBattleAreaObject_'))][2])]; self.log.append((self.now, 'area', self.area[0]))
                 self.fire(i, 'failed_' if there else 'successed_')
             else:
                 assert k == 'SequenceActionSetActorsInDynamicBattleArea'
@@ -214,7 +213,7 @@ def fights(path):
         assert got == ([] if k == s.player else [('place', k, (1, 0, .5))]), (name, got)
     foe = next(iter(s.enemies)); begin = {('target', foe, s.player), ('gauge', 100)}; s.joins = 2 # the game refuses twice
     assert set(s.fight(9)) == {('area', (104, 23, 200))} | begin; t = s.now; s.run(3); again = ('area', (104, 23, 200))
-    assert s.since(t) == [('refused',), again, ('refused',), again, ('join', foe)] and s.used == ['table', 'REINFORCEMENT_DYNAMIC_BA_00', 'table']
+    assert s.since(t) == [('refused',), again, ('refused',), again, ('join', foe)] and s.used == ['DYNAMIC_BATTLE_TEST_AREA', 'DYNAMIC_BATTLE_ROAD_AREA', 'DYNAMIC_BATTLE_TEST_AREA']
     assert set(s.fight(9)) == begin; s.run(1); assert s.log[-1][1] == 'join' and s.tagged(PLACE)[1] == (104, 73, 200) # asking again keeps the same area
     assert s.fight(10) == [('gauge', 0)] and s.area is None; s.fight(9); s.run(1); assert set(s.fight(11)) == {('gauge', 0), ('forget',)} and s.area is None
     assert s.fight(8, 0, (105, 73, 200))[0][::2] == ('move', (1, 0, 0)); del s.party[2]; assert not s.fight(6, 0, (1, 1, 1))

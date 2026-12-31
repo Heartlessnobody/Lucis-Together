@@ -47,15 +47,11 @@ $greater='value="4" type="enum">GREATER_THAN'
 $equal='value="0" type="enum">EQUAL_EQUAL'
 # The game's own scripts add every enemy they create to a battle area. Without one, an enemy
 # in the open field stands still and battle mode never starts. The game can make an area while
-# it runs, but only under an id meant for that. Two ids are tried in turn: the one the game's own
-# test battle looks up in its parameter table, and the one its airship reinforcements use.
-$tableId=New-TestNode 'Black.Sequence.Variable.SequenceVariableParamTable' '<refOutPorts_><parameter0_ dynamic="True" type="SQEX.Ebony.Framework.Node.GraphVariableOutputPin"><pinName_ type="string">Parameter0</pinName_><connections_ /><isBrowsable_ type="bool">True</isBrowsable_><pinValueType_ type="string">Fixid</pinValueType_></parameter0_></refOutPorts_><tagId_ type="Fixid" fixid="17072966">TERITORY_LAYOUT</tagId_><elementId_ type="Fixid" />'
-$pointer=$x.CreateElement('arguments_')
-$pointer.InnerXml='<Parameter0 dynamic="True" type="SQEX.Ebony.Framework.Sequence.Variable.Primitive.SequencePrimitiveFixid"><pDependencyPin_ objectIndex="'+$tableId.objectIndex+'" type="pointer" reference="True" relativePath="refOutPorts_.parameter0_" object="'+$tableId.path+'">root.entities_.worldshare_buddy.'+$tableId.path+'.refOutPorts_.parameter0_</pDependencyPin_><value_><table_ type="string">param</table_><value_ type="Fixid" /></value_></Parameter0>'
-[void]$tableId.AppendChild($pointer)
-$testBattle=New-TestNode "$framework.Variable.SequenceConstFixid" '<data_><table_ type="string">param</table_><prefix_ type="string">SEQUENCE_TABLE_</prefix_><value_ type="Fixid" fixid="17073028">DYNAMIC_BATTLE_TEST</value_></data_>'
-Connect-Pins $testBattle out_ $tableId variableElementId_
-$airshipId=New-TestNode "$framework.Variable.SequenceConstFixid" '<data_><table_ type="string">param</table_><value_ type="Fixid" fixid="16983270">REINFORCEMENT_DYNAMIC_BA_00</value_></data_>'
+# it runs, under an id meant for that. These are the first area ids in the DYNAMIC_BATTLE_TEST and
+# DYNAMIC_BATTLE_ROAD rows (column TERITORY_LAYOUT) of the game's sequence_table. The game does not
+# care about the names, which are ours.
+$testId=New-TestNode "$framework.Variable.SequenceConstFixid" '<data_><table_ type="string">param</table_><value_ type="Fixid" fixid="17073029">DYNAMIC_BATTLE_TEST_AREA</value_></data_>'
+$roadId=New-TestNode "$framework.Variable.SequenceConstFixid" '<data_><table_ type="string">param</table_><value_ type="Fixid" fixid="17072302">DYNAMIC_BATTLE_ROAD_AREA</value_></data_>'
 $areaId=New-TestNode "$framework.Variable.SequenceVariableFixid" '<data_><table_ type="string">param</table_><value_ type="Fixid" /></data_>'
 function New-AreaNode($kind,$properties){
   $node=New-TestNode "Black.Sequence.Action.Level.SequenceAction$kind" ($isolated+'<teritoryFixId_ type="Fixid" />'+$properties)
@@ -191,12 +187,12 @@ $raise=New-Shift 50
 $second=New-TestNode "$framework.Variable.SequenceVariableFloat" '<value_ type="float">0</value_>'
 $which=New-FloatTest $second get_ $none out_ $greater
 Connect-Pins $fightable true_ $which in_
-$useAirship=New-Assign $airshipId out_ $areaId 8 SVT_FIXID
-$useTable=New-Assign $tableId refOutPorts_.parameter0_ $areaId 8 SVT_FIXID
-Connect-Pins $which true_ $useAirship in_
-Connect-Pins $which false_ $useTable in_
-Connect-Pins $useAirship out_ $lower in_
-Connect-Pins $useTable out_ $lower in_
+$useRoad=New-Assign $roadId out_ $areaId 8 SVT_FIXID
+$useTest=New-Assign $testId out_ $areaId 8 SVT_FIXID
+Connect-Pins $which true_ $useRoad in_
+Connect-Pins $which false_ $useTest in_
+Connect-Pins $useRoad out_ $lower in_
+Connect-Pins $useTest out_ $lower in_
 Connect-Pins $lower out_ $area in_
 Connect-Pins $area successed_ $raise in_
 Connect-Pins $area failed_ $raise in_
@@ -207,7 +203,14 @@ $addFoe=New-Assign $enemy get_ $foes 6 SVT_OBJECT addElement_
 Connect-Pins $noFoes out_ $addFoe in_
 $join=New-AreaNode SetActorsInDynamicBattleArea ''
 Connect-Pins $foes getContainer_ $join actorListIn_
-Connect-Pins $addFoe out_ $join in_
+# The game's script sets the condition from the same table row before it adds anyone.
+$condition=New-TestNode 'Black.Sequence.Action.Level.SequenceActionSetBattleAreaCondition' ($isolated+'<prefixType_ value="0" type="enum">TERITORY_FIXID_PREFIX_TERITORY_LAYOUT</prefixType_><battleTeritoryFixid_ type="Fixid" /><battleTeritoryFixid_sub_ type="Fixid" /><battleAreaConditionFixid_ type="Fixid" />')
+$normal=New-TestNode "$framework.Variable.SequenceConstFixid" '<data_><table_ type="string">param</table_><value_ type="Fixid" fixid="16874710">BA_DEFAULT</value_></data_>'
+Connect-Pins $areaId get_ $condition valueBattleAreaFixid_
+Connect-Pins $normal out_ $condition valueBattleAreaConditionFixid_
+Connect-Pins $addFoe out_ $condition in_
+Connect-Pins $condition isChanged_ $join in_
+Connect-Pins $condition isFailed_ $join in_
 # Joining right after the area was made failed in the real game, so wait first. After a failure,
 # delete the area and try the other id, up to six times in all. The results go to the log once the
 # enemy is gone: area 1 made, 2 failed; join 1 or 2 with the first or second id, 3 failed. There is
@@ -267,7 +270,7 @@ Connect-Pins $fightTests[9] true_ $calm in_
 Connect-Pins $fightTests[9] true_ (New-AreaDelete) in_
 $calmer=New-EmptyGauge 'True'
 Connect-Pins $fightTests[10] true_ $calmer in_
-$forget=New-TestNode 'Black.Sequence.Action.Level.SequenceActionSetBattleAreaInfoClearAll' ($isolated+'<prefixType_ value="0" type="enum">PREFIX_TYPE_BATTLE_AREA</prefixType_><teritoryFixId_ type="Fixid" fixid="16983270">REINFORCEMENT_DYNAMIC_BA_00</teritoryFixId_>')
+$forget=New-TestNode 'Black.Sequence.Action.Level.SequenceActionSetBattleAreaInfoClearAll' ($isolated+'<prefixType_ value="0" type="enum">PREFIX_TYPE_BATTLE_AREA</prefixType_><teritoryFixId_ type="Fixid" fixid="17073029">DYNAMIC_BATTLE_TEST_AREA</teritoryFixId_>')
 Connect-Pins $fightTests[10] true_ $forget in_
 Connect-Pins $fightTests[10] true_ (New-AreaDelete) in_
 
