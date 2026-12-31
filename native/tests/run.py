@@ -111,6 +111,11 @@ def linked(): # one at a time, and before lobby(): they share UDP port 41771
         c = c or (time.sleep(3), mono('join', KEY, '26'))[1]
         x.done(); t = c.communicate(timeout=60)[0].strip()
         check(x.end['moved'] > 1 and int(re.search(r'received=(\d+)', t)[1]) > 60, 'DLL as %s with the overlay C# code as %s: %s' % (mine, role, t))
+    # The script used for live checks, hosting for a DLL that joins.
+    c = subprocess.Popen(['mono', tmp + '/Peer.exe', 'live', 'host', INVITE], stdout=subprocess.PIPE, text=True)
+    x = Game('live-script', 'Mode=join\nInvite=' + INVITE, '--seconds', 58, '--walk', 0).done(); t = c.communicate(timeout=60)[0]
+    peak = max(r[7] for r in x.rows); yaws = {round(r[9]) % 360 for r in x.rows if len(r) > 9}
+    check('PEER DONE' in t and peak > 73.9 and len({0, 90, 180, 270} & {round(y / 10) * 10 % 360 for y in yaws}) >= 3, 'live check script: jump +%.2f, headings %s' % (peak - 73, sorted(yaws)))
 
 def lobby():
     """Two games on two virtual screens, played with a mouse and keyboard only. No ini settings beyond the test flags."""

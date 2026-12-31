@@ -1,6 +1,7 @@
 // Runs the overlay's C# link next to the DLL.
 //   trace             replay stdin through PartyLink.Move for comparison with rules.exe
 //   join|host KEY SEC walk a small circle as the other player over 127.0.0.1
+//   live join|host INVITE   scripted player for a live check: stand, walk, turn on the spot, three jumps
 using System;
 using System.Diagnostics;
 using System.Globalization;
@@ -10,6 +11,7 @@ static class Peer {
     static int Main(string[] args){
         Thread.CurrentThread.CurrentCulture=CultureInfo.InvariantCulture;
         if(args[0]=="trace")return Trace();
+        if(args[0]=="live")return Live(args[1]=="join",args[2]);
         bool join=args[0]=="join";
         using(var link=new PartyLink(join,"127.0.0.1",args[1])){
             var t=Stopwatch.StartNew();int live=0,n=0;
@@ -22,6 +24,33 @@ static class Peer {
             Console.WriteLine("PEER sent="+n+" received="+link.count+" live="+live+" rejected="+link.rejected+
                 (link.other==null?"":" last="+link.other.a[0].ToString("F2")+","+link.other.a[2].ToString("F2")));
             return link.count>n/2?0:1;
+        }
+    }
+    static int Live(bool join,string invite){
+        var part=invite.Trim().Split('-');
+        using(var link=new PartyLink(join,part[1],part[2])){
+            var t=Stopwatch.StartNew();long linked=-1;float[] home=null;string step="";
+            var own=new Pose();
+            while(t.ElapsedMilliseconds<300000 && (linked<0 || t.ElapsedMilliseconds-linked<48000)){
+                // Start two units beside wherever the other player stands.
+                if(linked<0 && link.connected && link.other.a[0]!=0){
+                    linked=t.ElapsedMilliseconds;home=new float[]{link.other.a[0]+2,link.other.a[1],link.other.a[2]};
+                }
+                if(home!=null){
+                    double s=(t.ElapsedMilliseconds-linked)/1000.0;string now;
+                    float x=0,y=0,yaw=0;
+                    if(s<8)now="stand";
+                    else if(s<18){now="walk 4 units out and back";x=(float)(s<13?(s-8)*0.8:(18-s)*0.8);yaw=s<13?90:-90;}
+                    else if(s<30){now="turn on the spot, 90 degrees every 3 s";yaw=Pose.Wrap(90*(float)Math.Floor((s-18)/3));}
+                    else if(s<42){now="jump every 4 s";double j=(s-30)%4-1;if(j>0 && j<0.8)y=(float)(1.05*Math.Sin(j/0.8*Math.PI));}
+                    else now="stand";
+                    if(now!=step){step=now;Console.WriteLine(DateTime.Now.ToString("HH:mm:ss.fff")+" "+now);}
+                    own.a=new float[]{home[0]+x,home[1]+y,home[2],0,yaw,0};
+                }
+                own.ms=t.ElapsedMilliseconds;link.Exchange(own);Thread.Sleep(100);
+            }
+            Console.WriteLine(DateTime.Now.ToString("HH:mm:ss.fff")+(linked<0?" NEVER LINKED":" PEER DONE")+" received="+link.count+" rejected="+link.rejected+" reconnects="+link.resumes);
+            return linked<0?1:0;
         }
     }
     sealed class FixedClock:LinkClock{public long at;public override long ElapsedMilliseconds{get{return at;}}}

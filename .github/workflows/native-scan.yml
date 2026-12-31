@@ -1,7 +1,8 @@
 name: Native DLL
 on:
   push:
-    branches: [claude/project-thread-91ybca]
+    branches: [main]
+  pull_request:
 permissions:
   contents: read
 jobs:
