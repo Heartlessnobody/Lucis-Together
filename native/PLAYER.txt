@@ -82,9 +82,10 @@ YOU BOTH NEED
      game, then load the spare save. F10 opens and closes the menu.
      A notice "(Debug) Lucis Together 2.0 - Press F10 for the lobby"
      appears after loading. Close it and carry on.
-  b. BOTH: before you connect, walk out of Hammerhead and across the road,
-     away from enemies. If a quest screen opens, close it. Stand at the
-     same spot on both PCs. Tell each other which landmark you are at.
+  b. BOTH: before you connect, walk out of Hammerhead and across the road.
+     Stay near the road. Enemies attack about 100 metres past the guard
+     rail. After about ten seconds a quest screen opens. Close it. Stand at
+     the same spot on both PCs. Tell each other which landmark you are at.
   c. HOST: press F10. You can enter a name for your friend to see. On the
      Network row, use the arrows to pick yours. At home, pick your Wi-Fi
      or Ethernet. Otherwise pick the one that names ZeroTier or Tailscale.
