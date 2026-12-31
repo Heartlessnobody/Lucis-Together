@@ -29,10 +29,10 @@ $doSpot=New-VectorSlot
 $doCommand=New-VectorSlot
 function New-Constant($value){New-TestNode "$framework.Variable.SequenceConstFloat" "<value_ type=`"float`">$value</value_>"}
 $none=New-Constant 0
-function New-Assign($source,$pin,$slot,$value,$name){
+function New-Assign($source,$pin,$slot,$value,$name,$into='set_'){
   $assign=New-TestNode "$framework.Action.SequenceActionSetVariableWithProperty" $vectorTemplate.Replace('value="3" type="enum">SVT_VECTOR',"value=`"$value`" type=`"enum`">$name")
   Connect-Pins $source $pin $assign varGet_
-  Connect-Pins $assign varSet_ $slot set_
+  Connect-Pins $assign varSet_ $slot $into
   Set-PinLabel $assign varGet_ Value
   Set-PinLabel $assign varSet_ Value
   return $assign
@@ -49,7 +49,13 @@ $equal='value="0" type="enum">EQUAL_EQUAL'
 # in the open field stands still and battle mode never starts. The game can make an area while
 # it runs, under any territory id. This id belongs to a test map, so the open world never uses it.
 $territory='<teritoryFixId_ type="Fixid" fixid="17066416">UE_PLOT9_TRAP</teritoryFixId_>'
-function New-AreaDelete{New-TestNode 'Black.Sequence.Action.Level.SequenceActionSetDynamicBattleAreaDelete' ($isolated+$territory)}
+$areaId=New-TestNode "$framework.Variable.SequenceVariableFixid" '<data_><table_ type="string">param</table_><value_ type="Fixid" fixid="17066416">UE_PLOT9_TRAP</value_></data_>'
+function New-AreaNode($kind,$properties){
+  $node=New-TestNode "Black.Sequence.Action.Level.SequenceAction$kind" ($isolated+$territory+$properties)
+  Connect-Pins $areaId get_ $node battleAreaFixidIn_
+  return $node
+}
+function New-AreaDelete{New-AreaNode SetDynamicBattleAreaDelete ''}
 function New-EnemyCheck{
   $op='value="2" type="enum">BOC_OPERATOR_NOT_NULL'
   $test=New-TestNode 'Black.Sequence.Operator.Compare.SequenceOperatorCompareObject' "<operatorType_ $op</operatorType_><operatorTypeLast_ $op</operatorTypeLast_>"
@@ -161,11 +167,32 @@ Connect-Pins $movable true_ $push in_
 # 9: start the battle. Making the area again fails when it is already there, so both ways lead on.
 $fightable=New-EnemyCheck
 Connect-Pins $fightTests[8] true_ $fightable in_
-$area=New-TestNode 'Black.Sequence.Action.Level.SequenceActionSetDynamicBattleArea' ($isolated+$territory+'<battleAreaConditionFixId_ type="Fixid" fixid="16874710">BA_DEFAULT</battleAreaConditionFixId_><battleAreaRadius_ type="float">40</battleAreaRadius_>')
-Connect-Pins $createAt get_ $area dynamicBattleAreaPos_
-Connect-Pins $fightable true_ $area in_
-$join=New-TestNode 'Black.Sequence.Action.Level.SequenceActionSetActorsInDynamicBattleArea' ($isolated+$territory)
-Connect-Pins $enemy get_ $join actorListIn_
+# The rest copies the game's own use_dynamic_battle_fixid script: the area is centred on an actor and
+# only reaches upward, so that actor goes 50 units down while a 100 unit high area is made, then
+# back up. The enemy joins as a list with one actor.
+$area=New-AreaNode SetDynamicBattleArea '<overwriteTeritoryHeight_ type="float">100</overwriteTeritoryHeight_><battleAreaConditionFixId_ type="Fixid" fixid="16874710">BA_DEFAULT</battleAreaConditionFixId_><battleAreaRadius_ type="float">40</battleAreaRadius_>'
+Connect-Pins $enemy get_ $area dynamicBattleAreaObject_
+function New-Shift($height){
+  $shift=New-TestNode 'Black.Sequence.Action.Actor.SequenceActionActorSetTransform' ($isolated+'<entityGroupFlag_ type="bool">False</entityGroupFlag_><isTeleportCamera_ type="bool">False</isTeleportCamera_><affectRotTypeForTargetActorPin_ value="0" type="enum">ROT_NONE</affectRotTypeForTargetActorPin_><isUseRayCheck_ type="bool">False</isUseRayCheck_><isForceCreateActor_EvenRayCheckNG_ type="bool">True</isForceCreateActor_EvenRayCheckNG_><upperRayOffset type="float">2</upperRayOffset><lowerRayOffset type="float">3</lowerRayOffset><bRayCastShiftBlockCollision_ type="bool">False</bRayCastShiftBlockCollision_><waitCollisionAfterSetTrans_ type="bool">False</waitCollisionAfterSetTrans_><isAffectRotYTargetActorPin_ type="bool">False</isAffectRotYTargetActorPin_><isWorldRotationOffset_ type="bool">False</isWorldRotationOffset_><isMoveToTargetActorScene_ type="bool">False</isMoveToTargetActorScene_><rotatePositionOffsetWithTargetActorRotation type="bool">False</rotatePositionOffsetWithTargetActorRotation>')
+  Connect-Pins $enemy get_ $shift actor_
+  Connect-Pins $enemy get_ $shift targetActorPin_
+  Connect-Pins (New-ConstVector 0 $height 0 0) out_ $shift positionOffset_
+  return $shift
+}
+$lower=New-Shift -50
+$raise=New-Shift 50
+Connect-Pins $fightable true_ $lower in_
+Connect-Pins $lower out_ $area in_
+Connect-Pins $area successed_ $raise in_
+Connect-Pins $area failed_ $raise in_
+$foes=New-TestNode 'Black.Sequence.Variable.SequenceVariableList' '<bIsClear_ type="bool">False</bIsClear_>'
+$noFoes=New-TestNode 'Black.Sequence.Variable.SequenceVariableListDelete2' ($isolated+'<clearAll_ type="bool">True</clearAll_>')
+Connect-Pins $foes getContainer_ $noFoes list_
+$addFoe=New-Assign $enemy get_ $foes 6 SVT_OBJECT addElement_
+Connect-Pins $noFoes out_ $addFoe in_
+$join=New-AreaNode SetActorsInDynamicBattleArea ''
+Connect-Pins $foes getContainer_ $join actorListIn_
+Connect-Pins $addFoe out_ $join in_
 # Joining right after the area was made failed in the real game, so wait first and keep trying while
 # the enemy is there. The results (1 worked, 2 failed) go to the log once it is gone. No message
 # box, because one pauses the game.
@@ -183,7 +210,7 @@ $joined=New-Assign (New-Constant 1) out_ $joinResult 2 SVT_FLOAT
 $missed=New-Assign (New-Constant 2) out_ $joinResult 2 SVT_FLOAT
 Connect-Pins $joinOnce out_ $joinSoon in_
 Connect-Pins $joinSoon out_ $joinable in_
-Connect-Pins $joinable true_ $join in_
+Connect-Pins $joinable true_ $noFoes in_
 Connect-Pins $joinable false_ $joinOnce open_
 Connect-Pins $join successed_ $joined in_
 Connect-Pins $joined out_ $joinOnce open_
