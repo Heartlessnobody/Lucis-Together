@@ -2,9 +2,9 @@
 $ErrorActionPreference='Stop'
 Set-Location (Split-Path $PSScriptRoot)
 $g=$GameDir; $lib=$FlagrumDir; Get-ChildItem $lib -Filter '*.dll' | Where-Object Name -match '^(Flagrum\.(Abstractions|Core)|Ionic|CommunityToolkit|K4os|Zstd|MemoryPack|Serilog|SixLabors)' | ForEach-Object {[Reflection.Assembly]::LoadFrom($_.FullName) | Out-Null}; 
-$src="$g\datas\level\world\worldshare\worldshare_buddy.earc"
+$src="$g/datas/level/world/worldshare/worldshare_buddy.earc"
 if((Get-FileHash $src).Hash -ne '53C634A6F69B5C148999303D5664E447915DE05E4D02C415EF04AF7C891B1276'){throw 'Unexpected game archive'}
-$dst="$pwd\work\native-test.earc"
+$dst="$pwd/work/native-test.earc"
 $uri='data://level/world/worldshare/worldshare_buddy.ebex'
 function Read-Graph($archive){
   $bytes=[Flagrum.Core.Entities.Xml2.XmlBinary2Document]::ToXml($archive[$uri].GetReadableData())
@@ -324,6 +324,7 @@ Connect-Pins $s2.end true_ $s1.begin in_
 
 return @{a=$s1;b=$s2;controlled=$controlled;puppet=$puppet;local=$local;position=$position;rotation=$rotation;goal=$goal}
 }
+. "$PSScriptRoot/Combat.ps1"
 $hostSide=New-Side $false
 $clientSide=New-Side $true
 # Preserve pointer text as well as the reference attributes when serializing.
@@ -395,6 +396,15 @@ foreach($side in $hostSide,$clientSide){
     if($phase.move.inValue_.connections_.reference.relativePath -ne $side.puppet){throw 'Wrong remote actor'}
   }
   if($side.local.inValue_.connections_.reference.relativePath -ne $side.controlled){throw 'Wrong local actor'}
+}
+foreach($phase in $fightA,$fightB){Assert-Links $phase.clear out_ @($phase.end,$fightTests[0])}
+Assert-Links $fightA.begin in_ @($wait,$fightB.end)
+Assert-Links $createOnce open_ @($keepEnemy,$create)
+Assert-Links $keepTaken in_ @($setHealth,$kill)
+foreach($pull in $fightPulls){
+  Assert-Links $pull.pull in_ @($pull.played)
+  if($pull.pull.in_.connections_.reference.relativePath -ne 'false_'){throw 'A fight could move the player'}
+  if($pull.pull.inValue_.connections_.reference.relativePath -ne $pull.member){throw "Wrong fighter"}
 }
 "PASS shared role graph, guarded idle, $($edges/2) links, sibling integrity"
 }finally{$b.Dispose();$c.Dispose()}

@@ -1,0 +1,198 @@
+# One shared fight. Graph.ps1 dot-sources this file, so it uses that file's helpers.
+#
+# This is its own two-phase loop with its own tagged vectors. It does not touch
+# the movement loop. Each update it publishes the enemy, takes one command from
+# the DLL and runs it. The DLL and the peers decide everything else.
+#
+#   7121521  health, highest health, remote damage taken so far (all 0: no enemy)
+#   7221637  enemy position
+#   7321843  command position
+#   7331957  command: X value, Y number
+#
+#   1 create the enemy at the command position      3 remove it
+#   2 raise the remote damage taken to X            8 move it to the command position
+#   4 to 7 move Noctis, Gladio, Ignis or Prompto there, unless the player is that one
+#
+# Command 2 carries a running total, so repeating or losing one does no harm.
+$enemyEntry='character/es/es00/entry/es00_000_1sword.ebex'
+$enemy=New-TestNode "$framework.Variable.SequenceVariableObject" ''
+$taken=New-TestNode "$framework.Variable.SequenceVariableFloat" '<value_ type="float">0</value_>'
+$fightState=New-VectorSlot
+$fightPlace=New-VectorSlot
+$fightSpot=New-VectorSlot
+$fightCommand=New-VectorSlot
+$doSpot=New-VectorSlot
+$doCommand=New-VectorSlot
+function New-Constant($value){New-TestNode "$framework.Variable.SequenceConstFloat" "<value_ type=`"float`">$value</value_>"}
+$none=New-Constant 0
+function New-Assign($source,$pin,$slot,$value,$name){
+  $assign=New-TestNode "$framework.Action.SequenceActionSetVariableWithProperty" $vectorTemplate.Replace('value="3" type="enum">SVT_VECTOR',"value=`"$value`" type=`"enum`">$name")
+  Connect-Pins $source $pin $assign varGet_
+  Connect-Pins $assign varSet_ $slot set_
+  Set-PinLabel $assign varGet_ Value
+  Set-PinLabel $assign varSet_ Value
+  return $assign
+}
+function New-FloatTest($left,$leftPin,$right,$rightPin,$operator){
+  $test=New-TestNode "$framework.Variable.SequenceOperatorCompare" "<operator_ $operator</operator_>"
+  Connect-Pins $left $leftPin $test in1_
+  Connect-Pins $right $rightPin $test in2_
+  New-Branch $test out_
+}
+$greater='value="4" type="enum">GREATER_THAN'
+$equal='value="0" type="enum">EQUAL_EQUAL'
+function New-EnemyCheck{
+  $op='value="2" type="enum">BOC_OPERATOR_NOT_NULL'
+  $test=New-TestNode 'Black.Sequence.Operator.Compare.SequenceOperatorCompareObject' "<operatorType_ $op</operatorType_><operatorTypeLast_ $op</operatorTypeLast_>"
+  Connect-Pins $enemy get_ $test dynamicVarInputPin2_
+  Set-PinLabel $test dynamicVarInputPin2_ A
+  New-Branch $test resultPin_
+}
+function New-ReadHealth($kind){
+  $read=New-TestNode 'Black.Sequence.Actor.SequenceActionActorGetStatusInt' ($isolated+'<target_ value="0" type="enum">TARGET_OWN</target_><kind_ '+$kind+'</kind_>')
+  Connect-Pins $enemy get_ $read inValue_
+  $number=New-TestNode "$framework.Variable.Conversion.SequenceConversionIntToFloat" ''
+  Connect-Pins $read int_ $number v_
+  @{read=$read;number=$number}
+}
+$hp='value="15" type="enum">STATUS_HP'
+$hpMax='value="16" type="enum">STATUS_HP_MAX'
+$enemyPosition=New-TestNode 'Black.Sequence.Actor.SequenceVariableActorVector' '<kind_ value="0" type="enum">POSITION</kind_>'
+Connect-Pins $enemy get_ $enemyPosition inValue_
+$order=New-TestNode "$framework.Variable.Conversion.SequenceConversionVectorToFloat" ''
+Connect-Pins $doCommand get_ $order v_
+
+# ---- commands. Each test passes on to the next one when it does not match.
+function New-FightMove($actor,$pin){
+  $move=New-TestNode 'Black.Sequence.Actor.SequenceActionActorMove' ($isolated+'<move_target_ value="0" type="enum">ACTOR_MOVE_CONTROL_POSITION</move_target_><acceleration_time_ type="float">0</acceleration_time_><uniform_time_ type="float">0.198</uniform_time_><deceleration_time_ type="float">0</deceleration_time_><move_only_flag_ type="bool">False</move_only_flag_><move_3d_flag_ type="bool">False</move_3d_flag_><velocity_clear_flag_ type="bool">False</velocity_clear_flag_><overwrite_flag_ type="bool">True</overwrite_flag_><overwrite_motion_ type="bool">True</overwrite_motion_><target_min_distance_ type="float">0.01</target_min_distance_><valueX_ type="float">0</valueX_><valueY_ type="float">0</valueY_><valueZ_ type="float">0</valueZ_><valueW_ type="float">0</valueW_>')
+  Connect-Pins $actor $pin $move inValue_
+  Connect-Pins $doSpot get_ $move vector_
+  return $move
+}
+$fightTests=@()
+foreach($number in 1..8){
+  $test=New-FloatTest $order y_ (New-Constant $number) out_ $equal
+  if($fightTests){Connect-Pins $fightTests[-1] false_ $test in_}
+  $fightTests+=$test
+}
+# 1: create. The gate holds back a second request while the first is loading.
+$absent=New-EnemyCheck
+Connect-Pins $fightTests[0] true_ $absent in_
+$createOnce=New-ControlGate $false
+Connect-Pins $absent false_ $createOnce activateAndClose_
+$createAt=New-VectorSlot
+$keepSpot=New-VectorWrite $doSpot get_ $createAt
+$clearTaken=New-Assign $none out_ $taken 2 SVT_FLOAT
+Connect-Pins $createOnce out_ $clearTaken in_
+Connect-Pins $clearTaken out_ $keepSpot in_
+$create=New-TestNode 'Black.Sequence.Actor.SequenceActionActorCreate' ($isolated+'<isUseRayCheck_ type="bool">False</isUseRayCheck_><isForceCreateActor_EvenRayCheckNG_ type="bool">False</isForceCreateActor_EvenRayCheckNG_><upperRayOffset type="float">2</upperRayOffset><lowerRayOffset type="float">3</lowerRayOffset><isSameActorRayCheckNG_ type="bool">True</isSameActorRayCheckNG_><isHoldLODLevel_ type="bool">False</isHoldLODLevel_><deleteActorsAtDestroy_ type="bool">True</deleteActorsAtDestroy_><setInactiveAtSpawn_ type="bool">False</setInactiveAtSpawn_><setFadeAtSpawn_ type="bool">False</setFadeAtSpawn_><failAtNoResource_ type="bool">False</failAtNoResource_><deleteWhenEnterTray_ type="bool">False</deleteWhenEnterTray_><useSystemTime_ type="bool">False</useSystemTime_><actoryType_ value="0" type="enum">NONE</actoryType_><CharaEntry_ type="string">'+$enemyEntry+'</CharaEntry_><defaultAIControllerType_ value="2" type="enum">CONTROLLER_TYPE_SEQUENCE_VS0</defaultAIControllerType_><overwriteInteractionParamId_ type="Fixid" fixid="16817363">NONE</overwriteInteractionParamId_><isOverwriteDefaultControllerType_ type="bool">False</isOverwriteDefaultControllerType_><overrideAIParamId_ type="Fixid" fixid="16822291">NONE</overrideAIParamId_><bAsync_ type="bool">False</bAsync_>')
+Connect-Pins $createAt get_ $create position_
+Connect-Pins $keepSpot out_ $create in_
+$keepEnemy=New-Assign $create createdActor_ $enemy 6 SVT_OBJECT
+Connect-Pins $create finished_ $keepEnemy in_
+Connect-Pins $keepEnemy out_ $createOnce open_
+Connect-Pins $create failed_ $createOnce open_
+Connect-Pins $create failed_ (New-Notice 'LT fight - could not create the enemy') in_
+# 2: remote damage. Health is read again here, so a local hit in between still counts.
+$present=New-EnemyCheck
+Connect-Pins $fightTests[1] true_ $present in_
+$more=New-FloatTest $order x_ $taken get_ $greater
+Connect-Pins $present true_ $more in_
+$fresh=New-ReadHealth $hp
+Connect-Pins $more true_ $fresh.read in_
+$change=New-TestNode "$framework.Variable.SequenceOperatorSubtract" ''
+Connect-Pins $order x_ $change in1_
+Connect-Pins $taken get_ $change in2_
+$left=New-TestNode "$framework.Variable.SequenceOperatorSubtract" ''
+Connect-Pins $fresh.number o_ $left in1_
+Connect-Pins $change out_ $left in2_
+$alive=New-FloatTest $left out_ $none out_ $greater
+Connect-Pins $fresh.read out_ $alive in_
+$whole=New-TestNode "$framework.Variable.Conversion.SequenceConversionFloatToInt" ''
+Connect-Pins $left out_ $whole v_
+$setHealth=New-TestNode 'Black.Sequence.Actor.SequenceActionActorSetStatusInt' ($isolated+'<target_ value="0" type="enum">TARGET_OWN</target_><kind_ '+$hp+'</kind_><value_ type="int">1</value_>')
+Connect-Pins $enemy get_ $setHealth inValue_
+Connect-Pins $whole o_ $setHealth int_
+Connect-Pins $alive true_ $setHealth in_
+$kill=New-TestNode 'Black.Sequence.Action.Actor.Status.SequenceActionActorSetDeath' ($isolated+'<bGetExp_ type="bool">True</bGetExp_>')
+Connect-Pins $enemy get_ $kill inActor_
+Connect-Pins $alive false_ $kill in_
+$keepTaken=New-Assign $order x_ $taken 2 SVT_FLOAT
+Connect-Pins $setHealth out_ $keepTaken in_
+Connect-Pins $kill out_ $keepTaken in_
+# 3: remove
+$removable=New-EnemyCheck
+Connect-Pins $fightTests[2] true_ $removable in_
+$remove=New-TestNode 'Black.Sequence.Action.Actor.SequenceActionActorDelete' ($isolated+'<fadeTime_ type="float">0.5</fadeTime_><interpMode_ value="2" type="enum">IM_SPLINE</interpMode_>')
+Connect-Pins $enemy get_ $remove actor_
+Connect-Pins $removable true_ $remove in_
+# 4 to 7: companions
+$fightPulls=@()
+$members='actorNoctisPin_','actorGladiolusPin_','actorIgnisPin_','actorPromptoPin_'
+foreach($i in 0..3){
+  $here=New-ActorCheck $members[$i] $true
+  $played=New-ActorCheck $members[$i]
+  $pull=New-FightMove $party $members[$i]
+  Connect-Pins $fightTests[3+$i] true_ $here in_
+  Connect-Pins $here true_ $played in_
+  Connect-Pins $played false_ $pull in_
+  $fightPulls+=@{played=$played;pull=$pull;member=$members[$i]}
+}
+# 8: enemy
+$movable=New-EnemyCheck
+Connect-Pins $fightTests[7] true_ $movable in_
+$push=New-FightMove $enemy get_
+Connect-Pins $movable true_ $push in_
+
+function New-FightPhase($phase){
+  $exists=New-EnemyCheck
+  $now=New-ReadHealth $hp
+  $most=New-ReadHealth $hpMax
+  $delay=New-Delay '0.1'
+  $done=@()
+  foreach($live in $true,$false){
+    $join=New-TestNode "$framework.Variable.Conversion.SequenceConversionFloatToVector" ''
+    if($live){Connect-Pins $now.number o_ $join x_;Connect-Pins $most.number o_ $join y_}
+    else{Connect-Pins $none out_ $join x_;Connect-Pins $none out_ $join y_}
+    Connect-Pins $taken get_ $join z_
+    Connect-Pins (New-Constant (7121521+$phase)) out_ $join w_
+    $state=New-VectorWrite $join out_ $fightState
+    if($live){
+      $axes=New-TestNode "$framework.Variable.Conversion.SequenceConversionVectorToFloat" ''
+      $spot=New-TestNode "$framework.Variable.Conversion.SequenceConversionFloatToVector" ''
+      Connect-Pins $enemyPosition vector_ $axes v_
+      foreach($axis in 'x_','y_','z_'){Connect-Pins $axes $axis $spot $axis}
+      Connect-Pins (New-Constant (7221637+$phase)) out_ $spot w_
+      $place=New-VectorWrite $spot out_ $fightPlace
+    }
+    else{
+      $nowhere=New-TestNode "$framework.Variable.SequenceConstVector" ('<value_ type="float4">0,0,0,'+(7221637+$phase)+'</value_>')
+      $place=New-VectorWrite $nowhere out_ $fightPlace
+    }
+    Connect-Pins $state out_ $place in_
+    $done+=@{state=$state;place=$place}
+  }
+  Connect-Pins $exists true_ $now.read in_
+  Connect-Pins $now.read out_ $most.read in_
+  Connect-Pins $most.read out_ $done[0].state in_
+  Connect-Pins $exists false_ $done[1].state in_
+  # Take the command, then clear both inboxes before anything runs.
+  $takeSpot=New-VectorWrite $fightSpot get_ $doSpot
+  $takeCommand=New-VectorWrite $fightCommand get_ $doCommand
+  $emptySpot=New-TestNode "$framework.Variable.SequenceConstVector" ('<value_ type="float4">0,-4567123,0,'+(7321843+$phase)+'</value_>')
+  $emptyCommand=New-TestNode "$framework.Variable.SequenceConstVector" ('<value_ type="float4">0,-4567123,0,'+(7331957+$phase)+'</value_>')
+  $clearSpot=New-VectorWrite $emptySpot out_ $fightSpot
+  $clearCommand=New-VectorWrite $emptyCommand out_ $fightCommand
+  foreach($path in $done){Connect-Pins $path.place out_ $takeSpot in_}
+  Connect-Pins $takeSpot out_ $takeCommand in_
+  Connect-Pins $takeCommand out_ $clearSpot in_
+  Connect-Pins $clearSpot out_ $clearCommand in_
+  Connect-Pins $clearCommand out_ $delay in_
+  Connect-Pins $clearCommand out_ $fightTests[0] in_
+  return @{begin=$exists;end=$delay;take=$takeCommand;clear=$clearCommand}
+}
+$fightA=New-FightPhase 0
+$fightB=New-FightPhase 1
+Connect-Pins $wait out_ $fightA.begin in_
+Connect-Pins $fightA.end out_ $fightB.begin in_
+Connect-Pins $fightB.end out_ $fightA.begin in_
