@@ -2,9 +2,9 @@
 
 Two-player co-op for **Final Fantasy XV Windows Edition** on Steam. Each of you runs your own copy of the game, plays one of the four friends, and sees the other move in both games.
 
-**Status: early alpha (2.0 alpha 7).** It works in the real game on one PC with a simulated second player. Nobody has tried it on two real PCs yet.
+**Status: early alpha (2.0 alpha 7).** It works in the real game on one PC with a simulated second player. The first tests on two real PCs have started, and what they find goes in the [to-do list](TODO.md).
 
-[Download](https://github.com/Heartlessnobody/Lucis-Together/releases) · [Install](#install-and-play) · [What doesn't work yet](#what-doesnt-yet) · [User guide](docs/user-guide.md) · [Troubleshooting](docs/user-guide.md#troubleshooting)
+[Download](https://github.com/Heartlessnobody/Lucis-Together/releases) · [Install](#install-and-play) · [What doesn't work yet](#what-doesnt-yet) · [To-do list](TODO.md) · [User guide](docs/user-guide.md) · [Troubleshooting](docs/user-guide.md#troubleshooting)
 
 ![The co-op menu during a session: a list of options, four connection steps with ticks, and the two players' names on Noctis and Gladiolus](docs/images/menu-session.png)
 
@@ -21,7 +21,7 @@ Two-player co-op for **Final Fantasy XV Windows Edition** on Steam. Each of you 
 - Fights, enemies, quests, items and saves are not shared. Each game keeps its own.
 - Characters other than Noctis may not jump.
 - Party members nobody plays can stand in different places on your two screens.
-- Two real PCs, ZeroTier and Tailscale are untested.
+- Testing on two real PCs has only just started.
 
 ## Install and play
 
@@ -78,13 +78,16 @@ There are more fixes in [Troubleshooting](docs/user-guide.md#troubleshooting).
 
 ## Progress
 
+The goal is a world that is fully synced to the host. The [to-do list](TODO.md) has every open item.
+
 | Part | State |
 | --- | --- |
 | Walking around together | In alpha 7 |
 | Switching characters | In alpha 7 |
-| Test on two real PCs | Next |
+| Test on two real PCs | Started |
 | Fighting one enemy together | In development, [pull request 7](https://github.com/Heartlessnobody/Lucis-Together/pull/7) |
 | Joining from the main menu, in the host's world | In development, [pull request 15](https://github.com/Heartlessnobody/Lucis-Together/pull/15) |
+| Time of day and death handling | Planned |
 | Playing the story together | In development, [pull request 16](https://github.com/Heartlessnobody/Lucis-Together/pull/16) |
 
 ## For developers
