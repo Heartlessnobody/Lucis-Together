@@ -89,7 +89,7 @@ def singles():
         'swap': Game('swap', 'Mode=swap', '--seconds', 125, '--walk', 0, '--mod2', 1),
         'request': Game('request', 'Mode=swap', '--seconds', 145, '--walk', 0, '--mod2', 1, '--events', 0),
         'olddirect': Game('olddirect', 'Mode=swap', '--seconds', 125, '--walk', 0, '--mod2', 1, '--features', 11),
-        'leave': Game('leave', 'Mode=leave', '--seconds', 345, '--walk', 0, '--mod2', 1, '--requests', 0, '--leave', 85, '--stuck', 130, '--menu-at', 265, '--menu-to', 1),
+        'leave': Game('leave', 'Mode=leave', '--seconds', 345, '--walk', 0, '--mod2', 1, '--requests', 0, '--leave', 85, '--stuck', 130, '--undo', 1, '--menu-at', 265, '--menu-to', 1),
         'leave1': Game('leave1', 'Mode=leave', '--seconds', 45, '--walk', 0, '--leave', 60, '--stuck', 130),
         'absent': Game('absent', 'Mode=swap', '--seconds', 80, '--walk', 0, '--mod2', 1, '--party', 11),
         'oldmod': Game('oldmod', 'Mode=swap', '--seconds', 14, '--walk', 0),
@@ -118,7 +118,7 @@ def singles():
     x = g['request']; check('SWAPS DONE: 4 of 4 changes, 12 of 12 companions, 12 of 12 turns, 0 missed, PASS' in x.log and x.log.count(', game request') == 4 and x.text.count('ASK switch') == 1 and 'ASK direct' not in x.text, 'swap: finds the game request when the switch event is ignored, then keeps using it')
     x = g['olddirect']; check('12 of 12 turns, 0 missed, PASS' in x.log and x.log.count(', direct change') == 4 and 'ASK switch' not in x.text, 'swap: a 2.0 script without the switch event still gets the direct change')
     x = g['leave']; print('     ' + '\n     '.join(re.findall('LEAVE.*(?:playing|STANDS|WALKED|NO CHANGE|DONE).*', x.log)))
-    check('LEAVE 1 game-switch: WALKED' in x.log and 'LEAVE 2 game-request: NO CHANGE in 70 s' in x.log and 'LEAVE 3 direct-change: STANDS STILL' in x.log and 'LEAVE 4 f6-key: WALKED' in x.log and 'LEAVE DONE' in x.log, 'leave: tries one way after each load and tells a stuck character from a walking one')
+    check('LEAVE 1 game-switch: the game was paused, still Gladiolus' in x.log and 'LEAVE 1 game-switch: PUT BACK as Noctis' in x.log and 'LEAVE 1 game-switch: WALKED' in x.log and 'LEAVE 2 game-request: NO CHANGE in 70 s' in x.log and 'LEAVE 3 direct-change: STANDS STILL' in x.log and 'LEAVE 4 f6-key: WALKED' in x.log and 'LEAVE DONE' in x.log, 'leave: tries one way after each load and tells a stuck character from a walking one')
     x = g['leave1']; check('LEAVE 1 1.9.1-join: WALKED' in x.log and 'LEAVE DONE' in x.log, 'leave: follows the 1.9.1 join')
     x = g['absent']; check('SWAP Prompto refused: Prompto is not in your party' in x.log and 'SWAPS DONE: 3 of 4 changes' in x.log, 'swap: a missing party member is refused')
     check('STOP: the 2.0 mod is not loaded' in g['oldmod'].log and g['oldmod'].end['commands'] == 0, 'swap: says when the old mod is loaded')

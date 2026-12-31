@@ -22,8 +22,8 @@ public:
     bool tick(const float at[3], int me, bool modded, bool battle, int seq, int64_t now) {
         if (stage_ == 9) return false;
         if (stage_ == 0) {
+            if (modded && me == Roster::Gladio && (held_ == 1 || held_ == 2)) { stage_ = held_; still_ = 0; log("LEAVE %d %s: the game was paused, still Gladiolus", round_, name(true)); return false; }
             if (seq - start_ < 30) return false;           // let the save settle
-            if (modded && me == Roster::Gladio && (held_ == 1 || held_ == 2)) { stage_ = held_; still_ = 0; return false; } // still the same walk
             if (modded && me != Roster::Noctis) { if (seq - start_ == 30) log("LEAVE: load a save that starts as Noctis"); return false; }
             round_++; since_ = seq; stage_ = 1; held_ = 0;
             log("LEAVE %d %s: %s", round_, name(modded), modded && round_ == 4 ? "press F6 now, then hold W and leave the outpost" : "changing to Gladiolus. Then hold W and leave the outpost");
@@ -42,6 +42,7 @@ public:
             return false;
         }
         if (stage_ != 2) return false;
+        if (modded && me != Roster::Gladio) { log("LEAVE %d %s: PUT BACK as %s after %.1f s", round_, name(true), Roster::name(me), double(t) / 10); log("SHOT %d-%s-put-back-%d", round_, name(true), seq); stage_ = 1; since_ = seq; return false; }
         if (t == 30) log("SHOT %d-%s-changed", round_, name(modded));
         if (t % 10) return false;
         const float step = gap(at, last_); far_ = gap(at, from_); for (int i = 0; i < 3; i++) last_[i] = at[i];

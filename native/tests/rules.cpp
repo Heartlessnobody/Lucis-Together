@@ -79,6 +79,15 @@ static int rosterRules() {
     r.check(t + 20000); CHECK(r.command(t + 20000) == Roster::Event + 3); r.sent(Roster::Event + 3, t + 20000);        // and never the direct change
     r.script(3, 1, 15, false, t + 23000); CHECK(r.me() == 3 && !r.steady()); r.script(3, 1, 15, false, t + 25000); CHECK(r.steady() && !strcmp(r.way(), "game switch"));
     r.only(2); r.pick(1, t + 26000); CHECK(r.command(t + 26000) == Roster::Force + 1); r.sent(Roster::Force + 1, t + 26000); r.check(t + 27500); CHECK(r.command(t + 27500) == Roster::Force + 1);
+    r.begin(true); r.events(true); r.script(0, 1, 15, false, t); r.pick(1, t);                                          // the game undoes the change, after a long pause
+    for (int go = 0; go < 3; go++) {
+        t += 3000; r.script(0, 1, 15, false, t); CHECK(r.command(t) == Roster::Event + 1); r.sent(Roster::Event + 1, t);
+        r.script(1, 1, 15, false, t + 400); CHECK(r.want() == 1); t += 90000; r.script(1, 1, 15, false, t); r.script(0, 1, 15, false, t + 100); CHECK(r.want() == (go < 2 ? 1 : 0));
+    }
+    CHECK(r.explain(why, 96, t + 200) && strstr(why, "put you back")); t = 1000;
+    r.begin(true); r.events(true); r.script(0, 1, 15, false, t); r.pick(1, t); r.sent(Roster::Event + 1, t); r.script(1, 1, 15, false, t + 400);
+    for (int n = 0; n < 60; n++) r.script(1, 1, 15, false, t + 500 + n * 100);
+    r.script(0, 1, 15, false, t + 7000); CHECK(r.want() == 0);                                                          // F5 later on is the player's own choice
     r.begin(false); r.script(0, 1, 15, false, t); r.peer(true, false, -1, -1, t); CHECK(r.want() == 1);                 // joiner starts as Gladio
     r.script(1, 1, 15, false, t); CHECK(r.command(t) == Roster::Lane); r.script(1, 0, 15, false, t);
     r.peer(true, false, -1, -1, t + 4000); CHECK(!r.can(0, why, 96, t + 4000) && r.theirs(t + 4000) == 0);               // an older host is Noctis

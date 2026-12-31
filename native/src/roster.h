@@ -33,7 +33,7 @@ private:
     unsigned party_{};
     int friend_ = Unknown, friendWant_ = Unknown;
     int64_t linkedAt_{}, asked_{}, laneAt_{}, rest_{}, noteAt_{};
-    int tries_{}, only_ = -1; Way way_ = Direct; bool events_{}, moved_{}, calm_ = true; int64_t calmAt_{}; // way_: worked last, or is tried next. moved_: a request is out
+    int tries_{}, only_ = -1; Way way_ = Direct; int got_ = Unknown, age_{}, undone_{}; bool events_{}, moved_{}, calm_ = true; int64_t calmAt_{}; // way_: worked last, or is tried next. moved_: a request is out
     char note_[96]{};
 
     bool in(int c) const { return c >= 0 && (party_ >> c & 1); }
@@ -70,7 +70,7 @@ private:
 public:
     void begin(bool host, int prefer = Unknown) {
         Guard g(lock_);
-        active_ = true; host_ = host; prefer_ = prefer; modded_ = battle_ = heard_ = linked_ = moved_ = events_ = false; way_ = Direct; only_ = -1; calm_ = true; calmAt_ = 0;
+        active_ = true; host_ = host; prefer_ = prefer; modded_ = battle_ = heard_ = linked_ = moved_ = events_ = false; got_ = Unknown; age_ = undone_ = 0; way_ = Direct; only_ = -1; calm_ = true; calmAt_ = 0;
         me_ = want_ = previous_ = lane_ = friend_ = friendWant_ = Unknown; party_ = 0;
         linkedAt_ = asked_ = laneAt_ = rest_ = noteAt_ = 0; tries_ = 0; note_[0] = 0;
     }
@@ -85,6 +85,7 @@ public:
         Guard g(lock_);
         modded_ = true; party_ = party; battle_ = battle; calm_ = now >= calmAt_;
         const bool other = lane != lane_; lane_ = lane;
+        if (++age_ == 50) undone_ = 0;                     // counted in updates: a pause may last minutes
         if (me < 0 || me == me_) return other;
         const int before = me_; me_ = me;
         if (before >= 0 && events_) { calmAt_ = now + 2000; calm_ = false; } // the old character is still becoming a companion
@@ -93,7 +94,11 @@ public:
             if (prefer_ >= 0 && in(prefer_)) aim(prefer_);
             else if (!host_ && me == Noctis) aim(in(Gladio) ? int(Gladio) : freeOne(now));
         } else if (me == want_) {
-            say(now, "You are playing %s", name(me)); aim(me);
+            say(now, "You are playing %s", name(me)); got_ = moved_ ? me : int(Unknown); age_ = 0; aim(me);
+        } else if (want_ == before && got_ == before && age_ < 50) { // the game undid a change it had just made
+            got_ = Unknown;
+            if (++undone_ <= 2) aim(before);
+            else { undone_ = 0; say(now, "FFXV put you back as %s. Try again outside the outpost", name(me)); aim(me); rest_ = now + 30000; }
         } else if (want_ == before) {                      // changed in the game's own menu
             if (taken(me, now)) { aim(before); say(now, "Your friend is playing %s", name(me)); } else aim(me);
         }
@@ -134,7 +139,7 @@ public:
         say(now, "The game did not switch to %s. Try again in a moment", name(want_));
         aim(me_); rest_ = now + 10000;
     }
-    void pick(int c, int64_t now) { Guard g(lock_); const char* who; if (!refusal(c, now, who)) aim(c); }
+    void pick(int c, int64_t now) { Guard g(lock_); const char* who; if (!refusal(c, now, who)) { undone_ = 0; aim(c); } }
     bool can(int c, char* why, int size, int64_t now) const {
         Guard g(lock_); const char* who; const char* no = refusal(c, now, who);
         if (why && size > 0) { if (no) snprintf(why, size_t(size), no, who); else why[0] = 0; }

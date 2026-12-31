@@ -32,7 +32,7 @@ class Sim:
         self.slots = {i: (0., 0., 0., 0.) for i, k in self.kind.items() if k == 'SequenceVariableVector' and i >= 1155}
         self.closed = {i: self.text(i, 'closed_') == 'True' for i, k in self.kind.items() if k == 'SequenceActionGate' and i >= 1155}
         self.party = {k: [100. + 10 * k, 73., 200. + 10 * k] for k in range(4)}
-        self.player = 0; self.battle = False; self.pending = False; self.changing = False; self.current = 0; self.request_works = request_works
+        self.player = 0; self.battle = False; self.pending = False; self.changing = False; self.seen = set(); self.current = 0; self.request_works = request_works
         self.now = 0.; self.queue = []; self.count = itertools.count(); self.log = []; self.held = set(); self.steps = 0
         begin = [i for i, k in self.kind.items() if k == 'SequenceEventPlayerStarted' and i >= 1155]
         assert len(begin) == 1
@@ -102,6 +102,7 @@ class Sim:
         who, how, camera = [self.value(*self.one(i, 'refInPorts_.arg%d_' % n)) for n in range(3)]
         assert how == 2 and camera == 'CONTROL_SEQUENCE_PLAYER_CHANGE_NORMAL' and int(own.findtext('arguments_/Arg0/value_')) == who
         self.log.append((self.now, 'event', who))
+        if who in (1, 3): assert 'PLAYER_CHANGE_TUTORIAL_' + 'GPI'[who - 1] in self.seen, 'the tips would pause the game'
         if who == self.current: return
         self.changing = True
         def done(): self.player = self.current = who; self.changing = False
@@ -131,6 +132,10 @@ class Sim:
             assert self.text(i, 'label_') == 'PLAYER_CHANGE_CHANGING' and self.text(i, 'operater_') == 'EQUAL' and self.text(i, 'value_') == '0'
             self.fire(i, 'false_' if self.changing else 'true_')
         elif k == 'SequenceRemoteEventRequest': self.event(i)
+        elif k == 'SequenceActionControlSetGameFlagFixId':
+            assert self.text(i, 'value_') == '1'; label = self.nodes[i].find('label_'); self.seen.add(label.text)
+            assert any(e.findtext('label_') == label.text and e.find('label_').get('fixid') == label.get('fixid') for n, e in self.nodes.items() if n < 1155 and e.find('label_') is not None), 'unknown flag'
+            self.fire(i, 'out_')
         elif k == 'SequenceActionChangePlayer': self.change(self.actor(*self.one(i, 'newPlayer_')), 'direct', .5)
         elif k == AI:
             who = self.actor(*self.one(i, 'actor_'))

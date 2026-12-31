@@ -168,8 +168,15 @@ $takes=@(foreach($k in 0..3){
   $still=New-TestNode 'Black.Sequence.Control.GameFlag.SequenceActionControlIfGameFlagFixId' '<label_ type="Fixid" fixid="17190020">PLAYER_CHANGE_CHANGING</label_><value_ type="int">0</value_><operater_ value="0" type="enum">EQUAL</operater_>'
   $event=New-ChangeEvent $k $number $mode $camera
   Connect-Pins $begin.go false_ $still in_
-  Connect-Pins $still true_ $event in_
-  @{ask=$ask;force=$force;begin=$begin;still=$still;event=$event;number=$number;request=$request;direct=$direct}
+  # Gladio's and Ignis's first switch ends with tips that pause the game until they are
+  # closed, which would hold up the other player. FFXV shows them while this flag is 0.
+  $tips=@{1='fixid="17193629">PLAYER_CHANGE_TUTORIAL_G';3='fixid="17193637">PLAYER_CHANGE_TUTORIAL_I'}[$k]
+  if($tips){
+    $seen=New-TestNode 'Black.Sequence.Control.GameFlag.SequenceActionControlSetGameFlagFixId' ('<label_ type="Fixid" '+$tips+'</label_><value_ type="int">1</value_><isFixid_ type="bool">False</isFixid_>')
+    Connect-Pins $still true_ $seen in_
+    Connect-Pins $seen out_ $event in_
+  }else{$seen=$still;Connect-Pins $still true_ $event in_}
+  @{ask=$ask;force=$force;begin=$begin;still=$still;seen=$seen;event=$event;number=$number;request=$request;direct=$direct}
 })
 
 function New-SumVector($first,$firstPin,$second,$secondPin) {
@@ -483,7 +490,7 @@ foreach($k in 0..3){
   $lane=$lanes[$k];$take=$takes[$k]
   Assert-Links $take.request inPin_ @($take.ask.go)
   Assert-Links $take.direct in_ @($take.force.go)
-  Assert-Links $take.event in_ @($take.still)
+  Assert-Links $take.event in_ @($take.seen)
   $sent=$actual[[int]$take.event.objectIndex]
   $listens=$actual[519]
   if($sent.eventId_.fixid -ne $listens.eventId_.fixid -or $sent.arguments_.Arg0.value_.InnerText -ne "$k"){throw 'Wrong change event'}

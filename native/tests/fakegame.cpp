@@ -114,7 +114,7 @@ int main(int c, char** v) {
 
     // --mod2: the four-lane script of mod 2.0. Members in the game's order.
     const bool mod2 = option(c, v, "--mod2", 0) != 0, requests = option(c, v, "--requests", 1) != 0, directs = option(c, v, "--direct", 1) != 0, events = option(c, v, "--events", 1) != 0;
-    const int features = option(c, v, "--features", 27), stuck = option(c, v, "--stuck", 0); bool whole = true; // stuck: past this x, a character taken directly stops answering
+    const int features = option(c, v, "--features", 27), stuck = option(c, v, "--stuck", 0); bool whole = true; int undo = option(c, v, "--undo", 0); // stuck: past this x, a character taken directly stops answering
     const int party = option(c, v, "--party", 15), menuAt = option(c, v, "--menu-at", 0), menuTo = option(c, v, "--menu-to", 0);
     int player = option(c, v, "--player", 0), stale = 0, lane = 1, changeAt = -1, changeTo = 0;
     Actor cast[4] = {{100, 73, 200, 37}, {102, 73, 200, 0}, {101, 73, 202, 0}, {99, 73, 202, 0}};
@@ -130,6 +130,9 @@ int main(int c, char** v) {
         }
         if (reloadAt && n == reloadAt) { side.check(); side.destroy(); printf("RELOAD\n"); Sleep(1500); side.create(joined ? 6617421 : 6517421, misalign, mod2 ? 7 : 5); fresh = true; }
         if (leave && n && n % leave == 0) { side.check(); side.destroy(); player = 0; joined = false; whole = true; changeAt = -1; cast[0].x = 100; cast[1].x = 102; printf("RELOAD\n"); Sleep(1500); side.create(6517421, misalign, mod2 ? 7 : 5); fresh = true; continue; }
+        // Recorded: Gladio's first switch ended with tips that stopped the script, and Noctis was back 0.6 s after they were closed.
+        if (undo == 1 && player == 1) { undo = n + 6; side.check(); side.destroy(); printf("TIPS\n"); Sleep(4000); side.create(6517421, misalign, 7); fresh = true; }
+        else if (undo > 1 && n >= undo) { undo = 0; player = 0; printf("PUT BACK\n"); }
         const bool fighting = battle && n >= battle * 10 && n < battle * 10 + 20;
         const Vec in = side.get(4);
         if (!fresh && (in.w != 7543381.f + (phase ^ 1) || !((mod2 && in.y > 1000000 && in.y <= 1040000) || in.x * in.x + in.z * in.z <= 0.8111f))) violation("inbox", in);
