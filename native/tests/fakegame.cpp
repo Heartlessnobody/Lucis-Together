@@ -97,7 +97,7 @@ int main(int c, char** v) {
     Actor noctis{100, 73, 200, 37}, gladio{102, 73, 200, 0};
     bool joined = false; Side side; side.create(6517421, misalign);
     bool fresh = true; int phase = 0, ticks = 0, commands = 0, challenges = 0, switchAt = -1, reloadAt = reload * 10;
-    float moveX = 0, moveY = 0, moveZ = 0; double moved = 0;
+    float moveX = 0, moveY = 0, moveZ = 0, lastX = 0, lastZ = 0; double moved = 0; int steps = 0, gliding = 0;
     for (int n = 0; n < seconds * 10; n++) {
         Actor& own = joined ? gladio : noctis; Actor& puppet = joined ? noctis : gladio;
         if (switchAt >= 0) { // the role change stops the old loop for a while
@@ -124,6 +124,9 @@ int main(int c, char** v) {
             if (in.y == 999997) {}
             else if (in.y != 999998) { moveX = in.x; moveZ = in.z; push = in.y < 3; }
         } else if (in.y < 0 && in.y != -4567123) challenges++;
+        // Recorded too: after a steady walk the companion glides on for three updates.
+        if (moveX != 0 || moveZ != 0) { lastX = moveX; lastZ = moveZ; steps++; gliding = steps >= 5 && lastX * lastX + lastZ * lastZ < 0.0625f ? 1 : 0; }
+        else { steps = 0; if (gliding && gliding < 4) { const float f = gliding == 1 ? 0.3f : gliding == 2 ? 0.45f : 0.44f; moveX = lastX * f; moveZ = lastZ * f; gliding++; } }
         // From a recorded FFXV run, matched to within 0.07 units: a vertical command
         // sets a speed 1.8 times its size, consecutive ones add up, gravity acts.
         if (push) { const double w = lift * (in.y - 2); puppet.climb = w + (puppet.pushed && w * puppet.climb > 0 ? puppet.climb : 0); }

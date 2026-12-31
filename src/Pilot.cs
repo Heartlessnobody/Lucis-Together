@@ -28,10 +28,11 @@ sealed class Pilot {
         pending=null;
         return d;
     }
-    // Every 300 commands, skip one so the game renews its AI wait before it times out.
+    // Skip one command now and then so the game renews its 42 s AI wait. The party AI
+    // has the companion for a moment then, so wait for it to stand still if possible.
     public float[] Prepare(float[] d,int seq,bool late){
         if(d==null || late){ready=false;return null;}
-        if(refresh>=300 && ready){ready=false;refresh=0;return null;}
+        if((refresh>=380 || refresh>=250 && link.gait=="Idle") && ready){ready=false;refresh=0;return null;}
         return ready?d:new float[]{0,-(1+seq%990000),0};
     }
     public void Sent(float[] d,bool written){
