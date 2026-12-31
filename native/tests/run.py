@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Cloud test suite: build.sh first, then run this. Needs wine, mono, mcs, Xvfb, openbox, xdotool and ImageMagick."""
-import math, os, random, re, shutil, subprocess, sys, tempfile, time
+import fcntl, math, os, random, re, shutil, socket, struct, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 here = os.path.dirname(os.path.abspath(__file__)); root = os.path.dirname(os.path.dirname(here)); out = os.path.join(root, 'native/out')
 tmp = tempfile.mkdtemp(prefix='lt-')
 env = {'HOME': os.environ['HOME'], 'PATH': os.environ['PATH'], 'WINEDEBUG': '-all', 'WINEDLLOVERRIDES': 'dinput8=n,b'}
+if 'WINEPREFIX' in os.environ: env['WINEPREFIX'] = os.environ['WINEPREFIX']
 KEY = 'AAECAwQFBgcICQoLDA0ODw=='
 INVITE = 'LT9-127.0.0.1-' + KEY
 failed = []
@@ -130,11 +131,17 @@ def singles():
     d = g['demo']; check(d.end['moved'] > 3 and d.log.count('Live script found') >= 2 and ' BATTLE' in d.log, 'demo: companion walked %.1f units, recovered after reload and battle' % d.end['moved'])
 
 
-def linked(): # one at a time, and before lobby(): they share UDP port 41771
-    def pair(name, hostArgs, joinArgs, seconds=45):
-        h = Game(name + '-host', 'Mode=host\nInvite=' + INVITE, '--seconds', seconds, *hostArgs)
-        j = Game(name + '-join', 'Mode=join\nInvite=' + INVITE, '--seconds', seconds, '--seed', 2, *joinArgs)
-        return h.done(), j.done()
+def pair(name, hostArgs, joinArgs, seconds=45):
+    h = Game(name + '-host', 'Mode=host\nInvite=' + INVITE, '--seconds', seconds, *hostArgs)
+    j = Game(name + '-join', 'Mode=join\nInvite=' + INVITE, '--seconds', seconds, '--seed', 2, *joinArgs)
+    return h.done(), j.done()
+def follows(a, b, what, last=8000):
+    e = sorted(d for t, d in track(a, b, 0) if t > a.rows[-1][0] - last); mid = e[len(e) // 2] if e else 99
+    check(mid < 1.0, '%s: median error %.2f units' % (what, mid))
+def cast(g): return tuple(int(v) for v in g.rows[-1][10:12]) # who this copy plays, and its companion, in the game's numbering
+def settled(name, a, b, want): check(cast(a) == want and cast(b) == want[::-1] and not a.end['violations'] and not b.end['violations'], '%s: host plays %d and joiner %d, each follows the other' % (name, *want))
+new = ['--mod2', 1]
+def basics():
     h, j = pair('two', ['--jump', 30], [])
     check(j.end['joined'] == 1 and 'SWITCHED' in j.text, 'two games: joiner became Gladio')
     for a, b, who in ((h, j, "host's Gladio"), (j, h, "joiner's Noctis")):
@@ -152,30 +159,26 @@ def linked(): # one at a time, and before lobby(): they share UDP port 41771
     check(len(lj) == 2 and 'Friend is back' in lj[1] and 'Peer quiet' not in j.log and 'Peer quiet' not in h.log.split('Searching again')[0],
           'a menu that stops the script keeps the connection and tells the friend')
     check(back.count('peer=live') > 1 and not h.end['violations'], 'the host carries on after the menu')
-
-    new = ['--mod2', 1]
+def apart():
     h, j = pair('apart', ['--trek', 130, '--walk', 0, *new], ['--walk', 0, *new], 96)
     end = math.hypot(j.rows[-1][6] - h.rows[-1][2], j.rows[-1][8] - h.rows[-1][4]); far = max(r[2] for r in h.rows) - 100; follow = max(r[6] for r in j.rows) - 102
     check(far > 125 and 85 < follow < 110 and end < .3, 'friend went %.0f units away and came back: companion went along for %.0f, stayed with the player, then rejoined to %.2f' % (far, follow, end))
+def walls():
     h, j = pair('behind-wall', ['--trek', 25, '--walk', 0, *new], ['--walk', 0, '--wall', 110, *new], 48)
     check(j.end['placed'] >= 1 and max(r[6] for r in j.rows) > 120, 'companion stuck behind a wall was placed beside the friend')
     h, j = pair('old-mod', ['--trek', 25, '--walk', 0], ['--walk', 0, '--wall', 110], 45)
     check(not h.end['violations'] and not j.end['violations'] and j.end['placed'] == 0, 'the 1.9.1 script never gets a place command')
-
-    def follows(a, b, what, last=8000):
-        e = sorted(d for t, d in track(a, b, 0) if t > a.rows[-1][0] - last); mid = e[len(e) // 2] if e else 99
-        check(mid < 1.0, '%s: median error %.2f units' % (what, mid))
-    def cast(g): return tuple(int(v) for v in g.rows[-1][10:12]) # who this copy plays, and its companion, in the game's numbering
-    def settled(name, a, b, want): check(cast(a) == want and cast(b) == want[::-1] and not a.end['violations'] and not b.end['violations'], '%s: host plays %d and joiner %d, each follows the other' % (name, *want))
+def chosen():
     h = Game('cast-host', 'Mode=host\nCharacter=prompto\nInvite=' + INVITE, '--seconds', 40, *new); j = Game('cast-join', 'Mode=join\nCharacter=ignis\nInvite=' + INVITE, '--seconds', 40, '--seed', 2, *new)
     h.done(); j.done(); settled('chosen characters', h, j, (2, 3)); follows(h, j, "host's Ignis"); follows(j, h, "joiner's Prompto")
     h = Game('clash-host', 'Mode=host\nCharacter=ignis\nInvite=' + INVITE, '--seconds', 40, *new); j = Game('clash-join', 'Mode=join\nCharacter=ignis\nInvite=' + INVITE, '--seconds', 40, '--seed', 2, *new)
     h.done(); j.done(); check(cast(h)[0] == 3 and cast(j)[0] != 3 and cast(h)[1] == cast(j)[0] and cast(j)[1] == 3, 'both want Ignis: host keeps him, joiner plays %d' % cast(j)[0]); follows(h, j, 'after the clash')
+def changed():
     h = Game('menu-host', 'Mode=host\nInvite=' + INVITE, '--seconds', 45, '--menu-at', 22, '--menu-to', 2, *new); j = Game('menu-join', 'Mode=join\nInvite=' + INVITE, '--seconds', 45, '--seed', 2, '--menu-at', 30, '--menu-to', 2, *new)
     h.done(); j.done(); settled("the game's own menu: a free character is kept, the friend's is given back", h, j, (2, 1)); check('PLAYING 2' in j.text and j.text.rstrip().count('PLAYING') >= 3, 'joiner took Prompto in the menu and was switched back'); follows(h, j, 'after menu changes')
     h = Game('mixed-host', 'Mode=host\nCharacter=ignis\nInvite=' + INVITE, '--seconds', 40, *new); j = Game('mixed-join', 'Mode=join\nInvite=' + INVITE, '--seconds', 40, '--seed', 2)
     h.done(); j.done(); check(cast(h) == (3, 1) and cast(j) == (1, 0), 'a joiner with the 1.9.1 mod still links with a host on 2.0'); follows(h, j, 'mixed mods')
-
+def interop():
     for role in ('join', 'host'): # shipped C# link as the other player
         mine = 'host' if role == 'join' else 'join'
         c = None if role == 'join' else mono('host', KEY, '32')
@@ -188,6 +191,18 @@ def linked(): # one at a time, and before lobby(): they share UDP port 41771
     x = Game('live-script', 'Mode=join\nInvite=' + INVITE, '--seconds', 58, '--walk', 0).done(); t = c.communicate(timeout=60)[0]
     peak = max(r[7] for r in x.rows); held = [round(r[9]) % 360 for r in x.rows]; yaws = {a for a, b in zip(held, held[8:]) if a == b} # headings kept for 0.8 s
     check('PEER DONE' in t and peak > 73.9 and len({0, 90, 180, 270} & {round(y / 10) * 10 % 360 for y in yaws}) >= 3, 'live check script: jump +%.2f, headings %s' % (peak - 73, sorted(yaws)))
+LINKED = {'basics': basics, 'apart': apart, 'walls': walls, 'chosen': chosen, 'changed': changed, 'interop': interop}
+def linked():
+    """Two linked games at a time. They all use UDP port 41771, so each group gets its own network namespace and Wine server."""
+    ps = []
+    for name in LINKED:
+        prefix = '%s/linked-%s' % (tmp, name); subprocess.run(['cp', '-a', os.environ['HOME'] + '/.wine', prefix], check=True)
+        ps.append((name, prefix, subprocess.Popen(['unshare', '-n', sys.executable, os.path.abspath(__file__), name], env=dict(os.environ, WINEPREFIX=prefix), stdout=subprocess.PIPE, text=True)))
+    for name, prefix, p in ps:
+        text = p.communicate()[0]; print(text, end='', flush=True); shutil.rmtree(prefix, ignore_errors=True)
+        failed.extend(re.findall('^FAIL (.*)', text, re.M) or ([name + ' stopped early'] if p.returncode else []))
+def loopback(): # a new namespace starts with it down
+    fcntl.ioctl(socket.socket(socket.AF_INET, socket.SOCK_DGRAM), 0x8914, struct.pack('16sH14x', b'lo', 0x49))
 
 OPEN = 'F10' # opens the co-op menu
 def lobby(new=()): # new: mod 2.0, and the characters are picked by clicking
@@ -269,8 +284,9 @@ def menus():
         shutil.rmtree(tmp + '/wine75', ignore_errors=True)
 
 MOD2 = ('--mod2', 1)
-parts = {'unit': unit, 'singles': singles, 'linked': linked, 'lobby': lobby, 'picker': lambda: lobby(MOD2), 'menus': menus}
+parts = {'unit': unit, 'singles': singles, 'linked': linked, 'lobby': lobby, 'picker': lambda: lobby(MOD2), 'menus': menus, **LINKED}
 if sys.argv[1:]: # only these parts
+    if 'WINEPREFIX' in os.environ: loopback()
     for a in sys.argv[1:]: parts[a]()
     print('FAILED: ' + '; '.join(failed) if failed else 'PASSED: ' + ' '.join(sys.argv[1:])); sys.exit(bool(failed))
 unit()
