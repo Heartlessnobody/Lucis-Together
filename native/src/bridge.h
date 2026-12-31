@@ -3,6 +3,7 @@
 // graph tick and answers through the one-shot inbox. Nothing else is written.
 #pragma once
 #include "fight.h"
+#include "roster.h"
 #include "memory.h"
 #include <atomic>
 #include <cstdarg>
@@ -11,9 +12,9 @@
 
 namespace lt {
 constexpr float TagReplica = 6317421, TagHost = 6517421, TagJoin = 6617421, TagEcho = 7423721,
-                TagInbox = 7543381, TagRotation = 8439513, Idle = -4567123, Combat = 10000,
+                TagInbox = 7543381, TagRotation = 8439513, TagStatus = 6817421, Idle = -4567123, Combat = 10000,
                 TagFight = 7121521, TagEnemy = 7221637, TagSpot = 7321843, TagOrder = 7331957; // src/Combat.ps1
-enum class Mode { Probe, Demo, Moves, Fight, Host, Join };
+enum class Mode { Probe, Demo, Moves, Fight, Swap, Host, Join };
 inline bool fightTag(float t) { return t == TagFight || t == TagEnemy || t == TagSpot || t == TagOrder; }
 
 inline FILE* logFile;
@@ -28,27 +29,6 @@ inline void log(const char* format, ...) {
 } // namespace lt
 #include "trace.h"
 namespace lt {
-// What the lobby shows. Written by the bridge thread, read by the window thread.
-struct Status {
-    SRWLOCK lock = SRWLOCK_INIT;
-    char stage[64] = "", details[128] = "";
-    bool linked = false, gladio = false;
-    char fight[96] = "";               // the shared fight, empty when there is nothing to say
-    void set(const char* s, const char* d, bool ok, bool g) {
-        AcquireSRWLockExclusive(&lock);
-        snprintf(stage, sizeof stage, "%s", s); snprintf(details, sizeof details, "%s", d); linked = ok; gladio = g;
-        ReleaseSRWLockExclusive(&lock);
-    }
-    void setFight(const char* t) { AcquireSRWLockExclusive(&lock); snprintf(fight, sizeof fight, "%s", t); ReleaseSRWLockExclusive(&lock); }
-    void getFight(char t[96]) { AcquireSRWLockShared(&lock); memcpy(t, fight, 96); ReleaseSRWLockShared(&lock); }
-    void get(char s[64], char d[128], bool& ok, bool& g) {
-        AcquireSRWLockShared(&lock);
-        memcpy(s, stage, 64); memcpy(d, details, 128); ok = linked; g = gladio;
-        ReleaseSRWLockShared(&lock);
-    }
-};
-inline Status status;
-
 struct Slot {
     uint8_t* at; float tag; Vec v; int phase, flips; bool battle;
     bool own() const { return tag == TagHost || tag == TagJoin; }
@@ -75,7 +55,7 @@ class Bridge {
     static constexpr size_t Chunk = 256 * 1024;
     Slot slots_[MaxSlots]; int slotCount_;
     alignas(16) uint8_t buffer_[Chunk + 16];
-    Slot pos_, rot_, own_, inbox_, echo_;
+    Slot pos_, rot_, own_, inbox_, echo_, state_; bool modded_; // modded_: mod 2.0, which reports its state
     Mode mode_; Link* link_; Motion demo_; std::atomic<bool> stop_;
     float ownTag_ = TagHost;
     bool ready_, havePending_; float pending_[3];
@@ -83,10 +63,11 @@ class Bridge {
     int64_t previous_, lastReport_; bool wasLinked_, wasBattle_;
     float anchor_[3], target_[3]; bool trace_; Tracer tracer_;
     int step_, stepAt_; float want_, topUp_; int topAt_, upAt_, downAt_; bool turnsOk_, jumpsOk_;
+    int swapStep_, swapAt_, swaps_, pairs_, tried_, toward_; bool swapDirect_; int swapShot_; float away_[2];
     static int64_t now() { return int64_t(GetTickCount64()); }
 
     float tagOf(float w) const {
-        for (float t : {TagReplica, TagEcho, TagInbox, TagRotation, TagFight, TagEnemy, TagSpot, TagOrder}) if (w == t || w == t + 1) return t;
+        for (float t : {TagReplica, TagEcho, TagInbox, TagRotation, TagStatus, TagFight, TagEnemy, TagSpot, TagOrder}) if (w == t || w == t + 1) return t;
         for (float t : {TagHost, TagJoin})
             if ((t == ownTag_ || mode_ == Mode::Join) && (w == t || w == t + 1 || w == t + Combat || w == t + Combat + 1)) return t;
         return 0;
@@ -121,14 +102,14 @@ class Bridge {
                 std::memmove(&slots_[before], &slots_[before + 1], sizeof(Slot) * size_t(--slotCount_ - before));
         });
         std::memset(buffer_, 0, sizeof buffer_);
-        int kinds[5]{};
+        int kinds[6]{};
         for (int i = 0; i < slotCount_; i++) {
             const Slot& s = slots_[i];
             if (fightTag(s.tag)) continue;
-            kinds[s.own() ? 0 : s.tag == TagReplica ? 1 : s.tag == TagRotation ? 2 : s.tag == TagEcho ? 3 : 4]++;
+            kinds[s.own() ? 0 : s.tag == TagReplica ? 1 : s.tag == TagRotation ? 2 : s.tag == TagEcho ? 3 : s.tag == TagInbox ? 4 : 5]++;
         }
-        log("Scan %llu MB in %lld ms: own=%d replica=%d rotation=%d echo=%d inbox=%d", static_cast<unsigned long long>(total >> 20),
-            static_cast<long long>(now() - begin), kinds[0], kinds[1], kinds[2], kinds[3], kinds[4]);
+        log("Scan %llu MB in %lld ms: own=%d replica=%d rotation=%d echo=%d inbox=%d status=%d", static_cast<unsigned long long>(total >> 20),
+            static_cast<long long>(now() - begin), kinds[0], kinds[1], kinds[2], kinds[3], kinds[4], kinds[5]);
         return kinds[0] && kinds[1] && kinds[2] && kinds[3] && kinds[4];
     }
     const Slot* live(float tag, int phase, bool idle, int* count = nullptr) const {
@@ -152,6 +133,12 @@ class Bridge {
                 const Slot *p = live(TagReplica, phase, false), *r = live(TagRotation, phase, false), *o = live(0, phase, false),
                            *e = live(TagEcho, phase, true), *c = live(TagInbox, phase, true, &inboxes);
                 if (!p || !r || !o || !e || !c || inboxes != 1) continue;
+                // Mod 2.0 adds a sixth vector. If one is changing, wait until it is certain.
+                const Slot* s = live(TagStatus, phase, false);
+                bool coming = false;
+                for (int j = 0; j < slotCount_; j++) coming |= slots_[j].tag == TagStatus && slots_[j].flips > 0;
+                if (!s && coming) continue;
+                modded_ = s != nullptr; if (s) state_ = *s;
                 pos_ = *p; rot_ = *r; own_ = *o; echo_ = *e; inbox_ = *c; ownTag_ = own_.tag;
                 return true;
             }
@@ -199,7 +186,7 @@ class Bridge {
     }
     void fightPoll() {
         const int64_t t = now();
-        if (!haveFight_) { if (t - fightAt_ > 20) { fightAt_ = t; bindFight(); } if (!haveFight_) { if (fightKey_.exchange(false)) status.setFight("This mod version has no shared fight. Update the Flagrum mod"); return; } }
+        if (!haveFight_) { if (t - fightAt_ > 20) { fightAt_ = t; bindFight(); } if (!haveFight_) { if (fightKey_.exchange(false)) tell("This mod version has no shared fight. Update the Flagrum mod"); return; } }
         if (!foe_[0].sample()) { haveFight_ = t - fightSeen_ < 1000; return; }
         if (foe_[0].phase == fightPhase_) return;
         Sleep(3);                   // the script writes all four within one update
@@ -219,17 +206,18 @@ class Bridge {
             const bool asked = fight_.asked();
             if (fightKey_.exchange(false) || asked) {
                 const char* no = !live ? "Link with a friend first" : fight_.start(me_, mate);
-                if (no) { log("Fight refused: %s", no); status.setFight(no); }
+                if (no) { log("Fight refused: %s", no); tell(no); }
             }
-            // The friend plays the companion this game follows: Gladio for a host, Noctis for a guest.
-            go = fight_.tick(v, live ? &replica_ : nullptr, ownTag_ == TagJoin ? 0 : 1, mate, t, o);
+            // Only the friend's own character is ever moved, never one the game's AI plays for nobody.
+            go = fight_.tick(v, live && roster.steady() ? &replica_ : nullptr, roster.lane(), mate, t, o);
             link_->sendFight(fight_.message());
-            if (fight_.message().stage != stageSeen_ || fight_.active()) { stageSeen_ = fight_.message().stage; status.setFight(fight_.text()); }
+            if (fight_.message().stage != stageSeen_ || fight_.active()) { stageSeen_ = fight_.message().stage; tell(fight_.text()); }
         }
         if (go && now() - t < 75) give(o, phase);
         reportFight(v, t);
     }
-    uint8_t stageSeen_; int64_t fightReport_;
+    uint8_t stageSeen_; int64_t fightReport_, toldAt_; char told_[96]; // told_: the latest fight news for the player
+    void tell(const char* s) { snprintf(told_, sizeof told_, "%s", s); toldAt_ = now(); }
     void give(const FightOrder& o, int phase) {
         // If the second write misses its update, the script drops the lone position.
         const bool ok = (!o.spotted || put(foe_[2], phase, o.spot[0], o.spot[1], o.spot[2])) && put(foe_[3], phase, o.value, float(o.number), 0);
@@ -250,7 +238,9 @@ class Bridge {
         if (trial_ == 99) return false;
         if (trial_ == 0) {
             if (!trialAt_) { trialAt_ = t; trialOk_ = true; log("Trial: waiting 5 s, then an enemy appears in front of you"); }
-            if (t - trialAt_ < 5000 || me_.battle) return false;
+            if (t - trialAt_ > 60000 && !me_.battle) return fail("start", "could not take the asked-for character");
+            if (t - trialAt_ < 5000 || me_.battle || !roster.steady()) return false;
+            log("Trial: playing %s, companion %s", Roster::name(roster.me()), Roster::name(roster.lane()));
             if (v.present()) return fail("start", "an enemy was already there");
             fight_.start(me_, nullptr); next(1);
         }
@@ -287,7 +277,7 @@ class Bridge {
             }
             if (go || t < trialNext_ || far_ < 1) return go;
             trialNext_ = t + 190; const float k = far_ > 1.4f ? 1.4f / far_ : 1;
-            o = FightOrder{}; o.number = 5; o.spotted = true; o.spot[0] = replica_.a[0] + x * k; o.spot[1] = to[1]; o.spot[2] = replica_.a[2] + z * k; return true; }
+            o = FightOrder{}; o.number = 4 + roster.lane(); o.spotted = true; o.spot[0] = replica_.a[0] + x * k; o.spot[1] = to[1]; o.spot[2] = replica_.a[2] + z * k; return true; }
         case 6: // let go for 8 s, then the friend lands the last hit
             if (m.stage == FightMsg::Dead) { const bool friends = partner_.dealt >= m.most; result("last-hit", friends, friends ? "it fell to the friend's hit" : "it fell to the player first"); log("SHOT fight-5-down"); next(7); return go; }
             if (t - trialAt_ < 8000) return go;
@@ -310,14 +300,15 @@ class Bridge {
 
     void tick(int phase, int64_t started) {
         Sleep(3); // the graph writes all five vectors within one update
-        if (!own_.sample() || own_.phase != phase || !echo_.sample() || echo_.phase != phase || !inbox_.sample() || inbox_.phase != phase) {
+        if (!own_.sample() || own_.phase != phase || !echo_.sample() || echo_.phase != phase || !inbox_.sample() || inbox_.phase != phase ||
+            (modded_ && (!state_.sample() || state_.phase != phase))) {
             ready_ = havePending_ = false; return;
         }
         if (started - previous_ > 400) { if (link_) link_->restart(); demo_.drop(); havePending_ = ready_ = false; }
         previous_ = started;
         if (havePending_) {
             const bool ok = echoed();
-            if (ok) { verified_++; if (pending_[1] > 0) { commands_++; refresh_++; } } else misses_++;
+            if (ok) { verified_++; if (pending_[1] > 0 && !Roster::control(pending_[1])) { commands_++; refresh_++; } } else misses_++;
             if (ok && verified_ == 1) log("ROUND TRIP OK: the game's script echoed a value written by this DLL");
             if (!ok) log("Missing echo for %g, got %g", pending_[1], echo_.v.y);
             ready_ = ok;
@@ -325,17 +316,25 @@ class Bridge {
         Pose me{started, seq_, own_.battle, {own_.v.x, own_.v.y, own_.v.z, rot_.v.x, rot_.v.y, rot_.v.z}};
         const Pose replica{started, seq_, false, {pos_.v.x, pos_.v.y, pos_.v.z, 0, 0, 0}};
         report(me, replica); me_ = me; me_.ms = started; replica_ = replica; posed_ = true;
-        if (mode_ == Mode::Fight) { havePending_ = false; return; }
 
         if (mode_ == Mode::Probe) {
             if (verified_ >= 100) { if (havePending_) log("PROBE PASS: 100 no-motion round trips, %d missed", misses_); havePending_ = false; return; }
             send(phase, 0, -float(1 + seq_ % 990000), 0);
             return;
         }
-        if (mode_ == Mode::Join && ownTag_ == TagHost) {
-            if (own_.battle) { havePending_ = false; wait("End battle to join"); return; }
+        if (modded_) {
+            const int bits = int(state_.v.z), lane = (bits >> 4) - 1; int me = Roster::Unknown;
+            for (int k = 0; k < 4; k++) if (bits >> k & 1) me = k;
+            const int before = roster.me();
+            if (roster.script(me, lane, unsigned(state_.v.y), own_.battle, started)) { if (link_) link_->motion.newCompanion(); demo_.newCompanion(); }
+            if (roster.me() != before) log("Playing %s, companion %s, party %d", Roster::name(roster.me()), Roster::name(lane), int(state_.v.y));
+            roster.check(started);
+        } else roster.fixed(ownTag_ == TagJoin ? Roster::Gladio : Roster::Noctis);
+        if (mode_ == Mode::Fight) { const int c = prefer == Roster::Gladio ? Roster::Noctis : Roster::Gladio; roster.peer(true, true, c, c, started); } // the made-up friend
+        if (mode_ == Mode::Join && !modded_ && ownTag_ == TagHost) {
+            if (own_.battle) { havePending_ = false; wait(State::EndBattle); return; }
             if (ready_) {
-                if (send(phase, 0, JoinRequest, 0)) { log("Requested the switch to Gladio"); ownTag_ = TagJoin; wait("Switching to Gladio"); }
+                if (send(phase, 0, JoinRequest, 0)) { log("Requested the switch to Gladio"); ownTag_ = TagJoin; wait(State::Switching); }
                 havePending_ = ready_ = false;
             } else send(phase, 0, -float(1 + seq_ % 990000), 0);
             return;
@@ -344,30 +343,52 @@ class Bridge {
         const float* prior = ready_ && havePending_ ? pending_ : nullptr;
         if (mode_ == Mode::Demo) go = demoMove(me, replica, prior, d);
         else if (mode_ == Mode::Moves) go = moves(me, replica, prior, d);
+        else if (mode_ == Mode::Fight) go = false; // fightPoll() runs the check, this only changes character
+        else if (mode_ == Mode::Swap) go = swapTest(me, replica, prior, d);
         else {
-            link_->exchange(me); go = link_->move(me, replica, seq_, prior, d); show(me, go);
+            const int mine = character(roster.me()), wants = character(roster.want());
+            link_->me.character = mine < 0 ? 255 : uint8_t(mine); link_->me.wants = wants < 0 ? 255 : uint8_t(wants);
+            link_->exchange(me);
+            const Info& f = link_->other; // 255 means unknown, and is -1 here
+            if (roster.peer(link_->connected(), link_->friendKnown, f.character < 4 ? character(f.character) : -1, f.wants < 4 ? character(f.wants) : -1, started)) {
+                link_->motion.forget(); log("Friend plays %s", Roster::name(roster.standIn()));
+            }
+            go = link_->move(me, replica, seq_, prior, d) && roster.steady(); show(me, go);
             if (link_->motion.valid) want_ = wrap(link_->motion.other.a[4]);
         }
         if (trace_) traceTick(me, replica, go ? d : nullptr);
+        const float order = mode_ >= Mode::Fight ? roster.command(started) : 0;
+        if (order != 0) { go = true; d[0] = d[2] = 0; d[1] = order; }
         havePending_ = false;
         if (!go || now() - started > 75) { ready_ = false; return; }
         if (refresh_ >= 300 && ready_) { ready_ = false; refresh_ = 0; return; } // renew the script's 42 s AI hold
-        if (ready_) send(phase, d[0], d[1], d[2]);
+        if (ready_) {
+            if (send(phase, d[0], d[1], d[2]) && order != 0) {
+                roster.sent(order, started);
+                const int code = int(order - Roster::Ask); // three groups of five
+                log("Asked for %s: %s", code >= 10 ? "companion" : code >= 5 ? "direct change to" : "change to", Roster::name(code % 5));
+            }
+        }
         else send(phase, 0, -float(1 + seq_ % 990000), 0);
     }
-    void wait(const char* why) { status.set(why, "", false, ownTag_ == TagJoin); }
+    void wait(State s) { View v; v.state = s; v.join = mode_ == Mode::Join; v.gladio = !modded_ && ownTag_ == TagJoin; status.set(v); }
     void show(const Pose& me, bool go) {
-        const Motion& m = link_->motion;
-        const bool live = link_->connected(), join = mode_ == Mode::Join;
-        const bool linked = live && go && ready_ && commands_ > 0;
-        const char* stage = live && fight_.message().stage == FightMsg::Alive ? "Fighting together" : me.battle ? "Local battle - sync paused" : live && m.other.battle ? "Peer battle - sync paused" :
-            link_->holding() && go ? "Connection unstable - holding" : !live ? (join ? "Waiting for host packets" : "Waiting for player packets") :
-            !go ? "Peer online - move closer" : !linked ? "Peer online - checking commands" : "Movement linked";
-        char text[128], ack[16] = "--";
-        if (live) snprintf(ack, sizeof ack, "%dms", link_->ackMs);
-        if (m.away[0]) snprintf(text, sizeof text, "%s", m.away);
-        else snprintf(text, sizeof text, "RX %d   OK %d   ACK %s   %s", link_->count, commands_, ack, m.gait);
-        status.set(stage, text, linked, ownTag_ == TagJoin);
+        const Motion& m = link_->motion; const Pose& q = m.other;
+        const bool live = link_->connected();
+        View v; v.join = mode_ == Mode::Join; v.gladio = !modded_ && ownTag_ == TagJoin; v.live = live; v.ack = link_->ackMs;
+        roster.explain(v.note, sizeof v.note, now());
+        v.state = me.battle ? State::MyBattle : live && q.battle ? State::FriendBattle : roster.want() != roster.me() ? State::Switching : link_->holding() && go ? State::Holding :
+            !live ? (link_->count ? State::Lost : State::Waiting) : !roster.steady() ? State::Checking : !go ? State::Apart :
+            ready_ && commands_ > 0 ? State::Linked : State::Checking;
+        v.fighting = live && fight_.message().stage == FightMsg::Alive;
+        if (live && (fight_.active() || (toldAt_ && now() - toldAt_ < 6000))) { v.state = State::Fight; snprintf(v.note, sizeof v.note, "%s", told_); }
+        if (live) {
+            const float dx = q.a[0] - me.a[0], dz = q.a[2] - me.a[2];
+            v.metres = std::sqrt(dx * dx + dz * dz); v.climb = q.a[1] - me.a[1]; v.bearing = bearingTo(dx, dz, me.a[4]);
+        }
+        if (link_->count) v.friendCharacter = friendCharacter();
+        if (link_->friendKnown) std::memcpy(v.friendName, link_->other.name, sizeof v.friendName);
+        status.set(v);
         if (live != wasLinked_) { wasLinked_ = live; if (live) log("Peer live, reconnects=%d", link_->resumes); else log("Peer quiet for 400 ms"); }
         if (me.battle != wasBattle_) { wasBattle_ = me.battle; log(me.battle ? "Native battle started" : "Native battle ended"); }
     }
@@ -382,6 +403,52 @@ class Bridge {
         target.a[2] = anchor_[2] + 1.5f * float(1 - std::cos(angle));
         demo_.receive(target, me.ms, n == 0);
         return demo_.move(me, replica, seq_, prior, me.ms, d);
+    }
+    // One-PC check with no second player. Plays each party member in turn. With each,
+    // the other three take a few steps on command, away from the player.
+    bool swapTest(const Pose& me, const Pose& replica, const float* prior, float d[3]) {
+        static constexpr int order[] = {Roster::Gladio, Roster::Ignis, Roster::Prompto, Roster::Noctis};
+        constexpr int Walk = 25;
+        if (!modded_) { if (!swapStep_) { swapStep_ = -1; log("STOP: the 2.0 mod is not loaded. Enable it in Flagrum."); } return false; }
+        if (swapStep_ < 0) return false;
+        if (!swapStep_) { swapStep_ = 1; swapAt_ = seq_; tried_ = -1; toward_ = 0; log("Swap test: party %d, playing %s", int(state_.v.y), Roster::name(roster.me())); }
+        const int n = seq_ - swapAt_, stage = swapStep_ - 1, goal = order[stage];
+        const auto friendIs = [&](int c) { roster.peer(true, true, c, c, me.ms); };
+        if (tried_ < 0) {                                  // change character
+            if (n < 5) { int c = 0; while (c < 3 && (c == goal || c == roster.me() || !(int(state_.v.y) >> c & 1))) c++; friendIs(c); return false; }
+            if (n == 5) { roster.pick(goal, me.ms); if (roster.want() != goal) { char why[96]; roster.can(goal, why, sizeof why, me.ms); log("SWAP %s refused: %s", Roster::name(goal), why); return next(false); } return false; }
+            if (roster.want() != goal) { log("SWAP %s FAILED: the game did not change character", Roster::name(goal)); return next(false); }
+            if (roster.me() != goal) return false;
+            swapDirect_ = roster.lastDirect(); swaps_++;
+            log("SWAP %s ok after %.1f s, %s", Roster::name(goal), double(n - 5) / 10, swapDirect_ ? "direct change" : "game request");
+            tried_ = 0; toward_ = 0; swapAt_ = seq_; return false;
+        }
+        while (tried_ < 4 && (tried_ == goal || !(int(state_.v.y) >> tried_ & 1))) tried_++;
+        if (tried_ >= 4) return next(true);
+        if (toward_ == 0) {                                // let the change settle, then take the next companion
+            if (n < (swapShot_ == stage ? 5 : 20)) return false;
+            if (swapShot_ != stage) log("SHOT swap-%d-%s", stage + 1, Roster::name(goal));
+            swapShot_ = stage;
+            friendIs(tried_);
+            if (roster.lane() != tried_) { if (n < 60) return false; log("COMPANION %s with %s FAILED: not taken", Roster::name(tried_), Roster::name(goal)); tried_++; swapAt_ = seq_; return false; }
+            float x = replica.a[0] - me.a[0], z = replica.a[2] - me.a[2]; const float r = std::sqrt(x * x + z * z);
+            if (r > 0.1f) { x /= r; z /= r; } else { x = 1; z = 0; }
+            away_[0] = x; away_[1] = z; std::memcpy(anchor_, replica.a, 12); toward_ = 1; swapAt_ = seq_; demo_.drop(); return false;
+        }
+        Pose peer = replica; std::memcpy(peer.a, anchor_, 12);
+        const float far_ = std::fmin(1.2f, 0.12f * float(n)); peer.a[0] += away_[0] * far_; peer.a[2] += away_[1] * far_;
+        demo_.receive(peer, me.ms, n == 1);
+        if (n >= Walk) {
+            const float gone = (replica.a[0] - anchor_[0]) * away_[0] + (replica.a[2] - anchor_[2]) * away_[1]; const bool ok = gone > 0.8f && gone < 1.8f; pairs_ += ok;
+            log("COMPANION %s with %s walked %.2f of 1.20 %s", Roster::name(tried_), Roster::name(goal), gone, ok ? "ok" : "OFF");
+            tried_++; toward_ = 0; swapAt_ = seq_; return false;
+        }
+        return demo_.move(me, replica, seq_, prior, me.ms, d) && roster.steady();
+    }
+    bool next(bool) {
+        swapAt_ = seq_; tried_ = -1; toward_ = 0;
+        if (++swapStep_ > 4) { swapStep_ = -1; log("SWAPS DONE: %d of 4 changes, %d of 12 companions, %d missed, %s", swaps_, pairs_, misses_, swaps_ == 4 && pairs_ == 12 ? "PASS" : "NOT ALL"); }
+        return false;
     }
     void traceTick(const Pose& me, const Pose& replica, const float* d) {
         if (!tracer_.running()) { if (tracer_.done) return; tracer_.start(); }
@@ -475,19 +542,22 @@ class Bridge {
         }
         ready_ = havePending_ = false;
         if (stop_) return;
-        if (ownTag_ == tag) wait("Game updates stopped");
+        if (ownTag_ == tag) wait(State::Stopped);
         log("Script vectors stopped updating. Searching again.");
     }
 public:
+    int prefer = Roster::Unknown;
     // Everything here lives in zeroed static storage, so a session starts by clearing it.
     void start(Mode mode, Link* link, bool trace = false) {
         trace_ = trace || mode == Mode::Moves; tracer_.done = false; step_ = -1; stepAt_ = 0; want_ = NAN; topUp_ = 0; turnsOk_ = jumpsOk_ = true;
+        swapStep_ = swapAt_ = swaps_ = pairs_ = tried_ = toward_ = 0; swapShot_ = -1; modded_ = false;
+        if (mode >= Mode::Fight) roster.begin(mode != Mode::Join, prefer);
         mode_ = mode; link_ = link; demo_ = Motion{}; previous_ = -1000; lastReport_ = 0; ownTag_ = TagHost;
         ready_ = havePending_ = wasLinked_ = wasBattle_ = false;
         seq_ = refresh_ = verified_ = commands_ = misses_ = demoStart_ = 0; stop_ = false;
-        haveFight_ = posed_ = false; fightKey_ = false; fightPeers_ = 0; fightAt_ = fightReport_ = 0; stageSeen_ = 0;
-        fight_.reset(mode != Mode::Join); trial_ = 0; trialAt_ = trialNext_ = 0; partner_ = FightMsg{};
-        status.setFight(""); wait("Searching for game script");
+        haveFight_ = posed_ = false; fightKey_ = false; fightPeers_ = 0; fightAt_ = fightReport_ = toldAt_ = 0; stageSeen_ = 0;
+        fight_.reset(mode != Mode::Join); trial_ = 0; trialAt_ = trialNext_ = 0; partner_ = FightMsg{}; told_[0] = 0;
+        wait(State::Searching);
     }
     // The fight key or button. Starts a shared fight, or calls off the current one.
     void fightPressed() { fightKey_ = true; }
@@ -497,8 +567,8 @@ public:
         while (!stop_) {
             if (scan() && confirm()) {
                 if (stop_) break;
-                found = true; log("Live script found (%s)", own_.tag == TagHost ? "Noctis" : "Gladio"); follow(); pause(500);
-            } else { if (!found && now() - began > 30000) wait("No script data - check the mod and load a save"); pause(3000); }
+                found = true; log("Live script found (%s)", modded_ ? "mod 2.0" : own_.tag == TagHost ? "Noctis" : "Gladio"); follow(); pause(500);
+            } else { if (!found && now() - began > 30000) wait(State::NoScript); pause(3000); }
         }
         tracer_.stop();
     }

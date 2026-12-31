@@ -184,13 +184,14 @@ $rotation=New-ActorVector 'value="9" type="enum">ROTATION_DEGREE' $pc actor_
 $own=New-VectorSlot
 $pos=New-VectorSlot
 $rot=New-VectorSlot
+$facing=New-VectorSlot
 $inbox=New-VectorSlot
 $echo=New-VectorSlot
 
 # Status vector, tag 6817421. X: feature bits. Y: party members present, one bit
 # each. Z: the controlled member's bit, plus 16 * (1 + the companion's number).
-# Feature bits: 2 = character swap.
-$features=6
+# Feature bits: 2 = character swap, 4 = shared fight, 8 = the companion's rotation, tag 6917421.
+$features=14
 $status=New-VectorSlot
 $sum=New-VectorSlot
 $bits=@(foreach($k in 0..3){@{party=New-ConstVector 0 (1 -shl $k) 0;player=New-ConstVector 0 0 (1 -shl $k)}})
@@ -270,6 +271,7 @@ function New-Lane($k){
 $puppet=$members[$k]
 $aiWait=New-TestNode 'Black.Sequence.Action.Actor.AI.AIMode.SequenceActionExecAIModeWait' '<Isolated_ type="bool">False</Isolated_><bEndByDamage_ type="bool">True</bEndByDamage_><bEndByEncountGauge_ type="bool">True</bEndByEncountGauge_><bCancelByBattle_ type="bool">True</bCancelByBattle_><bReturnNormalModeWhenFinish_ type="bool">True</bReturnNormalModeWhenFinish_><bForceExec_ type="bool">True</bForceExec_><bWaitAction_ type="bool">False</bWaitAction_><bEnableNormalPosture_ type="bool">False</bEnableNormalPosture_><targetType_ value="1" type="enum">TURN_SELF_FRONT</targetType_><timeout_ type="float">42</timeout_><enableDistance_ type="float">0</enableDistance_><disableDistance_ type="float">0</disableDistance_><bOnceTurn_ type="bool">False</bOnceTurn_><bTurnOnly_ type="bool">False</bTurnOnly_><bKeepTargetAngle_ type="bool">False</bKeepTargetAngle_>'
 $position=New-ActorVector 'value="0" type="enum">POSITION' $party $puppet
+$companionRotation=New-ActorVector 'value="9" type="enum">ROTATION_DEGREE' $party $puppet
 $target=New-SumVector $position vector_ $delta out_
 $airTarget=New-SumVector $position vector_ $airDelta outputPin_
 $goal=New-VectorSlot
@@ -288,6 +290,7 @@ function New-Phase($phase) {
   $entry=$entries[$k][$phase]
   $p=New-TaggedWrite $position $pos (6317421+$phase)
   $r=New-TaggedWrite $rotation $rot (8439513+$phase)
+  $f=New-TaggedWrite $companionRotation $facing (6917421+$phase)
   $ack=New-TaggedWrite $inbox $echo (7423721+$phase) get_
   $reset=New-VectorWrite (New-ConstVector 0 -4567123 0 (7543381+$phase)) out_ $inbox
   $delay=New-Delay '0.1'
@@ -303,7 +306,8 @@ function New-Phase($phase) {
   Connect-Pins $inBattle false_ $publish in_
   Connect-Pins $combatPose out_ $r in_
   Connect-Pins $publish out_ $r in_
-  Connect-Pins $r out_ $ack in_
+  Connect-Pins $r out_ $f in_
+  Connect-Pins $f out_ $ack in_
   Connect-Pins $ack out_ $reset in_
   # A missing companion only releases it. The loop itself never ends here.
   Connect-Pins $delay out_ $entries[$k][1-$phase].alive in_

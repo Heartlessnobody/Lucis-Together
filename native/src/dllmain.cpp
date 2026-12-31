@@ -15,6 +15,7 @@ lt::Bridge bridge;   // static on purpose, see Bridge
 lt::Link link_;
 lt::Lobby lobby;
 bool allowed, jumps = true, turns = true, trace; // trace: write every update to the log, see trace.h
+int prefer = lt::Roster::Unknown; // Character= in the ini: whom to play when a session starts
 HANDLE session;      // the bridge thread while a session runs
 
 bool besidePath(const wchar_t* name, wchar_t* out) { return swprintf(out, MAX_PATH, L"%ls%ls", folder, name) > 0; }
@@ -48,7 +49,7 @@ bool supportedGame() {
 }
 
 void startLink(bool join) {
-    link_.motion.jumps = jumps; link_.motion.turns = turns;
+    bridge.prefer = prefer; link_.motion.jumps = jumps; link_.motion.turns = turns;
     bridge.start(join ? lt::Mode::Join : lt::Mode::Host, &link_, trace);
 }
 DWORD WINAPI bridgeThread(void*) { bridge.run(); return 0; }
@@ -66,26 +67,29 @@ DWORD WINAPI work(void*) {
     logFile = _wfopen(path, L"w");
     log("Lucis Together native 2.0-alpha4, protocol LT19, mode %s", mode);
     const char* problem = "";
+    char who[16]; iniText(ini, L"Character", who, sizeof who);
+    for (int c = 0; c < 4; c++) if (!_stricmp(who, Roster::name(c))) prefer = c;
     jumps = GetPrivateProfileIntW(L"LucisTogether", L"Jumps", 1, ini) != 0; turns = GetPrivateProfileIntW(L"LucisTogether", L"Turns", 1, ini) != 0;
     trace = GetPrivateProfileIntW(L"LucisTogether", L"Trace", 0, ini) != 0;
     const bool second = GetPrivateProfileIntW(L"LucisTogether", L"SecondCopy", 0, ini) != 0;
-    if (GetPrivateProfileIntW(L"LucisTogether", L"CheckGame", 1, ini) && !supportedGame()) problem = "Unsupported game build. Lucis Together is off.";
+    if (GetPrivateProfileIntW(L"LucisTogether", L"CheckGame", 1, ini) && !supportedGame()) problem = "This version of FFXV isn't supported, so co-op is off.";
     // The desktop overlay takes the same lock, so only one of them can drive the script.
     else if (!second) {
         const HANDLE lock = CreateMutexW(nullptr, FALSE, L"Local\\LucisTogetherPose09");
         const DWORD got = lock ? WaitForSingleObject(lock, 0) : WAIT_FAILED;
-        if (got != WAIT_OBJECT_0 && got != WAIT_ABANDONED) problem = "The old overlay is running. Close it and restart.";
+        if (got != WAIT_OBJECT_0 && got != WAIT_ABANDONED) problem = "The old overlay is running. Close it and restart FFXV.";
     }
     const bool window = !_stricmp(mode, "lobby");
     if (problem[0]) { log("STOP: %s", problem); if (!window) return 0; }
     else { AddVectoredExceptionHandler(1, onFault); timeBeginPeriod(1); }
-    if (window) { allowed = !problem[0]; lobby.run(self, problem, second); return 0; }
+    if (window) { allowed = !problem[0]; lobby.run(self, problem, second, ini); return 0; }
 
-    if (!_stricmp(mode, "probe") || !_stricmp(mode, "demo") || !_stricmp(mode, "moves") || !_stricmp(mode, "fight")) {
-        bridge.start(!_stricmp(mode, "demo") ? Mode::Demo : !_stricmp(mode, "moves") ? Mode::Moves : !_stricmp(mode, "fight") ? Mode::Fight : Mode::Probe, nullptr, trace); bridge.run(); return 0;
+    if (!_stricmp(mode, "probe") || !_stricmp(mode, "demo") || !_stricmp(mode, "moves") || !_stricmp(mode, "swap") || !_stricmp(mode, "fight")) {
+        bridge.prefer = prefer;
+        bridge.start(!_stricmp(mode, "demo") ? Mode::Demo : !_stricmp(mode, "moves") ? Mode::Moves : !_stricmp(mode, "swap") ? Mode::Swap : !_stricmp(mode, "fight") ? Mode::Fight : Mode::Probe, nullptr, trace); bridge.run(); return 0;
     }
     const bool join = !_stricmp(mode, "join");
-    if (!join && _stricmp(mode, "host")) { log("STOP: Mode must be lobby, probe, demo, moves, fight, host, join or off"); return 0; }
+    if (!join && _stricmp(mode, "host")) { log("STOP: Mode must be lobby, probe, demo, moves, swap, fight, host, join or off"); return 0; }
     uint32_t ip = 0; uint8_t key[16];
     if (!decodeInvite(invite, ip, key)) {
         in_addr a{};
@@ -124,14 +128,15 @@ extern "C" HRESULT WINAPI DirectInput8Create(HINSTANCE instance, DWORD version, 
 
 void lt::pressFight() { if (session) bridge.fightPressed(); }
 // Both run on the lobby's thread.
-bool lt::beginSession(bool join, const char* invite, char* error, int size) {
+bool lt::beginSession(bool join, const char* invite, const char* name, char* error, int size) {
     uint32_t ip; uint8_t key[16];
     if (!allowed || session || !decodeInvite(invite, ip, key)) return false;
     if (!link_.open(join, ip, key)) {
         const int e = WSAGetLastError(); log("Socket failed (%d)", e);
-        snprintf(error, size_t(size), e == WSAEADDRINUSE || e == WSAEACCES ? "UDP port 41771 is in use. Close the other host." : "Could not open the network (%d).", e);
+        snprintf(error, size_t(size), e == WSAEADDRINUSE || e == WSAEACCES ? "Another host is already running on this PC. Close it first." : "Windows would not open the network (%d). Try another network.", e);
         return false;
     }
+    cleanName(name, 48, link_.me.name);
     log(join ? "Joining" : "Hosting");
     startLink(join);
     session = CreateThread(nullptr, 0, bridgeThread, nullptr, 0, nullptr);
@@ -141,10 +146,10 @@ bool lt::beginSession(bool join, const char* invite, char* error, int size) {
 }
 void lt::endSession() {
     if (!session) return;
-    bridge.stop();
+    bridge.stop(); lt::roster.end();
     WaitForSingleObject(session, INFINITE);                     // every bridge loop checks stop within a scan
     CloseHandle(session); session = nullptr;
-    link_.close(); status.setFight(""); log("Disconnected");
+    link_.close(); log("Disconnected");
 }
 
 BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {

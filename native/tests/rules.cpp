@@ -1,8 +1,11 @@
 // Unit checks, plus a movement trace that is compared with src/PartyLink.cs.
 #include "fight.h"
 #include "memory.h"
+#include "roster.h"
+#include "ui_pad.h"
 #include <cstdio>
 #include <cstdlib>
+#include <initializer_list>
 using namespace lt;
 #define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #x); return 1; } } while (0)
 
@@ -90,6 +93,100 @@ static int fights() {
     }
     return 0;
 }
+// Two players on a delayed, lossy link, picking at random. Each side's script takes
+// a while to change character and sometimes ignores the first way of asking.
+struct Copy { Roster r; int me = 0, lane = 1, to = -1, at = 0; bool deaf{}; };
+static bool swaps(unsigned seed) {
+    srand(seed);
+    static Copy side[2]; int64_t now = 1000;
+    int sent[2][64][2]; const int delay = rand() % 8, busy = 3 + rand() % 30;
+    for (int i = 0; i < 2; i++) { side[i].me = i && rand() % 2 ? rand() % 4 : 0; side[i].lane = rand() % 4; side[i].to = -1; side[i].deaf = rand() % 3 == 0; side[i].r.begin(i == 0, rand() % 4 ? -1 : rand() % 4); }
+    memset(sent, -1, sizeof sent);
+    int plays[2]{-1, -1}, wants[2]{-1, -1};
+    for (int n = 0; n < 1500; n++, now += 100) {
+        const bool quiet = n > 900;                        // nobody picks any more: it must settle
+        for (int i = 0; i < 2; i++) {
+            Copy& s = side[i]; Roster& r = s.r;
+            if (s.to >= 0 && n >= s.at) { s.me = s.to; s.to = -1; }
+            r.script(s.me, s.lane, 15, false, now); r.check(now);
+            sent[i][n % 64][0] = r.me(); sent[i][n % 64][1] = r.want();
+            const int from = n - delay - 1;
+            if (from >= 0 && (quiet || rand() % 5)) { plays[i] = sent[1 - i][from % 64][0]; wants[i] = sent[1 - i][from % 64][1]; }
+            r.peer(from >= 0, plays[i] >= 0, plays[i], wants[i], now);
+            if (!quiet && rand() % 40 == 0) r.pick(rand() % 4, now);
+            if (!quiet && rand() % 400 == 0 && s.to < 0) s.me = rand() % 4; // changed in the game's own menu
+            const float y = r.command(now);
+            if (y != 0) {
+                r.sent(y, now); const int code = int(y - Roster::Ask);
+                if (code >= 10) s.lane = code - 10;
+                else if (s.to < 0 && code % 5 != s.me && (code >= 5 || !s.deaf)) { s.to = code % 5; s.at = n + busy; }
+            }
+        }
+    }
+    const Copy &a = side[0], &b = side[1];
+    if (a.me == b.me || a.lane != b.me || b.lane != a.me || !a.r.steady() || !b.r.steady()) { printf("seed %u: host %d companion %d, joiner %d companion %d\n", seed, a.me, a.lane, b.me, b.lane); return false; }
+    return true;
+}
+static int rosterRules() {
+    char why[96]; static Roster r; int64_t t = 1000;
+    r.begin(true); CHECK(!r.can(1, why, 96, t) && strstr(why, "Waiting") == nullptr && strstr(why, "2.0 mod"));
+    r.fixed(Roster::Noctis); CHECK(!r.can(1, why, 96, t) && strstr(why, "2.0 mod") && r.steady() && r.command(t) == 0); // 1.9.1 mod
+    r.script(0, 1, 7, false, t); CHECK(r.want() == 0 && r.command(t) == 0 && r.steady());
+    CHECK(!r.can(0, why, 96, t) && !strcmp(why, "You are playing Noctis")); CHECK(!r.can(3, why, 96, t) && !strcmp(why, "Ignis is not in your party"));
+    CHECK(r.can(2, why, 96, t) && !why[0]);
+    r.peer(true, true, 2, 2, t); CHECK(!r.can(2, why, 96, t) && !strcmp(why, "Your friend is playing Prompto")); CHECK(!r.steady() && r.command(t) == Roster::Lane + 2);
+    r.script(0, 2, 7, true, t); CHECK(!r.can(1, why, 96, t) && !strcmp(why, "Finish the battle first"));
+    r.script(0, 2, 7, false, t); r.pick(1, t); CHECK(r.want() == 1 && r.command(t) == Roster::Ask + 1 && !r.steady()); r.sent(Roster::Ask + 1, t);
+    CHECK(r.command(t + 100) == 0); r.check(t + 4000); CHECK(r.command(t + 4000) == Roster::Force + 1); r.sent(Roster::Force + 1, t + 4000); r.script(1, 2, 7, false, t + 5000);
+    CHECK(r.steady() && r.lastDirect()); r.pick(0, t + 6000); CHECK(r.command(t + 6000) == Roster::Force); // the way that worked comes first
+    for (int n = 60; n < 260; n++) { r.check(t + n * 100); const float y = r.command(t + n * 100); if (y != 0) r.sent(y, t + n * 100); }
+    CHECK(r.want() == 1 && r.explain(why, 96, t + 22500) && strstr(why, "did not switch"));
+    r.begin(false); r.script(0, 1, 15, false, t); r.peer(true, false, -1, -1, t); CHECK(r.want() == 1);                 // joiner starts as Gladio
+    r.script(1, 1, 15, false, t); CHECK(r.command(t) == Roster::Lane); r.script(1, 0, 15, false, t);
+    r.peer(true, false, -1, -1, t + 4000); CHECK(!r.can(0, why, 96, t + 4000) && r.theirs(t + 4000) == 0);               // an older host is Noctis
+    CHECK(character(2) == Roster::Ignis && character(3) == Roster::Prompto && character(-1) == -1);
+    for (unsigned seed = 1; seed <= 3000; seed++) if (!swaps(seed)) return 1;
+    return 0;
+}
+// Names, distances and angles for the lobby.
+static int words() {
+    char s[128]; View v;
+    // Live pictures: Noctis at yaw -72.6 with Gladio at +0.45,+1.94 on his left.
+    CHECK(bearingTo(.45f, 1.94f, -72.6f) < -60 && bearingTo(.45f, 1.94f, -72.6f) > -120);
+    CHECK(std::fabs(bearingTo(0, 5, 0)) < .01f && std::fabs(bearingTo(-5, 0, 0) - 90) < .01f && std::fabs(std::fabs(bearingTo(0, -5, 0)) - 180) < .01f);
+    v.live = true; v.metres = 34.4f; distanceText(v, s, sizeof s); CHECK(!strcmp(s, "34 m"));
+    v.climb = -6; distanceText(v, s, sizeof s); CHECK(!strcmp(s, "34 m, 6 m below you"));
+    v.metres = 1500; v.climb = 0; distanceText(v, s, sizeof s); CHECK(!strcmp(s, "1.5 km"));
+    for (int i = 0; i < int(State::Count); i++) for (int join = 0; join < 2; join++) for (int waited : {0, 90}) {
+        v.state = State(i); v.join = join != 0; strcpy(v.friendName, "WWWWWWWWWWWWWWWW"); headline(v, s, sizeof s);
+        CHECK(s[0] && strlen(s) < 48 && advice(v, waited)[0] && strlen(advice(v, waited)) < 100);
+    }
+    char n[48];
+    cleanName("  Nyx\n\x01 Ulric  ", 48, n); CHECK(!strcmp(n, "Nyx Ulric"));
+    cleanName("\xe2\x80\xae" "abc", 48, n); CHECK(!strcmp(n, "abc"));                    // right-to-left override
+    cleanName("\xff\xfe", 48, n); CHECK(!n[0]);                                        // not UTF-8
+    cleanName("\xe3\x83\x8e\xe3\x82\xaf\xe3\x83\x88", 48, n); CHECK(strlen(n) == 9);   // Japanese survives
+    cleanName("abcdefghijklmnopqrstuvwxyz", 48, n); CHECK(strlen(n) == 16);
+    const RECT r[] = {{0, 0, 10, 10}, {20, 0, 30, 10}, {0, 20, 30, 30}}; const bool on[] = {true, true, true}, off[] = {true, false, true};
+    CHECK(nextTarget(r, on, 3, 0, 1, 0) == 1 && nextTarget(r, on, 3, 0, 0, 1) == 2 && nextTarget(r, on, 3, 2, 0, -1) >= 0 && nextTarget(r, on, 3, 0, -1, 0) == -1);
+    CHECK(nextTarget(r, off, 3, 0, 1, 0) == -1 && nextTarget(r, off, 3, 1, 0, 1) == 0);
+    Pad pad; XINPUT_GAMEPAD g{}; g.wButtons = XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_RIGHT_THUMB;
+    CHECK(!pad.decode(g, 1000) && !pad.decode(g, 1400) && pad.decode(g, 1500) == PadToggle && !pad.decode(g, 9000)); // once per hold
+    g.wButtons = XINPUT_GAMEPAD_LEFT_THUMB; CHECK(!pad.decode(g, 9100));                                          // sprint alone does nothing
+    g.wButtons = XINPUT_GAMEPAD_DPAD_DOWN; CHECK(pad.decode(g, 9200) == PadDown && !pad.decode(g, 9500) && pad.decode(g, 9601) == PadDown);
+    g.wButtons = XINPUT_GAMEPAD_A; CHECK(pad.decode(g, 9700) == PadGo && !pad.decode(g, 9999));
+    return 0;
+}
+// Two real links on this PC: names arrive, forged and replayed messages do not.
+static int names() {
+    uint8_t key[16] = {1, 2, 3}, wrong[16] = {9}; static Link host, guest, thief; const uint32_t here = htonl(0x7F000001); Pose p{}; p.ms = 1;
+    CHECK(host.open(false, here, key) && guest.open(true, here, key) && thief.open(true, here, wrong));
+    strcpy(host.me.name, "Nyx"); strcpy(guest.me.name, "Crowe\n"); host.me.character = 0; host.me.wants = 2; guest.me.character = 1; guest.me.wants = 9;
+    for (int i = 0; i < 40; i++) { p.ms += 100; guest.exchange(p); thief.exchange(p); Sleep(5); host.exchange(p); Sleep(5); }
+    CHECK(host.connected() && host.friendKnown && guest.friendKnown && !thief.friendKnown && !strcmp(guest.other.name, "Nyx") && !strcmp(host.other.name, "Crowe"));
+    CHECK(guest.other.character == 0 && guest.other.wants == 2 && host.other.character == 1 && host.other.wants == 255);
+    host.close(); guest.close(); thief.close(); return 0;
+}
 int main(int c, char**) {
     if (c > 1) return trace();
     AddVectoredExceptionHandler(1, onFault);
@@ -113,7 +210,7 @@ int main(int c, char**) {
     CHECK(!decodeInvite("LT8-10.0.0.1-AAAAAAAAAAAAAAAAAAAAAA==", ip, back));
     CHECK(!decodeInvite("LT9-10.0.0.1-AAAA", ip, back));
     CHECK(wrap(181) == -179 && wrap(-181) == 179);
-    if (fights()) return 1;
-    puts("PASS atomic inbox write, fault recovery, invites, 400 shared fights with loss, delay and healing");
+    if (fights() || rosterRules() || words() || names()) return 1;
+    puts("PASS character rules, 3000 random sessions settle, atomic inbox write, fault recovery, invites, wording, names, controller, 400 shared fights with loss, delay and healing");
     return 0;
 }
