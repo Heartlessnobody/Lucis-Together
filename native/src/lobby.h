@@ -284,7 +284,7 @@ class Lobby {
         const std::string name = textOf(name_); keepName(name);
         char error[128] = "Could not start the session.";
         if (!beginSession(join, invite, name.c_str(), error, sizeof error)) { say(error); return; }
-        started_ = true; join_ = join; copiedAt_ = -9999; view_ = status.get(); since_ = startedAt_ = now();
+        menus.session(true); started_ = true; join_ = join; copiedAt_ = -9999; view_ = status.get(); since_ = startedAt_ = now();
         SetWindowTextA(invite_, invite); SendMessageW(invite_, EM_SETREADONLY, TRUE, 0);
         SetFocus(window_); focus_ = join ? BackB : CopyB; redraw();
     }
@@ -391,7 +391,6 @@ class Lobby {
         if (v.state == State::Checking && view_.state == State::Linked) { if (!unsteady_) unsteady_ = now(); if (now() - unsteady_ < 1000) v.state = State::Linked; }
         else unsteady_ = 0;
         if (v.state != view_.state) { since_ = now(); log("Status: %d", int(v.state)); }
-        if (v.live) menus.session(true);                         // from the first contact until the session ends
         if (v.live && !view_.live && focus_ == CopyB) focus_ = BackB; // the invite has done its job
         view_ = v;
     }

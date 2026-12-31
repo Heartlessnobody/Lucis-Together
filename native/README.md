@@ -29,8 +29,8 @@ To remove it, close the game and delete `dinput8.dll` and the `LucisTogether*` f
 
 A second Flagrum mod, still in testing, changes the scripts of the main menu, map, quest list, map photos and Esc menu. With it:
 
-- A **Co-op** entry appears under the last entry of the main menu and the Esc menu while their first page shows. Click it or press **F10**. The game's own cursor cannot reach it, because the DLL draws it over the menu.
-- The scripts no longer raise the game's pause counter from the first contact with the friend until the session ends. In a live test this alone did not keep the co-op script running behind the main menu and map, so something else stops it too.
+- A **Co-op** entry appears under the last entry of the main menu and the Esc menu while their first page shows. Press **F10** to open it. The game's own cursor cannot reach it, because the DLL draws it over the menu, and the game holds the mouse in the middle of its main menu.
+- The scripts no longer raise the game's pause counter while a session is open. In the live test the co-op script then kept running behind the Esc menu, but not behind the main menu and map, because the game program pauses those by itself. Known problem: menu keys also move the player behind the Esc menu. Do not ship the menu mod until its script locks the player's controls.
 
 The scripts write a tagged vector while a menu is open and only read a second one that says whether a session runs. `src/menus.h` finds both with the same kind of scan as below. It scans up to six times in the first five minutes, again when a session starts, and stops once it has seen a menu open. The only thing it writes is the x of that second vector, 0 or 1. Without the mod it finds nothing and writes nothing. It is off unless `Menus=1`.
 

@@ -172,7 +172,7 @@ def lobby():
         check(code not in lh + lj and code.split('-')[2] not in lh + lj, 'invite never logged')
         check(not h.end['violations'] and not j.end['violations'], 'lobby games: no write outside the inbox and the session flag')
         flags = [re.findall(r'COOP%d (\d)' % i, g.text) for g in (h, j) for i in (0, 1)]
-        check(flags[:2] == [['1', '0']] * 2 and flags[2:] == [['1']] * 2, "menus keep the game running from the first contact until the session ends: %s" % flags)
+        check(flags[:2] == [['1', '0']] * 2 and flags[2:] == [['1']] * 2, "menus keep the game running while the session is open: %s" % flags)
     finally:
         for s in screens: s.terminate()
         for d in ('71', '72'): shutil.rmtree(tmp + '/wine' + d, ignore_errors=True)
