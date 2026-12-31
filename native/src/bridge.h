@@ -12,7 +12,7 @@
 namespace lt {
 constexpr float TagReplica = 6317421, TagHost = 6517421, TagJoin = 6617421, TagEcho = 7423721,
                 TagInbox = 7543381, TagRotation = 8439513, Idle = -4567123, Combat = 10000;
-enum class Mode { Probe, Demo, Moves, Host, Join };
+enum class Mode { Probe, Demo, Moves, Smooth, Host, Join };
 
 inline FILE* logFile;
 inline void log(const char* format, ...) {
@@ -25,6 +25,7 @@ inline void log(const char* format, ...) {
 
 } // namespace lt
 #include "trace.h"
+#include "smooth.h"
 namespace lt {
 struct Slot {
     uint8_t* at; float tag; Vec v; int phase, flips; bool battle;
@@ -58,7 +59,7 @@ class Bridge {
     bool ready_, havePending_; float pending_[3];
     int seq_, refresh_, verified_, commands_, misses_, demoStart_;
     int64_t previous_, lastReport_; bool wasLinked_, wasBattle_;
-    float anchor_[3], target_[3]; bool trace_; Tracer tracer_;
+    float anchor_[3], target_[3]; bool trace_; Tracer tracer_; Smooth smooth_;
     int step_, stepAt_; float want_, topUp_; int topAt_, upAt_, downAt_; bool turnsOk_, jumpsOk_;
     static int64_t now() { return int64_t(GetTickCount64()); }
 
@@ -184,6 +185,7 @@ class Bridge {
         const float* prior = ready_ && havePending_ ? pending_ : nullptr;
         if (mode_ == Mode::Demo) go = demoMove(me, replica, prior, d);
         else if (mode_ == Mode::Moves) go = moves(me, replica, prior, d);
+        else if (mode_ == Mode::Smooth) go = smooth_.run(me, replica, prior, seq_, d);
         else {
             link_->me.character = link_->me.wants = ownTag_ == TagJoin; link_->exchange(me); go = link_->move(me, replica, seq_, prior, d); show(me, go);
             if (link_->motion.valid) want_ = wrap(link_->motion.other.a[4]);
@@ -191,7 +193,10 @@ class Bridge {
         if (trace_) traceTick(me, replica, go ? d : nullptr);
         havePending_ = false;
         if (!go || now() - started > 75) { ready_ = false; return; }
-        if (refresh_ >= 300 && ready_) { ready_ = false; refresh_ = 0; return; } // renew the script's 42 s AI hold
+        // Skip one command to renew the script's 42 s AI hold. The party AI has the
+        // companion for a moment then, so wait for it to stand still if possible.
+        const char* gait = mode_ == Mode::Smooth ? smooth_.gait() : link_ ? link_->motion.gait : demo_.gait;
+        if (ready_ && (refresh_ >= 380 || (refresh_ >= 250 && !std::strcmp(gait, "Idle")))) { ready_ = false; refresh_ = 0; return; }
         if (ready_) send(phase, d[0], d[1], d[2]);
         else send(phase, 0, -float(1 + seq_ % 990000), 0);
     }
@@ -336,7 +341,7 @@ public:
                 found = true; log("Live script found (%s)", own_.tag == TagHost ? "Noctis" : "Gladio"); follow(); pause(500);
             } else { if (!found && now() - began > 30000) wait(State::NoScript); pause(3000); }
         }
-        tracer_.stop();
+        tracer_.stop(); smooth_.stop();
     }
 private:
     void pause(int ms) { for (; ms > 0 && !stop_; ms -= 50) Sleep(50); }

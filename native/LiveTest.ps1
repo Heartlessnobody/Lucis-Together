@@ -1,12 +1,13 @@
 # Installs or removes the native test DLL and reads its result. It never starts,
 # stops or controls the game, and never replaces a dinput8.dll it did not install.
-#   ./LiveTest.ps1 -GameDir <folder with ffxv_s.exe> -Mode probe     install (or demo, moves, lobby)
+#   ./LiveTest.ps1 -GameDir <folder with ffxv_s.exe> -Mode probe     install (or demo, moves, smooth, lobby)
 #   ./LiveTest.ps1 -GameDir <folder> -Wait 300                       wait for a result
 #   ./LiveTest.ps1 -GameDir <folder> -Remove                         undo
 # While it waits, it saves a picture of the game window at each SHOT mark in the log.
+# At each FILM mark it saves twelve pictures from about a second as one sheet.
 # -Trace logs every update, with the companion's facing if it can be read.
 # -Loopback adds 127.0.0.1 to the lobby, for a scripted player on the same PC.
-param([Parameter(Mandatory)][string]$GameDir,[ValidateSet('probe','demo','moves','lobby')][string]$Mode,[int]$Wait,[switch]$Remove,[switch]$Loopback,[switch]$Trace)
+param([Parameter(Mandatory)][string]$GameDir,[ValidateSet('probe','demo','moves','smooth','lobby')][string]$Mode,[int]$Wait,[switch]$Remove,[switch]$Loopback,[switch]$Trace)
 $ErrorActionPreference='Stop'
 $game=Join-Path $GameDir 'ffxv_s.exe'
 if(!(Test-Path -LiteralPath $game)){throw "ffxv_s.exe is not in $GameDir"}
@@ -40,13 +41,32 @@ if($Wait){
       $g.CopyFromScreen($r.l,$r.t,0,0,$b.Size);$b.Save((Join-Path $shots "$name.png"));$g.Dispose();$b.Dispose()
     }catch{"No picture for ${name}: $_"}
   }
+  function Save-Film($name){
+    try{
+      if(!('LtShot' -as [type])){Save-Shot 'ready'}
+      $w=(Get-Process ffxv_s).MainWindowHandle;$r=New-Object LtShot+R;[void][LtShot]::GetWindowRect($w,[ref]$r)
+      # The middle of the picture, where the companion walks.
+      $wide=$r.r-$r.l;$high=[int](($r.b-$r.t)*0.6);$top=$r.t+[int](($r.b-$r.t)*0.3)
+      $frames=@();$clock=[Diagnostics.Stopwatch]::StartNew();$times=@()
+      foreach($i in 0..11){
+        $b=New-Object Drawing.Bitmap $wide,$high;$g=[Drawing.Graphics]::FromImage($b)
+        $g.CopyFromScreen($r.l,$top,0,0,$b.Size);$g.Dispose();$frames+=$b;$times+=$clock.ElapsedMilliseconds
+        $rest=80*($i+1)-$clock.ElapsedMilliseconds;if($rest -gt 0){Start-Sleep -Milliseconds $rest}
+      }
+      New-Item -ItemType Directory -Force $shots|Out-Null
+      $sheet=New-Object Drawing.Bitmap ($wide*3),($high*4);$g=[Drawing.Graphics]::FromImage($sheet);$font=New-Object Drawing.Font 'Arial',20
+      foreach($i in 0..11){$x=($i%3)*$wide;$y=[int][Math]::Floor($i/3)*$high;$g.DrawImageUnscaled($frames[$i],$x,$y);$g.DrawString("$($times[$i]) ms",$font,[Drawing.Brushes]::Yellow,$x+10,$y+10);$frames[$i].Dispose()}
+      $g.Dispose();$sheet.Save((Join-Path $shots "$name.jpg"),[Drawing.Imaging.ImageFormat]::Jpeg);$sheet.Dispose()
+    }catch{"No film for ${name}: $_"}
+  }
   while((Get-Date) -lt $until){
     if(Test-Path -LiteralPath $log){
       $text=Get-Content -LiteralPath $log -Raw
+      foreach($m in [regex]::Matches("$text",'FILM (\S+)')){$n=$m.Groups[1].Value;if(!$taken[$n]){$taken[$n]=1;Save-Film $n}}
       foreach($m in [regex]::Matches("$text",'SHOT (\S+)')){$n=$m.Groups[1].Value;if(!$taken[$n]){$taken[$n]=1;Save-Shot $n}}
-      if($text -match 'PROBE PASS|DEMO DONE|MOVES DONE|STOP:'){($text -split "`r?`n"|Where-Object {$_ -notmatch '^\S+ [DT] '}) -join "`n";return}
+      if($text -match 'PROBE PASS|DEMO DONE|MOVES DONE|SMOOTH DONE|STOP:'){($text -split "`r?`n"|Where-Object {$_ -notmatch '^\S+ ([DST]|FRAMES \S+ raw)[ :]'}) -join "`n";return}
     }
-    Start-Sleep -Milliseconds 300
+    Start-Sleep -Milliseconds 150
   }
   $p=Get-Process ffxv_s -ErrorAction Ignore
   if($p){"dinput8 loaded from: $(($p.Modules|Where-Object ModuleName -eq 'dinput8.dll').FileName -join ', ')"}
