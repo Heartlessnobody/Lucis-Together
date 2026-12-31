@@ -96,10 +96,9 @@ The co-op menu has been seen to list a ZeroTier address. A full session over eit
 
 ## 4. Meet in the game
 
-1. Both of you start the game and load your spare save. In alpha 6 the co-op menu opens over the title screen. Close it with **F10** first.
+1. Both of you start the game and load your spare save. A small **F10 Play together** hint shows at the top right. In alpha 6 the co-op menu opens over the title screen instead. Close it with **F10** first.
 2. Close any tutorial tips with **E**. On a new save, a QUESTS screen opens by itself after about 10 seconds. Close it with **Esc**.
-3. Both walk out of Hammerhead and cross the road. In an older build, a character who joined inside froze outside. Joining inside worked in alpha 6's check, but crossing first is safer.
-4. Stand at the same spot in both games. Tell each other which landmark you are at.
+3. Stand at the same spot in both games. Inside Hammerhead is fine. Tell each other which landmark you are at.
 
 There are enemies about 100 metres past the guard rail outside Hammerhead. Stay near the road to avoid them.
 
