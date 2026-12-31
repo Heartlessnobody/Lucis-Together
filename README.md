@@ -51,4 +51,7 @@ The mod has two parts: a Flagrum mod that changes one game script, and `dinput8.
 
 This is an unofficial fan project. It is not made or endorsed by Square Enix, and FINAL FANTASY is their trademark. You need your own copy of the game, and no game files or art are included here.
 
-The menu uses the Outfit font under the [SIL Open Font License](native/assets/Outfit-OFL.txt). The project itself has no licence yet.
+You may use, change and share this project's own code and documentation under the [MIT License](LICENSE). Keep the licence text with any copy. It does not cover:
+
+- FINAL FANTASY XV itself, including its files, scripts, art and names. The built Flagrum mod contains a changed copy of one of the game's scripts, so the licence doesn't cover that part of it.
+- The Outfit font used in the menu, which has its own [SIL Open Font License](native/assets/Outfit-OFL.txt).
