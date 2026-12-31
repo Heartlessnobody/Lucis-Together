@@ -22,7 +22,7 @@ static void shot(const wchar_t* name) {
 }
 static HWND window() { return FindWindowW(L"LucisTogetherLobby", L"Lucis Together"); }
 static void click(int x, int y) {
-    const HWND w = window(); RECT r; GetClientRect(w, &r); const float s = float(r.right) / 680;
+    const HWND w = window(); RECT r; GetClientRect(w, &r); const float s = float(r.right) / float(r.right) * float(r.bottom) / 720; // menu units
     SendMessageW(w, WM_LBUTTONUP, 0, MAKELPARAM(int(float(x) * s), int(float(y) * s)));
 }
 static void f8() { PostMessageW(window(), WM_HOTKEY, 1, 0); }
@@ -38,8 +38,8 @@ int wmain(int c, wchar_t** v) {
     for (int i = 0; i < 50 && !(window() && IsWindowVisible(window())); i++) { SetForegroundWindow(game); if (i % 5 == 4) { SetCursorPos(30, h - 30); mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0); mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0); } pump(200); }
     if (!window() || !IsWindowVisible(window())) { puts("lobby did not open"); return 1; }
     SetWindowTextW(GetDlgItem(window(), 12), L"Josh"); shot(L"1-start");
-    SetWindowTextW(GetDlgItem(window(), 10), L"LT9-192.168"); click(480, 348); shot(L"2-bad-invite");
-    View a; a.state = State::Waiting; status.set(a); click(180, 348); shot(L"3-host-waiting");
+    SetWindowTextW(GetDlgItem(window(), 10), L"LT9-192.168"); click(200, 141); shot(L"2-bad-invite"); click(640, 402);
+    View a; a.state = State::Waiting; status.set(a); click(200, 110); shot(L"3-host-waiting");
     a.live = true; a.state = State::Linked; a.metres = 6; a.bearing = -50; a.ack = 215; a.friendCharacter = 1; strcpy(a.friendName, "Sam"); status.set(a); shot(L"4-host-together");
     a.state = State::Apart; a.metres = 134; a.bearing = 65; a.climb = 9; status.set(a); shot(L"5-lobby-apart");
     f8(); shot(L"6-panel-apart");
