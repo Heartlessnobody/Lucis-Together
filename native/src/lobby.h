@@ -305,7 +305,7 @@ class Lobby {
     }
     void tell() {
         tale_[0] = 0; const auto g = share.guest(); const char* who = friendLabel(view_); const bool title = view_.state == State::Title && (!join_ || view_.fresh);
-        if (story.changed(now())) { snprintf(tale_, sizeof tale_, "!One of your own saves changed. Close FFXV and check them"); return; }
+        if (story.changed(now())) { snprintf(tale_, sizeof tale_, "!Your own save files changed. Close FFXV and check them"); return; }
         if (!started_) return;
         if (!join_) {
             const auto h = share.host();
@@ -330,6 +330,7 @@ class Lobby {
     }
     // After the restart: join the same session again without a word.
     void resume() {
+        if (const char* t = story.trouble()) { log("STORY: %s", t); show(true); say(t); }
         if (resumed_ || !story.on()) return;
         const int c = Story::cloud(); if (c < 0) return;   // Steam is still starting
         resumed_ = true;

@@ -14,6 +14,20 @@ if(!(Test-Path -LiteralPath $game)){throw "ffxv_s.exe is not in $GameDir"}
 $dll=Join-Path $GameDir 'dinput8.dll';$ini=Join-Path $GameDir 'LucisTogether.ini';$log=Join-Path $GameDir 'LucisTogether.log'
 $source=Join-Path $PSScriptRoot 'dinput8.dll'
 if(!(Test-Path -LiteralPath $source)){$source=Join-Path $PSScriptRoot 'out/dinput8.dll'}
+# Mode story: every file FFXV keeps for this Windows user, and Steam's copies, by content. Only read.
+$coop=Join-Path $env:USERPROFILE 'LucisTogether';$list=Join-Path $PSScriptRoot 'own-files-before.csv'
+function Get-OwnFile{
+  $places=@(Join-Path $env:USERPROFILE 'Documents/My Games/FINAL FANTASY XV/Steam');$steam=(Get-ItemProperty 'HKCU:/Software/Valve/Steam' -ErrorAction Ignore).SteamPath
+  if($steam){$places+=@(Get-ChildItem -LiteralPath (Join-Path $steam 'userdata') -Directory -ErrorAction Ignore|ForEach-Object{Join-Path $_.FullName '637650/remote'})}
+  foreach($p in $places){if(Test-Path -LiteralPath $p){Get-ChildItem -LiteralPath $p -Recurse -File|ForEach-Object{[pscustomobject]@{Path=$_.FullName;Hash=(Get-FileHash -LiteralPath $_.FullName).Hash}}}}
+}
+function Compare-OwnFile{
+  if(!(Test-Path -LiteralPath $list)){return}
+  $was=@{};Import-Csv -LiteralPath $list|ForEach-Object{$was[$_.Path]=$_.Hash};$total=$was.Count;$n=0
+  foreach($f in Get-OwnFile){$old=$was[$f.Path];$was.Remove($f.Path);if($old -ne $f.Hash){$n++;"  $(if($old){'changed'}else{'new'}): $($f.Path)"}}
+  foreach($p in $was.Keys){$n++;"  gone: $p"}
+  "Own files compared by content with before the first start: $total, differences: $n"
+}
 if($Mode -or $Remove){
   if(Get-Process ffxv_s -ErrorAction Ignore){throw 'Close FFXV first.'}
   if(Test-Path -LiteralPath $dll){
@@ -21,7 +35,18 @@ if($Mode -or $Remove){
     Remove-Item -LiteralPath $dll
   }
   foreach($f in $ini,$log,(Join-Path $GameDir 'LucisTogether-previous.log'),(Join-Path $GameDir 'LucisTogether-invite.txt')){if(Test-Path -LiteralPath $f){Remove-Item -LiteralPath $f}}
-  if($Remove){'Removed the test DLL, its ini and its logs.';return}
+  if($Remove){
+    if(Test-Path -LiteralPath $list){ # this script ran the story check: its co-op copy goes, the backup stays
+      Compare-OwnFile
+      foreach($f in 'Documents','next-start','own-files.txt'){$p=Join-Path $coop $f;if(Test-Path -LiteralPath $p){Remove-Item -LiteralPath $p -Recurse}}
+      Remove-Item -LiteralPath $list
+      if(Test-Path -LiteralPath $coop){"The backup of your saves stays in $coop."}
+    }
+    'Removed the test DLL, its ini and its logs.';return}
+  if($Mode -eq 'story'){
+    if(Test-Path -LiteralPath (Join-Path $coop 'Documents')){throw "$coop already holds a co-op story. Move it away first. Nothing was started."}
+    $own=@(Get-OwnFile);$own|Export-Csv -LiteralPath $list -NoTypeInformation -Encoding UTF8;"Noted the content of $($own.Count) of your own files."
+  }
   Copy-Item -LiteralPath $source -Destination $dll
   Set-Content -LiteralPath $ini -Value "[LucisTogether]`r`nMode=$Mode$(if($Loopback){"`r`nSecondCopy=1"})$(if($Trace){"`r`nTrace=1"})" -Encoding Ascii
   "Installed in $Mode mode. Launch with the usual shortcut, load the spare save and stay in the game window."
@@ -73,6 +98,7 @@ if($Wait){
           $new=@(Get-ChildItem -LiteralPath $saves -Recurse -File -ErrorAction Ignore|Where-Object LastWriteTime -gt $from)
           "Files changed in the save folder since the first trip: $($new.Count)";$new|ForEach-Object{"  $($_.LastWriteTime.ToString('HH:mm:ss')) $($_.Name)"}
         }
+        if($text -match 'mode story'){Compare-OwnFile}
         ($text -split "`r?`n"|Where-Object {$_ -notmatch '^\S+ ([DRST]|FRAMES \S+ raw)[ :]'}) -join "`n";return}
     }
     Start-Sleep -Milliseconds 150
