@@ -96,7 +96,7 @@ int main(int c, char** v) {
     if (option(c, v, "--import", 0)) printf("DirectInput8Create -> %08lx\n", DirectInput8Create(GetModuleHandleW(nullptr), 0x800, anyId, &unused, nullptr));
     const int seconds = option(c, v, "--seconds", 20), seed = option(c, v, "--seed", 0), reload = option(c, v, "--reload", 0),
               battle = option(c, v, "--battle", 0), ballast = option(c, v, "--ballast", 64), misalign = option(c, v, "--misalign", 0),
-              walk = option(c, v, "--walk", 1), jump = option(c, v, "--jump", 0), again = option(c, v, "--again", 0); // again: seconds until a second jump
+              walk = option(c, v, "--walk", 1), jump = option(c, v, "--jump", 0), again = option(c, v, "--again", 0); // again: jump again this often, in seconds
     // Wall: the companion cannot walk past this x. Trek: both walk apart to this far and back.
     const int wall = option(c, v, "--wall", 0), trek = option(c, v, "--trek", 0), loaded = option(c, v, "--loaded", 0);
     int ignored = 0;
@@ -208,7 +208,7 @@ int main(int c, char** v) {
             }
             if (trek && n > 150) { const double t = (n - 150 + frame / 6.0) * .55; own.x = (joined ? 102 : 100) + (joined ? 0 : t < trek ? t : fmax(0, 2 * trek - t)); }
             if (((leave || (out && n >= out * 10)) && (mod2 ? player == 1 : joined)) && (whole || !stuck || own.x < stuck)) own.x += 0.12;
-            if (const int up = jump ? n - jump * 10 : -1, two = up - again * 10, air = again && two >= 0 ? two : up; air >= 0 && air < 8) own.y = 73 + 1.05 * sin((air + frame / 6.0) / 8 * 3.14159265);
+            if (const int up = jump ? n - jump * 10 : -1, air = again && up >= 0 ? up % (again * 10) : up; air >= 0 && air < 8) own.y = 73 + 1.05 * sin((air + frame / 6.0) / 8 * 3.14159265);
             else if (jump) own.y = 73;
         }
         phase ^= 1; if (lane != nextLane) gliding = 0; lane = nextLane;
