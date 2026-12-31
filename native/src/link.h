@@ -140,7 +140,7 @@ public:
     bool jumps = true, turns = true;           // Jumps=0 and Turns=0 in the ini switch these off
     enum class State { Following, CatchingUp, Apart, Blocked } follow = State::Following;
     bool canPlace{};                           // the installed script has the place command
-    float reach = 60;                          // how far from the player the companion may go
+    float reach = 100;                         // how far from the player the companion may go
     float kick = 0.25f;                        // upward command for a one-unit jump
     enum Air { Follow, Coast, Straight } air = Follow; // horizontal control in flight; the others are for Mode=moves
     bool connected(int64_t now) const { return valid && now - last < Fresh; }
@@ -149,7 +149,7 @@ public:
         lastYaw = NAN; still = 0; gait = "Idle"; vx = vz = leap = 0; grounded = 0; rising = false;
     }
     void drop() { valid = false; forget(); }
-    void newCompanion() { release(); tries = 0; retryAt = 0; }         // another character now stands in for the peer
+    void newCompanion() { release(); strayed = false; tries = 0; retryAt = -1; }         // another character now stands in for the peer
     // Returns true when this pose ends an interruption.
     bool receive(const Pose& q, int64_t now, bool first) {
         const bool resumed = !connected(now) && !first;

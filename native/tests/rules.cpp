@@ -69,11 +69,11 @@ static int rosterRules() {
     CHECK(r.can(2, why, 96, t) && !why[0]);
     r.peer(true, true, 2, 2, t); CHECK(!r.can(2, why, 96, t) && !strcmp(why, "Your friend is playing Prompto")); CHECK(!r.steady() && r.command(t) == Roster::Lane + 2);
     r.script(0, 2, 7, true, t); CHECK(!r.can(1, why, 96, t) && !strcmp(why, "Finish the battle first"));
-    r.script(0, 2, 7, false, t); r.pick(1, t); CHECK(r.want() == 1 && r.command(t) == Roster::Ask + 1 && !r.steady()); r.sent(Roster::Ask + 1, t);
-    CHECK(r.command(t + 100) == 0); r.check(t + 4000); CHECK(r.command(t + 4000) == Roster::Force + 1); r.sent(Roster::Force + 1, t + 4000); r.script(1, 2, 7, false, t + 5000);
-    CHECK(r.steady() && r.lastDirect()); r.pick(0, t + 6000); CHECK(r.command(t + 6000) == Roster::Force); // the way that worked comes first
-    for (int n = 60; n < 260; n++) { r.check(t + n * 100); const float y = r.command(t + n * 100); if (y != 0) r.sent(y, t + n * 100); }
-    CHECK(r.want() == 1 && r.explain(why, 96, t + 22500) && strstr(why, "did not switch"));
+    r.script(0, 2, 7, false, t); r.pick(1, t); CHECK(r.want() == 1 && r.command(t) == Roster::Force + 1 && !r.steady()); r.sent(Roster::Force + 1, t);
+    CHECK(r.command(t + 100) == 0); r.check(t + 1500); CHECK(r.command(t + 1500) == Roster::Ask + 1); r.sent(Roster::Ask + 1, t + 1500); r.script(1, 2, 7, false, t + 3000);
+    CHECK(r.steady() && !r.lastDirect()); r.pick(0, t + 6000); CHECK(r.command(t + 6000) == Roster::Ask); // the way that worked comes first
+    for (int n = 60; n < 180; n++) { r.check(t + n * 100); const float y = r.command(t + n * 100); if (y != 0) r.sent(y, t + n * 100); }
+    CHECK(r.want() == 1 && r.explain(why, 96, t + 18000) && strstr(why, "did not switch"));
     r.begin(false); r.script(0, 1, 15, false, t); r.peer(true, false, -1, -1, t); CHECK(r.want() == 1);                 // joiner starts as Gladio
     r.script(1, 1, 15, false, t); CHECK(r.command(t) == Roster::Lane); r.script(1, 0, 15, false, t);
     r.peer(true, false, -1, -1, t + 4000); CHECK(!r.can(0, why, 96, t + 4000) && r.theirs(t + 4000) == 0);               // an older host is Noctis
@@ -100,9 +100,6 @@ static int words() {
     cleanName("\xff\xfe", 48, n); CHECK(!n[0]);                                        // not UTF-8
     cleanName("\xe3\x83\x8e\xe3\x82\xaf\xe3\x83\x88", 48, n); CHECK(strlen(n) == 9);   // Japanese survives
     cleanName("abcdefghijklmnopqrstuvwxyz", 48, n); CHECK(strlen(n) == 16);
-    const RECT r[] = {{0, 0, 10, 10}, {20, 0, 30, 10}, {0, 20, 30, 30}}; const bool on[] = {true, true, true}, off[] = {true, false, true};
-    CHECK(nextTarget(r, on, 3, 0, 1, 0) == 1 && nextTarget(r, on, 3, 0, 0, 1) == 2 && nextTarget(r, on, 3, 2, 0, -1) >= 0 && nextTarget(r, on, 3, 0, -1, 0) == -1);
-    CHECK(nextTarget(r, off, 3, 0, 1, 0) == -1 && nextTarget(r, off, 3, 1, 0, 1) == 0);
     Pad pad; XINPUT_GAMEPAD g{}; g.wButtons = XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_RIGHT_THUMB;
     CHECK(!pad.decode(g, 1000) && !pad.decode(g, 1400) && pad.decode(g, 1500) == PadToggle && !pad.decode(g, 9000)); // once per hold
     g.wButtons = XINPUT_GAMEPAD_LEFT_THUMB; CHECK(!pad.decode(g, 9100));                                          // sprint alone does nothing

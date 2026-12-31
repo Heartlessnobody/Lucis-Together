@@ -244,7 +244,8 @@ class Bridge {
         View v; v.join = mode_ == Mode::Join; v.gladio = !modded_ && ownTag_ == TagJoin; v.live = live; v.ack = link_->ackMs;
         roster.explain(v.note, sizeof v.note, now());
         v.state = me.battle ? State::MyBattle : live && q.battle ? State::FriendBattle : roster.want() != roster.me() ? State::Switching : link_->holding() && go ? State::Holding :
-            !live ? (link_->count ? State::Lost : State::Waiting) : !roster.steady() ? State::Checking : !go ? State::Apart :
+            !live ? (link_->count ? State::Lost : State::Waiting) : !roster.steady() ? State::Checking : m.follow == Motion::State::Blocked ? State::Blocked :
+            !go || m.follow == Motion::State::Apart ? State::Apart : m.follow == Motion::State::CatchingUp ? State::CatchingUp :
             ready_ && commands_ > 0 ? State::Linked : State::Checking;
         if (live) {
             const float dx = q.a[0] - me.a[0], dz = q.a[2] - me.a[2];

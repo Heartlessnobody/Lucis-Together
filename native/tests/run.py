@@ -38,13 +38,13 @@ def traces():
             slope = py if mode == 5 else 73.0
             if mode == 5: px += .5; slope = min(74.5, py + .12)       # running uphill is not a jump
             py = 73 + max(0, 1.05 * math.sin((i % 12) / 8 * math.pi)) if mode == 4 else slope
-            if case % 10 == 9 and 30 < i < 50: ox = px + rng.choice([20, 40, 100, 4000]); 
+            if case % 10 == 9 and 30 < i < 50: ox = px + rng.choice([20, 40, 150, 4000]); 
             now += 100 + rng.randint(-8, 12)
             if quiet: quiet -= 1
             elif rng.random() < .02: quiet = rng.choice([4, 8, 15])   # outages around the 400 and 1200 ms limits
             got = 0 if quiet or rng.random() < loss else 1
             if rng.random() < .004: got = 2                             # socket error
-            if case % 10 == 9 and i > 55: ox = px + 57                  # inside the reach, but not yet rejoined
+            if case % 10 == 9 and i > 55: ox = px + 92                  # inside the reach, but not yet rejoined
             if case % 10 == 8 and i == 5: rx += 30                       # left far behind
             frozen = case % 5 == 3 and 10 < i < 60                      # stuck behind something
             if not frozen: rx += max(-.9, min(.9, px - rx)); rz += max(-.9, min(.9, pz - rz)); ry += max(-.5, min(.5, (py - ry) * .8))
@@ -135,9 +135,9 @@ def linked(): # one at a time, and before lobby(): they share UDP port 41771
     check(not h.end['violations'] and not j.end['violations'], 'no write outside the inbox in either game')
 
     new = ['--mod2', 1]
-    h, j = pair('apart', ['--trek', 95, '--walk', 0, *new], ['--walk', 0, *new], 76)
+    h, j = pair('apart', ['--trek', 130, '--walk', 0, *new], ['--walk', 0, *new], 96)
     end = math.hypot(j.rows[-1][6] - h.rows[-1][2], j.rows[-1][8] - h.rows[-1][4]); far = max(r[2] for r in h.rows) - 100; follow = max(r[6] for r in j.rows) - 102
-    check(far > 90 and 50 < follow < 70 and end < .3, 'friend went %.0f units away and came back: companion went along for %.0f, stayed with the player, then rejoined to %.2f' % (far, follow, end))
+    check(far > 125 and 85 < follow < 110 and end < .3, 'friend went %.0f units away and came back: companion went along for %.0f, stayed with the player, then rejoined to %.2f' % (far, follow, end))
     h, j = pair('behind-wall', ['--trek', 25, '--walk', 0, *new], ['--walk', 0, '--wall', 110, *new], 48)
     check(j.end['placed'] >= 1 and max(r[6] for r in j.rows) > 120, 'companion stuck behind a wall was placed beside the friend')
     h, j = pair('old-mod', ['--trek', 25, '--walk', 0], ['--walk', 0, '--wall', 110], 45)
@@ -175,7 +175,7 @@ def lobby(new=()): # new: mod 2.0, and the characters are picked by clicking
     A, B = (':73', ':74') if new else (':71', ':72')
     screens = [subprocess.Popen(['Xvfb', d, '-screen', '0', '1400x800x24'], stderr=subprocess.DEVNULL) for d in (A, B)]
     def x(d, *a): subprocess.run(['xdotool', *map(str, a)], env={'DISPLAY': d, 'PATH': os.environ['PATH']}, check=True, stdout=subprocess.DEVNULL)
-    def click(d, px, py): x(d, 'mousemove', 300 + px, 129 + py); time.sleep(.2); x(d, 'click', 1); time.sleep(.3)
+    def click(d, px, py): x(d, 'mousemove', px, py); time.sleep(.2); x(d, 'click', 1); time.sleep(.3)
     def shot(d, name): name = 'picker-' + name if new else name; subprocess.run(['import', '-display', d, '-window', 'root', os.path.join(out, name + '.png')], check=False)
     def until(g, text, limit=25):
         end = time.time() + limit
@@ -191,24 +191,24 @@ def lobby(new=()): # new: mod 2.0, and the characters are picked by clicking
         time.sleep(6)
         for d in (A, B): x(d, 'mousemove', 60, 650, 'click', 1) # the virtual desktop does not focus a new window by itself
         check(until(h, 'LOBBY open') and until(j, 'LOBBY open'), 'lobby opens by itself once the game has focus'); time.sleep(.5); shot(A, 'lobby-start')
-        click(B, 500, 348); time.sleep(.3); shot(B, 'lobby-no-invite')
+        click(B, 200, 141); time.sleep(.3); shot(B, 'lobby-no-invite'); x(B, 'key', 'Escape')
         check('Joining' not in open(j.dir + '/LucisTogether.log').read(), 'join without an invite is refused')
-        click(A, 180, 172); x(A, 'type', 'Nyx'); click(B, 180, 172); x(B, 'type', 'Crowe'); time.sleep(.3)
-        x(A, 'key', 'Down', 'Down'); x(A, 'key', 'Return')                  # from the name to Host, with keys only
+        click(A, 200, 204); x(A, 'type', 'Nyx'); click(B, 200, 204); x(B, 'type', 'Crowe'); time.sleep(.3)
+        x(A, 'key', 'Return'); x(A, 'key', 'Up', 'Up', 'Up'); x(A, 'key', 'Return')                  # from the name to Host, with keys only
         check(until(h, 'INVITE LT9-', 5), 'arrow keys and Enter start a session'); code = re.findall('INVITE (LT9-\\S+)', h.sofar())[-1]
         x(A, 'key', 'Return'); time.sleep(.3); shot(A, 'lobby-hosting') # Copy invite has the focus
-        click(B, 500, 305); x(B, 'type', 'Join me: ' + code + ' bye'); time.sleep(.3); click(B, 500, 348)
+        click(B, 200, 172); x(B, 'type', 'Join me: ' + code + ' bye'); time.sleep(.3); click(B, 200, 141)
         check(until(j, 'PLAYING 1' if new else 'SWITCHED'), 'an invite with other words around it joins as Gladio'); time.sleep(6); shot(A, 'lobby-linked')
-        if new: # Prompto is the fourth tile here and player 2 in the game
-            click(A, 577, 350); check(until(h, 'PLAYING 2', 15), 'picker: host clicks Prompto and becomes him'); time.sleep(2.5); shot(A, 'swapped')
-            click(A, 261, 350); time.sleep(1); check(h.sofar().count('PLAYING') == 1, "picker: the friend's character cannot be taken")
-            shot(B, 'joiner'); click(B, 103, 350); check(until(j, 'PLAYING 0', 15), 'picker: joiner takes Noctis once he is free'); time.sleep(3); shot(B, 'joiner-swapped')
+        if new: # Prompto is the fourth plate here and player 2 in the game
+            click(A, 1138, 540); check(until(h, 'PLAYING 2', 15), 'picker: host clicks Prompto and becomes him'); time.sleep(2.5); shot(A, 'swapped')
+            click(A, 740, 540); time.sleep(1); check(h.sofar().count('PLAYING') == 1, "picker: the friend's character cannot be taken")
+            shot(B, 'joiner'); click(B, 541, 540); check(until(j, 'PLAYING 0', 15), 'picker: joiner takes Noctis once he is free'); time.sleep(3); shot(B, 'joiner-swapped')
             h.done(); j.done(); a, b = (tuple(int(v) for v in g.rows[-1][10:12]) for g in (h, j))
             check(a == (2, 0) and b == (0, 2) and not h.end['violations'] and not j.end['violations'], 'picker: both games agree on who plays whom: %s %s' % (a, b)); return
         x(B, 'key', 'F8'); time.sleep(.6); shot(B, 'panel-linked'); x(B, 'key', 'F8'); time.sleep(.6)
         check(j.sofar().count('LOBBY open') == 2, 'F8 opens and closes the lobby')
-        click(A, 500, 410); time.sleep(.5); check('Disconnected' not in open(h.dir + '/LucisTogether.log').read(), 'leaving asks for a second press')
-        click(A, 500, 410); time.sleep(1.5); shot(A, 'lobby-disconnected'); shot(B, 'panel-lost')
+        click(A, 200, 172); time.sleep(.5); shot(A, 'lobby-leave'); check('Disconnected' not in open(h.dir + '/LucisTogether.log').read(), 'leaving asks for a second press')
+        click(A, 550, 402); time.sleep(1.5); shot(A, 'lobby-disconnected'); shot(B, 'panel-lost')
         saved = open(h.dir + '/LucisTogether.ini', 'rb').read(); check(b'Name=Nyx' in saved.replace(b'\0', b''), 'name is remembered')
         h.done(); j.done(); lh, lj = h.log, j.log
         check('Disconnected' in lh and 'Movement' not in lh and h.end['commands'] > 20 and j.end['commands'] > 20 and 'Peer live' in lj, 'linked through the lobby, then disconnected cleanly')

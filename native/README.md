@@ -8,20 +8,21 @@ Tested in the real game (Steam build 6575095) with a scripted second player on t
 
 1. Close FFXV. Enable the 1.9.1 mod or mod 2.0 in Flagrum, not both. Do not run `LucisTogether.exe`.
 2. Copy `dinput8.dll` into the folder that holds `ffxv_s.exe`. If another `dinput8.dll` is already there, stop: it belongs to a different mod.
-3. Launch the game as usual, in windowed or borderless mode, and load a spare save with Noctis and Gladio. The lobby opens over the game. **F8** or the tray icon opens it again.
-4. Enter your name if you like. One player chooses **Host a session**, then **Copy invite**, and sends it privately. The other copies it and chooses **Paste invite and join**. If Windows Firewall asks about FFXV on the host, allow it on private networks only.
+3. Launch the game as usual, in windowed or borderless mode, and load a spare save with Noctis and Gladio. The co-op menu opens over the game. **F8** or the tray icon opens it again.
+4. Enter your name if you like. One player chooses **Host a session**, then **Copy invite**, and sends it privately. The other copies it and chooses **Join a friend**. If Windows Firewall asks about FFXV on the host, allow it on private networks only.
 
 To remove it, close the game and delete `dinput8.dll` and the `LucisTogether*` files beside it. The file has that name because Windows looks in the game folder first when FFXV asks for DirectInput. The DLL passes the game's request on to Windows' own copy.
 
 **Leave session** ends the session. With the 1.9.1 mod, Gladio stays controlled until the game restarts, so that player can only rejoin, not host.
 
-## Lobby and status panel
+## Co-op menu and in-game bar
 
-- The lobby works with the mouse, the arrow keys, Tab and Enter, or an Xbox-style (XInput) controller. Press both sticks in for half a second to open or close it. The game is not blocked from seeing the same buttons. `Controller=0` turns this off.
+- They are drawn to look like FFXV's own menus, at the same places and sizes, and scale with the game's height. The code draws every shape itself. The font is Outfit, under the [SIL Open Font License](assets/Outfit-OFL.txt), built into the DLL. No game art or fonts are included.
+- The menu works with the mouse, the arrow keys, Tab and Enter, or an Xbox-style (XInput) controller. Press both sticks in for half a second to open or close it. The game is not blocked from seeing the same buttons. `Controller=0` turns this off.
 - It shows each step of connecting and says what to do when one fails.
-- While you play, a small panel at the top left shows your friend's name, distance, direction and signal. It shrinks when you are together and all is well. Up on its dial is the way your character faces, not the camera.
+- While you play, a bar above the party's health bars at the bottom right shows your friend's name, distance, direction and signal. A line above it appears when something changes. Up on its dial is the way your character faces, not the camera.
 - Names travel in a second signed message about once a second. 1.9.1 and older DLLs ignore it, and then the lobby says "Your friend".
-- The lobby reads the clipboard only when you choose **Paste invite and join**.
+- The lobby reads the clipboard only when you choose **Join a friend** with the Invite row empty. **Leave session** asks before it ends.
 
 ## Swapping characters (mod 2.0)
 
@@ -62,7 +63,7 @@ The old 15-unit limit came from this mod, not from the game. The companion now f
 
 A companion that is stuck for two seconds, or more than 12 units behind, is placed beside the other player with the game's own party placement action. The script reports that it has this command, so an older mod never receives it and the companion walks instead. After three failed placements the game's AI keeps the companion for 10 seconds, and then the DLL tries again.
 
-`reach` is 60 for now, a cautious guess. `Mode=roam` measures the real value.
+`reach` is 100. In the real game Gladio stood on solid ground and was placed correctly up to there. From about 170 the ground was not loaded and he fell. `Mode=roam` repeats that measurement.
 
 ## Settings
 

@@ -121,7 +121,7 @@ public:
     void check(int64_t now) {
         Guard g(lock_);
         if (want_ == me_ || !asked_ || now - asked_ < patience() || !moved_) return;
-        moved_ = false; direct_ = !direct_;
+        moved_ = false; direct_ = !direct_; asked_ = 0;            // try the other way at once
         if (tries_ < Tries) return;
         say(now, "The game did not switch to %s. Try again in a moment", name(want_));
         aim(me_); rest_ = now + 10000;

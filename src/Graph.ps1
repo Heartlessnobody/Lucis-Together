@@ -287,7 +287,7 @@ $goal=New-VectorSlot
 $airGoal=New-VectorSlot
 $faceGoal=New-VectorSlot
 $placeGoal=New-VectorSlot
-$facing=New-ActorVector 'value="9" type="enum">ROTATION_DEGREE' $party $puppet
+$stance=New-ActorVector 'value="9" type="enum">ROTATION_DEGREE' $party $puppet
 $engage=New-ControlGate $false
 $release=New-ControlGate $true
 $reject=New-ControlGate $false
@@ -374,7 +374,7 @@ function New-Phase($phase) {
   Connect-Pins $spot out_ $put in_
   Connect-Pins $party $puppet $put actor_
   Connect-Pins $placeGoal get_ $put position_
-  Connect-Pins $facing vector_ $put rotation_
+  Connect-Pins $stance vector_ $put rotation_
   $aim=New-VectorWrite $target outputPin_ $faceGoal
   $lift=New-VectorWrite $airTarget outputPin_ $airGoal
   Connect-Pins $face true_ $aim in_
