@@ -91,12 +91,12 @@ if($Wait){
       foreach($m in [regex]::Matches("$text",'SHOT (\S+)')){$n=$m.Groups[1].Value;if(!$taken[$n]){$taken[$n]=1;Save-Shot $n}}
       $end=if($text -match 'mode all'){'ALL DONE|STOP:'}elseif($text -match 'mode short'){'SHORT DONE|STOP:'}elseif($text -match 'mode story'){'STORY DONE|STOP:'}else{'PROBE PASS|DEMO DONE|MOVES DONE|ROAM DONE|SWAPS DONE|LEAVE DONE|GO DONE|STORY DONE|PARTY DONE|SMOOTH DONE|STOP:'}
       if($text -match $end){
-        # Mode go: saving is off from the first trip on, so no save file may be newer.
-        if($text -match 'mode go' -and $text -match '(?m)^(\d\d:\d\d:\d\d)\S* TRAVEL: going'){
+        # Modes go and party: saving is off from the first trip or party change on, so no save file may be newer.
+        if($text -match 'mode (go|party)' -and $text -match '(?m)^(\d\d:\d\d:\d\d)\S* (TRAVEL: going|PARTY 0)'){
           $from=[datetime]::Today.Add([timespan]$Matches[1]);if($from -gt (Get-Date)){$from=$from.AddDays(-1)}
           Start-Sleep 5;$saves=Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'My Games/FINAL FANTASY XV'
           $new=@(Get-ChildItem -LiteralPath $saves -Recurse -File -ErrorAction Ignore|Where-Object LastWriteTime -gt $from)
-          "Files changed in the save folder since the first trip: $($new.Count)";$new|ForEach-Object{"  $($_.LastWriteTime.ToString('HH:mm:ss')) $($_.Name)"}
+          "Files changed in the save folder since the first trip or party change: $($new.Count)";$new|ForEach-Object{"  $($_.LastWriteTime.ToString('HH:mm:ss')) $($_.Name)"}
         }
         if($text -match 'mode story'){Compare-OwnFile}
         ($text -split "`r?`n"|Where-Object {$_ -notmatch '^\S+ ([DRST]|FRAMES \S+ raw)[ :]'}) -join "`n";return}

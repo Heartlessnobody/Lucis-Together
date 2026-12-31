@@ -64,7 +64,7 @@ class Bridge {
     int seq_, refresh_, verified_, commands_, misses_, demoStart_;
     int64_t previous_, lastReport_; bool wasLinked_, wasBattle_;
     Pose last_; int64_t beatAt_, stalledAt_; bool placed_, wasAway_; // last_: what the friend was told last. placed_: the friend has sent a real position
-    Travel travel_; std::atomic<bool> asked_; Where where_; bool early_, fresh_; int goLeg_, goAt_; Party party_; bool canParty_; std::atomic<bool> ending_; int partyStep_, partyAt_, partyOk_, partyRuns_; unsigned partyWas_; // early_: joined before a save was loaded
+    Travel travel_; std::atomic<bool> asked_; Where where_; bool early_, fresh_; int goLeg_, goAt_; Party party_; bool canParty_; std::atomic<bool> ending_; PartyTest test_; int partyAt_, partyRuns_; unsigned list_, here_; int listAt_; // list_: the game's party, here_: who stands in the world. early_: joined before a save was loaded
     float anchor_[3], target_[3]; bool trace_; Smooth smooth_;
     int step_, stepAt_; float want_, topUp_; int topAt_, upAt_, downAt_; bool turnsOk_, jumpsOk_;
     int swapStep_, swapAt_, swaps_, pairs_, spots_, tried_, toward_; int swapShot_, taken_, goShown_; LeaveTest leave_; float away_[2];
@@ -141,13 +141,13 @@ class Bridge {
                 bool coming = false;
                 for (int j = 0; j < slotCount_; j++) coming |= slots_[j].tag == TagStatus && slots_[j].flips > 0;
                 if (!s && coming) continue;
-                const int features = s ? int(s->v.x) & 767 : 0; // older scripts have none, and would walk to a place command. 256 changes with the place, so it is not a feature
+                const int features = s ? int(s->v.x) & 1791 : 0; // older scripts have none, and would walk to a place command. 256 changes with the place, so it is not a feature
                 const Slot* f = live(TagFacing, phase, false);
                 if ((features & 8) && !f) continue;
                 modded_ = s != nullptr; if (s) state_ = *s;
                 facing_ = f && (features & 8); if (facing_) face_ = *f;
                 pos_ = *p; rot_ = *r; own_ = *o; echo_ = *e; inbox_ = *c; ownTag_ = own_.tag;
-                events_ = features & 32; canPlace_ = features & 1; canGo_ = features & 64; canParty_ = features & 512; where_ = Where::Unknown; demo_.canPlace = canPlace_; if (link_) link_->motion.canPlace = canPlace_;
+                events_ = features & 32; canPlace_ = features & 1; canGo_ = features & 64; canParty_ = features & 512 && features & 1024; where_ = Where::Unknown; demo_.canPlace = canPlace_; if (link_) link_->motion.canPlace = canPlace_;
                 log("Script features: %d", features);
                 return true;
             }
@@ -198,9 +198,11 @@ class Bridge {
         if (modded_) {
             const int bits = int(state_.v.z), lane = (bits >> 4) - 1; int me = Roster::Unknown;
             for (int k = 0; k < 4; k++) if (bits >> k & 1) me = k;
+            const unsigned y = unsigned(state_.v.y); here_ = y & 15;
+            if (y >> 4) { list_ = y >> 4; listAt_ = seq_; } else if (seq_ - listAt_ > 20) list_ = 0; // an answer that comes late may miss a report
             const int before = roster.me(); roster.events(events_);
-            if (roster.script(me, lane, unsigned(state_.v.y), own_.battle, started)) { if (link_) link_->motion.newCompanion(); demo_.newCompanion(); }
-            if (roster.me() != before) log("Playing %s, companion %s, party %d", Roster::name(roster.me()), Roster::name(lane), int(state_.v.y));
+            if (roster.script(me, lane, here_, own_.battle, started)) { if (link_) link_->motion.newCompanion(); demo_.newCompanion(); }
+            if (roster.me() != before) log("Playing %s, companion %s, here %u, party %u", Roster::name(roster.me()), Roster::name(lane), here_, list_);
             roster.check(started); if (!travel_.pending()) unstick(started);
             if (canGo_) where_ = int(state_.v.x) & 256 ? Where::Map : Where::Elsewhere;
         } else roster.fixed(ownTag_ == TagJoin ? Roster::Gladio : Roster::Noctis);
@@ -252,7 +254,7 @@ class Bridge {
         if (ready_) {
             if (!send(phase, d[0], d[1], d[2])) return;
             if (away) travel_.sent(d[1], started);
-            if (set != 0) { if (mode_ >= Mode::Host) party_.sent(set, started); else partyAt_ = seq_; }
+            if (set != 0) { if (mode_ >= Mode::Host) party_.sent(set, started); else test_.sent(set, seq_); }
             if (order != 0) {
                 roster.sent(order, started);
                 const int code = int(order - Roster::Ask); // five groups of five
@@ -317,49 +319,25 @@ class Bridge {
         const bool live = link_->connected() && placed_ && !(link_->friendKnown && link_->other.away);
         const int theirs = roster.standIn(), mine = roster.me() == theirs ? Roster::Unknown : roster.me();
         party_.players(mode_ == Mode::Join ? theirs : mine, mode_ == Mode::Join ? mine : theirs);
-        const float y = party_.tick({unsigned(state_.v.y), roster.me(), own_.battle, modded_ && canParty_, live && roster.want() == roster.me() && !travel_.holding()}, t); // a trip that cannot start does not hold it up
+        const float y = party_.tick({list_, here_, roster.me(), own_.battle, modded_ && canParty_, live && roster.want() == roster.me() && !travel_.holding()}, t); // a trip that cannot start does not hold it up
         const int c = party_.returned(); if (c >= 0 && mode_ == Mode::Join) roster.again(c, t);
         return y;
     }
-    // Mode=party, one PC: can the script take members out and bring them back? With a full party it does
-    // both. Where the story has fewer, it brings everyone in and then puts the story's party back.
+    // Mode=party, one PC. PartyTest decides, this only sends.
     bool partyTest(const Pose& me, const Pose& replica, const float* prior, float d[3], float& set) {
-        static constexpr unsigned full[] = {13, 15, 1, 15};
-        const unsigned have = unsigned(state_.v.y); const int n = seq_ - partyAt_;
-        if (partyStep_ < 0) return false;
-        if (!partyStep_) {
-            if (!modded_ || !canParty_) { partyStep_ = -1; log("STOP: this mod cannot change the party. Enable the new one in Flagrum."); return false; }
-            if (!partyAt_) partyAt_ = seq_;
-            if (n < 30 || !partyAt_) return false;         // let the save settle
-            partyWas_ = have; partyStep_ = 1; partyAt_ = 0; log("PARTY 0: party %u, playing %s", have, Roster::name(roster.me())); log("SHOT party-0");
-            return false;
-        }
-        const bool whole = partyWas_ == 15; const int sets = whole ? 4 : 2, walk = sets + 1;
-        if (partyStep_ <= sets) {
-            const unsigned goal = whole ? full[partyStep_ - 1] : partyStep_ == 1 ? 15 : partyWas_ | 1;
-            if (own_.battle) return false;
-            if (!whole && partyStep_ == 2 && partyRuns_ < 2) return walkTest(me, replica, prior, d); // while he is there
-            if (!partyAt_) { set = Party::Set + float(goal); return false; }
-            if (have != goal && n < 200) return false;
-            if (have == goal && n < 40) return false;      // did it last? And let him appear for the picture
-            const bool ok = have == goal; partyOk_ += ok;
-            log("PARTY %d: wanted %u, got %u%s", partyStep_, goal, have, ok ? ", ok" : ", FAILED"); log("SHOT party-%d", partyStep_);
-            partyStep_++; partyAt_ = 0; partyRuns_ = 0; return false;
-        }
-        if (whole && partyRuns_ < 2) return walkTest(me, replica, prior, d);
-        if (partyStep_ == walk) { log("PARTY DONE: %d of %d, %s", partyOk_, sets + 1, partyOk_ == sets + 1 ? "PASS" : "NOT ALL"); partyStep_ = -1; }
-        return false;
+        if (!modded_ || !canParty_) { if (!test_.over()) { log("STOP: this mod cannot change the party. Enable the new one in Flagrum."); test_.stop(); } return false; }
+        return test_.tick(list_, here_, own_.battle, seq_, set) && walkTest(me, replica, prior, d);
     }
     // Gladiolus follows commands again after he came back.
     bool walkTest(const Pose& me, const Pose& replica, const float* prior, float d[3]) {
         const int n = seq_ - partyAt_;
         if (!partyAt_) { partyAt_ = seq_; std::memcpy(anchor_, replica.a, 12); }
         roster.peer(true, true, Roster::Gladio, Roster::Gladio, me.ms);
-        if (!partyRuns_) { if (roster.lane() == Roster::Gladio && partyAt_ && n >= 20) { partyRuns_ = 1; partyAt_ = seq_; std::memcpy(anchor_, replica.a, 12); demo_.newCompanion(); } else if (partyAt_ && n > 100) { log("PARTY walk: Gladiolus was not taken, FAILED"); partyRuns_ = 2; partyAt_ = 0; } return false; }
+        if (!partyRuns_) { if (roster.lane() == Roster::Gladio && partyAt_ && n >= 20) { partyRuns_ = 1; partyAt_ = seq_; std::memcpy(anchor_, replica.a, 12); demo_.newCompanion(); } else if (partyAt_ && n > 100) { log("PARTY walk: Gladiolus was not taken, FAILED"); partyRuns_ = partyAt_ = 0; test_.walked(false, seq_); } return false; }
         const float x = anchor_[0] - me.a[0], z = anchor_[2] - me.a[2], r = std::sqrt(x * x + z * z), far_ = std::fmin(1.2f, 0.12f * float(n)), ux = r > .1f ? x / r : 1, uz = r > .1f ? z / r : 0;
         if (n >= 25) {
-            const float gone = (replica.a[0] - anchor_[0]) * ux + (replica.a[2] - anchor_[2]) * uz; const bool ok = gone > .8f && gone < 1.8f; partyOk_ += ok;
-            log("PARTY walk: Gladiolus went %.2f of 1.20, %s", gone, ok ? "ok" : "FAILED"); log("SHOT party-walk"); partyRuns_ = 2; partyAt_ = 0; return false;
+            const float gone = (replica.a[0] - anchor_[0]) * ux + (replica.a[2] - anchor_[2]) * uz; const bool ok = gone > .8f && gone < 1.8f;
+            log("PARTY walk: Gladiolus went %.2f of 1.20, %s", gone, ok ? "ok" : "FAILED"); partyRuns_ = partyAt_ = 0; test_.walked(ok, seq_); return false;
         }
         Pose peer = replica; std::memcpy(peer.a, anchor_, 12); peer.a[0] += ux * far_; peer.a[2] += uz * far_;
         demo_.receive(peer, me.ms, n == 0);
@@ -383,7 +361,7 @@ class Bridge {
             const float x = me.a[0] - target_[0], z = me.a[2] - target_[2], off = std::sqrt(x * x + z * z); const int n = seq_ - goAt_;
             if (goShown_ != goLeg_) { goShown_ = goLeg_; goAt_ = seq_; return true; }
             if (n < 50) return true;                       // let the world appear for the picture
-            log("GO %d %s: %.1f from the target, %.1f higher, party %d, %s", goLeg_, stops[goLeg_ - 1].name, off, me.a[1] - target_[1], int(state_.v.y), off < Travel::Far ? "ok" : "FAILED"); log("SHOT go-%d", goLeg_);
+            log("GO %d %s: %.1f from the target, %.1f higher, party %d, %s", goLeg_, stops[goLeg_ - 1].name, off, me.a[1] - target_[1], int(here_), off < Travel::Far ? "ok" : "FAILED"); log("SHOT go-%d", goLeg_);
         }
         goAt_ = seq_;
         if (goLeg_ == Stops) { goLeg_++; return true; }
@@ -434,11 +412,11 @@ class Bridge {
         constexpr int Walk = 25;
         if (!modded_) { if (!swapStep_) { swapStep_ = -1; log("STOP: the 2.0 mod is not loaded. Enable it in Flagrum."); } return false; }
         if (swapStep_ < 0) return false;
-        if (!swapStep_) { swapStep_ = 1; swapAt_ = seq_; tried_ = -1; toward_ = 0; log("Swap test: party %d, playing %s", int(state_.v.y), Roster::name(roster.me())); }
+        if (!swapStep_) { swapStep_ = 1; swapAt_ = seq_; tried_ = -1; toward_ = 0; log("Swap test: party %d, playing %s", int(here_), Roster::name(roster.me())); }
         const int n = seq_ - swapAt_, stage = swapStep_ - 1, goal = order[stage];
         const auto friendIs = [&](int c) { roster.peer(true, true, c, c, me.ms); };
         if (tried_ < 0) {                                  // change character
-            if (n < 5) { int c = 0; while (c < 3 && (c == goal || c == roster.me() || !(int(state_.v.y) >> c & 1))) c++; friendIs(c); return false; }
+            if (n < 5) { int c = 0; while (c < 3 && (c == goal || c == roster.me() || !(int(here_) >> c & 1))) c++; friendIs(c); return false; }
             if (n == 5) { roster.pick(goal, me.ms); if (roster.want() != goal) { char why[96]; roster.can(goal, why, sizeof why, me.ms); log("SWAP %s refused: %s", Roster::name(goal), why); return next(false); } return false; }
             if (roster.want() != goal) { log("SWAP %s FAILED: the game did not change character", Roster::name(goal)); return next(false); }
             if (roster.me() != goal) return false;
@@ -446,7 +424,7 @@ class Bridge {
             log("SWAP %s ok after %.1f s, %s", Roster::name(goal), double(n - 5) / 10, roster.way());
             tried_ = 0; toward_ = 0; swapAt_ = seq_; return false;
         }
-        while (tried_ < 4 && (tried_ == goal || !(int(state_.v.y) >> tried_ & 1))) tried_++;
+        while (tried_ < 4 && (tried_ == goal || !(int(here_) >> tried_ & 1))) tried_++;
         if (tried_ >= (short_ ? 1 : 4)) { if (short_ && stage) std::memcpy(anchor_, me.a, 12); return next(true); } // short: only Noctis follows
         if (toward_ == 0) {                                // let the change settle, then take the next companion
             if (n < (swapShot_ == stage ? 5 : 20)) return false;
@@ -596,7 +574,7 @@ public:
         ready_ = havePending_ = wasLinked_ = wasBattle_ = placed_ = wasAway_ = false; last_ = Pose{}; beatAt_ = stalledAt_ = 0;
         seq_ = refresh_ = verified_ = commands_ = misses_ = demoStart_ = 0; stop_ = false;
         travel_ = Travel{}; asked_ = false; where_ = Where::Unknown; canGo_ = false; early_ = mode == Mode::Join && title; fresh_ = false; goLeg_ = goAt_ = goShown_ = 0; taken_ = Roster::Unknown;
-        party_ = Party{}; canParty_ = false; ending_ = false; partyStep_ = partyAt_ = partyOk_ = partyRuns_ = 0; partyWas_ = 0;
+        party_ = Party{}; canParty_ = false; ending_ = false; test_ = PartyTest{}; partyAt_ = partyRuns_ = 0; list_ = here_ = 0; listAt_ = 0;
         if (prefer >= 0) { if (mode == Mode::Join) party_.players(Roster::Noctis, prefer); else party_.players(prefer, prefer == Roster::Gladio ? int(Roster::Noctis) : int(Roster::Gladio)); }
         wait(State::Searching);
     }
@@ -611,7 +589,7 @@ public:
         while (!stop_) {
             if (scan() && confirm()) {
                 if (stop_) break;
-                found = true; fresh_ = false; travel_.found(); if (modded_) party_.found(unsigned(state_.v.y)); log("Live script found (%s)", modded_ ? "mod 2.0" : own_.tag == TagHost ? "Noctis" : "Gladio"); if (modded_ || own_.tag == TagHost) leave_.loaded(seq_); else leave_.joined(seq_); follow(); pause(500);
+                found = true; fresh_ = false; travel_.found(); if (modded_) { party_.found(); list_ = 0; listAt_ = seq_; } log("Live script found (%s)", modded_ ? "mod 2.0" : own_.tag == TagHost ? "Noctis" : "Gladio"); if (modded_ || own_.tag == TagHost) leave_.loaded(seq_); else leave_.joined(seq_); follow(); pause(500);
             } else {
                 if (early_) { early_ = false; fresh_ = true; log("Joined before a save was loaded"); travel_.ask(); }
                 if (!found && now() - began > 30000 && !(link_ && link_->connected())) wait(State::NoScript);

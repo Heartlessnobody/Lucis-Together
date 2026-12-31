@@ -137,8 +137,9 @@ int main(int c, char** v) {
     const bool mod2 = option(c, v, "--mod2", 0) != 0, requests = option(c, v, "--requests", 1) != 0, directs = option(c, v, "--direct", 1) != 0, events = option(c, v, "--events", 1) != 0;
     const int features = option(c, v, "--features", 59), stuck = option(c, v, "--stuck", 0), out = option(c, v, "--out", 0); // out: the second from which Gladio walks out
     bool whole = true; int undo = option(c, v, "--undo", 0); // stuck: past this x, a character taken directly stops answering
+    // --picky: the first way to set the party brings no bodies. --bare: story scripts take the bodies too. Otherwise the people they remove stay where they are, as FFXV's own party change leaves them.
     // --solo: the second from which the story leaves only --solo-party. --insist: how often it takes them out again.
-    int party = option(c, v, "--party", 15), partyTo = 0, partyAt = -1, insist = option(c, v, "--insist", 0), insistAt = -1; const int story = option(c, v, "--solo", 0), storyParty = option(c, v, "--solo-party", 1);
+    const bool bare = option(c, v, "--bare", 0), picky = option(c, v, "--picky", 0); bool bring = true; int party = option(c, v, "--party", 15), here = party, partyTo = 0, partyAt = -1, insist = option(c, v, "--insist", 0), insistAt = -1; const int story = option(c, v, "--solo", 0), storyParty = option(c, v, "--solo-party", 1);
     const int menuAt = option(c, v, "--menu-at", 0), menuTo = option(c, v, "--menu-to", 0), deaf = option(c, v, "--deaf", 0); // deaf: the second from which every change is ignored
     int player = option(c, v, "--player", 0), stale = 0, lane = 1, changeAt = -1, changeTo = 0;
     Actor cast[4] = {{100, 73, 200, 37}, {102, 73, 200, 0}, {101, 73, 202, 0}, {99, 73, 202, 0}};
@@ -182,7 +183,7 @@ int main(int c, char** v) {
         side.put(2, {0, float(own.yaw), 0, 8439513.f + phase});
         side.put(3, {in.x, in.y, in.z, 7423721.f + phase});
         side.put(4, {0, -4567123, 0, 7543381.f + phase});
-        if (mod2) { side.put(5, {float(features), float(party), float(1 << player | 16 * (lane + 1)), 6817421.f + phase}); side.put(6, {0, float(puppet.yaw), 0, 6917421.f + phase}); }
+        if (mod2) { side.put(5, {float(features), float(features & 1024 ? here + 16 * party : here), float(1 << player | 16 * (lane + 1)), 6817421.f + phase}); side.put(6, {0, float(puppet.yaw), 0, 6917421.f + phase}); }
         ticks++; fresh = false;
         moveX = moveY = moveZ = 0; bool push = false;
         if (lane != player) stale = 0;
@@ -192,26 +193,27 @@ int main(int c, char** v) {
         if (go) { if (fighting || changeAt >= 0) violation("go", in); if (goAt < 0 && goBack < 0) { goTo = in; goAt = n + 12; saving = false; blocks++; printf("GOING %.2f %.2f %.2f\n", in.x, in.y, in.z); } }
         else if (code >= 40) { // set the party
             const int to = code - 40;
-            if (!(features & 512) || !(to & 1) || to > 15) violation("party", in);
-            else if (!fighting && changeAt < 0 && (to >> player & 1)) { partyTo = to; partyAt = n + 8; }
-            printf("SET %d\n", to);
+            if (!(features & 1024) || code == 56) violation("party", in);
+            else if (code > 56) { printf("LEAVE %d\n", code - 56); if (!fighting && code - 56 != player && !(party >> (code - 56) & 1)) here &= ~(1 << (code - 56)); }
+            else if (!fighting && changeAt < 0 && ((to | 1) >> player & 1)) { bring = !picky || !(to & 1); partyTo = to | 1; partyAt = n + 8; }
+            if (code < 56) printf("SET %d\n", to);
         }
         else if (code >= 25) { if (!(features & 64) || code > 26) violation("save", in); saving = code == 26; blocks++; }
         else if (code >= 10 && code < 15) { if (code < 14) nextLane = code - 10; else violation("lane", in); }
         else if (code >= 0) {
             const int to = code % 5; const bool direct = code >= 5 && code < 15, event = code >= 15, full = code >= 20;
             if (event && !(features & 32)) violation("event", in);
-            if (to > 3 || !(party >> to & 1)) violation("change", in);
+            if (to > 3 || !(here >> to & 1)) violation("change", in);
             else if (!fighting && !(deaf && n >= deaf * 10) && to != player && changeAt < 0 && (event ? events : direct ? directs : requests)) { changeTo = to; changeAt = n + (event ? 30 : direct ? 5 : 15); whole = !direct || cast[to].x >= stuck; if (full) changeAt = n + 5; }
             printf("ASK %s %d\n", full ? "full" : event ? "switch" : direct ? "direct" : "request", to);
         }
-        if (story && n == story * 10) { party = storyParty; printf("STORY %d\n", party); }
-        if (partyAt >= 0 && n >= partyAt) { party = partyTo; partyAt = -1; printf("PARTY %d\n", party); if (insist && n > story * 10) { insist--; insistAt = n + 20; } }
-        if (insistAt >= 0 && n >= insistAt) { insistAt = -1; party = storyParty; printf("STORY %d\n", party); }
+        if (story && n == story * 10) { party = storyParty; if (bare) here = party; printf("STORY %d\n", party); }
+        if (partyAt >= 0 && n >= partyAt) { party = partyTo; if (bring) here |= party; partyAt = -1; printf("PARTY %d\n", party); if (insist && n > story * 10) { insist--; insistAt = n + 20; } }
+        if (insistAt >= 0 && n >= insistAt) { insistAt = -1; party = storyParty; if (bare) here = party; printf("STORY %d\n", party); }
         if (menuAt && n == menuAt * 10) { changeTo = menuTo; changeAt = n; } // the game's own character menu
         if (code >= 0 || go) {}
         else if (in.y == 999999) { if (joined) violation("late join", in); else switchAt = n + 20; }
-        else if (in.y > 0 && mod2 && (lane == player || !(party >> lane & 1))) { if (++stale > 1) violation("kept moving the player or nobody", in); } // the script drops these
+        else if (in.y > 0 && mod2 && (lane == player || !(here >> lane & 1))) { if (++stale > 1) violation("kept moving the player or nobody", in); } // the script drops these
         else if (in.y > 0 && !fighting) {
             commands++;
             ignored = 0;
@@ -265,6 +267,6 @@ int main(int c, char** v) {
     for (auto& t : templates) t.check();
     for (auto& t : templates) for (int i = 0; i < 5; i++) if (t.get(i).w != (i == 1 ? t.tag : marks[i]) || t.get(i).x != 0) violation("template", t.get(i));
     if (menuPage && (menuPage[80].x != 5 || menuPage[64].x != 0 || menuPage[72].x != 0)) violation("menu data", menuPage[80]);
-    printf("END party=%d saving=%d trips=%d blocks=%d placed=%d joined=%d ticks=%d commands=%d challenges=%d moved=%.3f violations=%d\n", party, saving, trips, blocks, placed, joined, ticks, commands, challenges, moved, violations);
+    printf("END party=%d here=%d saving=%d trips=%d blocks=%d placed=%d joined=%d ticks=%d commands=%d challenges=%d moved=%.3f violations=%d\n", party, here, saving, trips, blocks, placed, joined, ticks, commands, challenges, moved, violations);
     return violations != 0;
 }

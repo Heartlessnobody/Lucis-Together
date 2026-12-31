@@ -31,7 +31,7 @@ class Sim:
                     self.links[i, pin.tag].append((int(r.get('objectIndex')), r.get('relativePath')))
         self.slots = {i: (0., 0., 0., 0.) for i, k in self.kind.items() if k == 'SequenceVariableVector' and i >= 1155}
         self.closed = {i: self.text(i, 'closed_') == 'True' for i, k in self.kind.items() if k == 'SequenceActionGate' and i >= 1155}
-        self.party = {k: [100. + 10 * k, 73., 200. + 10 * k] for k in range(4)}
+        self.party = {k: [100. + 10 * k, 73., 200. + 10 * k] for k in range(4)}; self.listed = {0, 1, 2, 3}; self.answers = self.creates = True; self.releases = None # who stands in the world, and who is on the game's party list
         self.player = 0; self.battle = False; self.pending = False; self.changing = False; self.seen = set(); self.locked = False; self.current = 0; self.request_works = request_works; self.saving = True; self.world = 'LUCHIL_'; self.dark = False
         self.now = 0.; self.queue = []; self.count = itertools.count(); self.log = []; self.held = set(); self.steps = 0
         begin = [i for i, k in self.kind.items() if k == 'SequenceEventPlayerStarted' and i >= 1155]
@@ -55,7 +55,8 @@ class Sim:
     # ---- values
     def actor(self, i, pin):
         k = self.kind[i]
-        if k == 'SequenceVariableActorObject': return self.player
+        if k == 'SequenceVariableActorObject':
+            n = {'ACTOR_PC_WITHOUT_VEHICLE': self.player, 'ACTOR_GLADIOLUS': 1, 'ACTOR_PROMPTO': 2, 'ACTOR_IGNIS': 3}[self.text(i, 'kind_')]; return n if n in self.party or n == self.player else None
         assert k == 'SequenceActionGetPartyMembers', k
         n = MEMBERS.index(pin); return n if n in self.party else None
     def value(self, i, pin):
@@ -162,7 +163,18 @@ class Sim:
             slots = {('0', 'SAVE_PLAYER_NOCTIS'): 0, ('1', 'SAVE_PLAYER_GLADIOLUS'): 1, ('2', 'SAVE_PLAYER_IGNIS'): 3, ('3', 'SAVE_PLAYER_PROMPTO'): 2, ('-1', 'SAVE_PLAYER_NONE'): None}
             who = [slots[e.get('value'), e.text] for e in (self.nodes[i].find('partySaveBankNumber%d_' % n) for n in range(1, 5))]; who = [w for w in who if w is not None]
             assert who[0] == 0 and self.player in who, 'nobody left to play'
-            self.log.append((self.now, 'party', tuple(sorted(who)))); self.party = {w: self.party.get(w, [90. + w, 73., 190.]) for w in who}
+            self.log.append((self.now, 'party', tuple(sorted(who)))); self.releases = self.text(i, 'toReleasePartyOverride_') == 'True'; self.listed = set(who)
+            if self.creates: self.party = {**{w: [90. + w, 73., 190.] for w in who}, **self.party} # the bodies of the others stay, as in FFXV
+        elif k == 'SequenceActionCheckParty':
+            assert pin == 'inPin_'
+            if not self.answers: return
+            here = [self.listed & {w} != set() for w in (0, 1, 3, 2)] + [False] * 5; ok = True # by save slot
+            for n, there in enumerate(here):
+                want = self.text(i, 'member%dCheckType_' % n); ok &= want == 'CHECK_TYPE_ANY' or there == (want == 'CHECK_TYPE_EXIST')
+                if there: self.fire(i, 'member%dExistPin_' % n)
+            self.fire(i, 'conditionTruePin_' if ok else 'conditionFalsePin_')
+        elif k == 'SequenceActionActorDelete':
+            who = self.actor(*self.one(i, 'actor_')); assert pin == 'in_' and who and who != self.player and who not in self.listed; self.log.append((self.now, 'delete', who)); del self.party[who]
         elif k == 'SequenceActionGetWorldMapType': assert pin == 'in_'; self.fire(i, self.world)
         elif k == 'SequenceActionForbidAutoSave':
             assert self.text(i, 'notForbidSaveAnyWhere_') == self.text(i, 'onlyForbidReturnCamp_') == 'False'; self.saving = {'forbid_': False, 'permit_': True}[pin]; self.fire(i, 'out_')
@@ -182,9 +194,10 @@ class Sim:
         phase = self.tagged(INBOX)[0]; at = [i for i, v in self.slots.items() if v[3] == INBOX + phase]; assert len(at) == 1 and self.slots[at[0]][:3] == (0, IDLE, 0)
         self.slots[at[0]] = (float(x), float(y), float(z), float(INBOX + phase))
     def status(self):
-        phase, (features, party, who), _ = self.tagged(STATUS); assert features == 635 + (256 if self.world == 'LUCHIL_' else 0), features
+        phase, (features, party, who), _ = self.tagged(STATUS); assert features == 1659 + (256 if self.world == 'LUCHIL_' else 0), features
         for tag in (POS, OWN, ROT, FACING, ECHO, INBOX): assert self.tagged(tag)[0] == phase, 'vectors out of step'
         who = int(who); played = [k for k in range(4) if who >> k & 1]
+        self.list = [k for k in range(4) if int(party) >> k + 4 & 1]
         return [k for k in range(4) if int(party) >> k & 1], played[0] if played else None, (who >> 4) - 1
     def since(self, t): return [x[1:] for x in self.log if x[0] > t]
 
@@ -271,16 +284,24 @@ def main(path):
     s = Away(path); s.run(5.05); assert s.status() == ([0, 1, 2, 3], 0, 1); s.run(1); s.status()
     print('PASS the status says whether this player is on the main map')
     # Setting the party: every set, by the right names, and back again.
-    s = Sim(path); s.run(5.05)
+    s = Sim(path); s.run(5.35); stay = [0, 1, 2, 3]; assert s.status()[0] == s.list == stay
     for mask in (13, 15, 1, 3, 5, 7, 9, 11, 15):
-        t = s.now; s.send(0, 999940 + mask); s.step(); s.run(.2); want = [k for k in range(4) if mask >> k & 1]
-        assert [x for x in s.since(t) if x[0] == 'party'] == [('party', tuple(want))], mask; assert s.status() == (want, 0, 1), s.status()
+        for other in (0, 1):
+            t = s.now; s.send(0, 999940 + mask - other); s.step(); s.run(.3); want = [k for k in range(4) if mask >> k & 1]
+            assert [x for x in s.since(t) if x[0] == 'party'] == [('party', tuple(want))], mask; assert s.releases == bool(other); assert s.status() == (stay, 0, 1) and s.list == want, (s.status(), s.list)
+    for who in (1, 2, 3): s.send(0, 999956 + who); s.step()
+    assert s.status()[0] == stay, 'took away somebody who is in the party'
+    s.send(0, 999941); s.step()
+    for who in (1, 2, 3): s.send(0, 999956 + who); s.step(); s.run(.3); assert s.status()[0] == [0, *range(who + 1, 4)] and s.list == [0]
+    s.send(0, 999955); s.step(); s.run(.3); assert s.status()[0] == s.list == stay
+    s.answers = False; s.run(.3); s.status(); assert s.list == []; a = s.tagged(POS)[0]; s.run(.1); assert s.tagged(POS)[0] != a, 'no answer about the party stops the loop'; s.answers = True; s.run(.3)
     s.send(.3, 7); s.step(); assert s.held == {1}, 'the companion does not follow after he came back'
     s.send(0, 999906); s.step(); s.run(2); assert s.status()[1] == 1; t = s.now
     for mask in (1, 13, 5, 9): s.send(0, 999940 + mask); s.step()
     s.battle = True; s.send(0, 999943); s.step(); s.battle = False; s.changing = True; s.send(0, 999943); s.step(); s.changing = False
-    assert not [x for x in s.since(t) if x[0] == 'party']; s.send(0, 999943); s.step(); s.run(.2); assert s.status()[0] == [0, 1]
-    print('PASS the party can be emptied and filled, never in battle, during a switch or without the character being played')
+    assert not [x for x in s.since(t) if x[0] == 'party']; s.send(0, 999943); s.step(); s.run(.3); s.status(); assert s.list == [0, 1]
+    t = s.now; s.battle = True; s.send(0, 999958); s.step(); s.battle = False; s.run(.2); assert not [x for x in s.since(t) if x[0] == 'delete']
+    print('PASS the party list can be emptied and filled, bodies leave only after that, never in battle, during a switch or without the character being played')
     s = Sim(path); s.run(5.05); s.send(0, 999950); s.step(); s.send(0, 999919); s.step(); s.send(0, 999924); s.step(); a = s.tagged(POS)[0]; s.run(.1); assert s.tagged(POS)[0] != a and s.status() == ([0, 1, 2, 3], 0, 1)
     print('PASS unknown commands do not stop the loop')
 if __name__ == '__main__': main(sys.argv[1])
