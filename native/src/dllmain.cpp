@@ -15,6 +15,7 @@ lt::Bridge bridge;   // static on purpose, see Bridge
 lt::Link link_;
 lt::Lobby lobby;
 bool allowed, jumps = true, turns = true, trace, keepParty; // trace: write every update to the log
+int only = -1; // Way= in the ini, for tests
 int prefer = lt::Roster::Unknown; // Character= in the ini: whom to play when a session starts
 HANDLE session;      // the bridge thread while a session runs
 
@@ -49,7 +50,7 @@ bool supportedGame() {
 }
 
 void startLink(bool join) {
-    bridge.prefer = prefer; bridge.keepParty = keepParty; link_.motion.jumps = jumps; link_.motion.turns = turns;
+    bridge.prefer = prefer; bridge.way = only; bridge.keepParty = keepParty; link_.motion.jumps = jumps; link_.motion.turns = turns;
     bridge.start(join ? lt::Mode::Join : lt::Mode::Host, &link_, trace);
 }
 DWORD WINAPI bridgeThread(void*) { bridge.run(); return 0; }
@@ -78,11 +79,15 @@ void storyTest(int what) {
     log("STORY: playing from the co-op folder, try %d. Choose Load: %s", what, what == Story::Whole ? "copies of all your own saves should be there. Load the newest" : "only one save should be there. Load it");
     if (Story::cloud() == 1) { log("STOP: Steam Cloud is on"); return; }
     bridge.start(Mode::Probe, nullptr, trace); if (HANDLE t = CreateThread(nullptr, 0, bridgeThread, nullptr, 0, nullptr)) CloseHandle(t);
+    uint64_t since = 0;
     for (int i = 0; ; i++) {
         Sleep(1000); const bool bad = story.changed(int64_t(GetTickCount64()));
         if (i % 10 == 9) log("STORY: %d files in the co-op folder were written since the start", story.touched());
         if (bad) { log("STORY DONE: FAIL, your own files changed"); return; }
-        if (bridge.passed() && story.same() >= 0) { Sleep(15000); const bool late = story.changed(int64_t(GetTickCount64())); log("STORY DONE: %s, a save loaded and FFXV wrote %d files in the co-op folder. %d own files, here and in Steam's copy, were locked. Own saves by content against just before the restart: %s", late ? "FAIL" : !story.touched() ? "UNCLEAR" : "PASS", story.touched(), story.held(), late ? "CHANGED" : "no difference. No file added"); return; }
+        // A save that only loads writes nothing, so the verdict waits for the tester to save.
+        const bool loaded = bridge.passed() && story.same() >= 0, wrote = story.touched() > 0;
+        if (loaded && !since) { since = GetTickCount64(); if (!wrote) log("STORY: the save loaded. Now save the game in an empty row, which writes to the co-op folder only"); }
+        if (loaded && (wrote || GetTickCount64() - since > 600000)) { Sleep(15000); const bool late = story.changed(int64_t(GetTickCount64())); log("STORY DONE: %s, a save loaded and FFXV wrote %d files in the co-op folder. %d own files, here and in Steam's copy, were locked. Own saves by content against just before the restart: %s", late ? "FAIL" : !story.touched() ? "UNCLEAR" : "PASS", story.touched(), story.held(), late ? "CHANGED" : "no difference. No file added"); return; }
     }
 }
 
@@ -97,11 +102,12 @@ DWORD WINAPI work(void*) {
     besidePath(L"LucisTogether.log", path); besidePath(L"LucisTogether-previous.log", old);
     MoveFileExW(path, old, MOVEFILE_REPLACE_EXISTING);
     logFile = _wfopen(path, L"w");
-    log("Lucis Together native 2.0-alpha8-party, protocol LT19, mode %s", mode);
+    log("Lucis Together native 2.0-alpha10-party, protocol LT19, mode %s", mode);
     if (story.on()) { log("STORY: %d own files are locked", story.held()); if (HANDLE t = CreateThread(nullptr, 0, [](void*) -> DWORD { story.compare(); return 0; }, nullptr, 0, nullptr)) CloseHandle(t); }
     const char* problem = "";
     char who[16]; iniText(ini, L"Character", who, sizeof who);
     for (int c = 0; c < 4; c++) if (!_stricmp(who, Roster::name(c))) prefer = c;
+    iniText(ini, L"Way", who, sizeof who); only = bridge.way = Roster::wayNamed(who); if (only >= 0) log("Way=%s: characters change only that way", who);
     jumps = GetPrivateProfileIntW(L"LucisTogether", L"Jumps", 1, ini) != 0; turns = GetPrivateProfileIntW(L"LucisTogether", L"Turns", 1, ini) != 0;
     trace = GetPrivateProfileIntW(L"LucisTogether", L"Trace", 0, ini) != 0;
     keepParty = GetPrivateProfileIntW(L"LucisTogether", L"KeepParty", 0, ini) != 0; // not proven in the real game yet

@@ -34,11 +34,11 @@ To remove it, close the game and delete `dinput8.dll` and the `LucisTogether*` f
 - Party members nobody plays stay with each PC's own game AI. They can stand in different places on the two screens.
 - The desktop overlay needs the 1.9.1 mod. A player with the DLL and the 1.9.1 mod can link with one on 2.0, but cannot swap.
 
-The mod reports the party, the player and the companion in a status vector (tag 6817421), and the companion's rotation in another (tag 6917421). Five groups of inbox commands, each plus the game's player number, ask for a character (999900), change to one directly (999905), pick the companion (999910), send the game's own switch event (999915) or make the full change (999920). FFXV ignored the first in every live test, so the DLL uses it only with an older 2.0 script. "Changing character" below gives the order it tries them in.
+The mod reports the party, the player and the companion in a status vector (tag 6817421), and the companion's rotation in another (tag 6917421). Six groups of inbox commands, each plus the game's player number, ask for a character (999900), change to one directly (999905), pick the companion (999910), send the game's own switch event (999915), make the full change (999920) or the party change (999930, feature bit 128). FFXV ignored the first in every live test, so the DLL uses it only with an older 2.0 script. "Changing character" below gives the order it tries them in.
 
 ## Playing in the host's story
 
-One live run on one PC so far, with alpha 7: FFXV used the co-op folder and showed only the save in it, and none of the 30 own files changed. The save itself did not load. It works between two copies of the stand-in game, see `story` in `tests/run.py`.
+Three live runs on one PC, with the player's own newest save in place of the host's. With alpha 8 FFXV loaded it from the co-op folder, saved a new one there and loaded that too. None of the player's 32 own files changed. Not run yet: two PCs, and a save from another Steam account. It also works between two copies of the stand-in game, see `story` in `tests/run.py`.
 
 - A player who joins at the main menu asks for the host's story. The host is asked first, and nothing is sent before the host chooses **Send a copy**.
 - The host's newest save file is copied over the session's connection. Each packet is signed with the invite's key, and the whole file is checked by its SHA-256. It is not encrypted, so use a home network or a VPN such as Tailscale, which encrypts.
@@ -87,13 +87,14 @@ Loading as `dinput8.dll` follows FFXV Native Environment Editor, which documents
 
 ## Changing character
 
-Mod 2.0 has three ways to change character, and the DLL tries them in this order:
+Mod 2.0 has four ways to change character. The DLL tries them in this order and moves on if the game ignores a change or puts the old character back. The log names the way of every change.
 
-1. **Game switch.** The script event `WS_BUDDY_CHANGE_PLAYER`, which one of the game's quests uses. It loads the character's playable body, moves and weapons and turns the old one back into a companion. In a live test it worked, but the game put Noctis back about half a second after Gladiolus's tip screens closed. The script now skips the tips and keeps the game's own player changes locked while someone other than Noctis is played.
-2. **Full change.** Makes the character the leader directly, then sends the same event.
-3. **Direct change.** Only hands over control, as 1.9.1 does. In a live test this character stopped answering outside Hammerhead when changed inside it. If a direction is held for 1.5 seconds and the character does not move, the DLL takes the same character again. Jumping and attacking did not work this way.
+1. **Party change.** A new party with the character in the first place, then `ChangePlayer`. FFXV's multiplayer mode plays Gladiolus this way (`level/dlc/multi/template/change_player_character`), but with him alone. The mod names all four, so it needs all four present, or the DLL goes straight to the direct change. In a live test Ignis and Gladiolus took 0.3 s and stayed, and Gladiolus walked out of Hammerhead and fought with his own greatsword, with all four still in the party. He did not visibly jump. It changes the party itself, so use a spare save and do not save. Changing back to Noctis this way, the end of a battle, and hosting or joining with it have not run in the real game yet.
+2. **Direct change.** Only hands over control, as 1.9.1 does. It took 0.2 s and stayed in every live test, but this character cannot jump or attack, and stopped answering outside Hammerhead when changed inside it. If a direction is held for 1.5 seconds and the character does not move, the DLL takes the same character again.
+3. **Game switch.** The script event `WS_BUDDY_CHANGE_PLAYER`, which one of the game's quests uses. The game accepts it and puts Noctis back 1.4 s later, even with the game's own player changes locked. Seen twice.
+4. **Full change.** The direct change, then the same event. It did nothing in the same two tests.
 
-If the game puts the old character back within a few seconds, the DLL tries the next way. The log names the way of every change. The lock, the full change and the repeat have not run in the real game yet.
+If the game undoes three changes in a row, the DLL gives up and says so. `Way=` in the settings (or `LiveTest.ps1 -Way party`) allows only one way, for tests.
 
 ## Playing far apart
 
@@ -101,14 +102,14 @@ The old 15-unit limit came from this mod, not from the game. The companion now f
 
 A companion that is stuck for two seconds, or more than 12 units behind, is placed beside the other player with the game's own party placement action. The script reports that it has this command, so an older mod never receives it and the companion walks instead. After three failed placements the game's AI keeps the companion for 10 seconds, and then the DLL tries again.
 
-`reach` is 100. In the real game Gladio stood on solid ground and was placed correctly up to there. From about 170 the ground was not loaded and he fell. `Mode=roam` repeats that measurement.
+`reach` is 100. In the real game Gladio stood on solid ground and was placed correctly up to there. He fell at about 170, but that was the test's fault: it gave its made-up friend a wrong height, inside a hill. So 100 is a tested distance, not the limit of the loaded ground. `Mode=roam` repeats that measurement.
 
 ## Joining from the main menu
 
 The joining player can choose **Join a friend** at the game's main menu, before any save is loaded. Both games then already see each other. After the joining player loads any save made in the open world (Leide, Duscae or Cleigne), they are taken to the host and become Gladiolus there. Later the co-op menu offers **Go to your friend** whenever the two are more than 100 units apart.
 
-- **How.** Inbox commands above 1040000 carry an absolute position. The script fades out, puts the player there, waits with `SequenceActionWaitTerrainLoading`, puts the player down once more with the party around them, and fades in. FFXV's own way back to a distant Regalia works like this. The player is put down 0.25 units too high, so the DLL knows that there is ground when they drop, and only then calls the trip done. The script fades in after 90 seconds in any case, and takes no other trip before that.
-- **Second way.** If the player did not arrive or has no ground after 91 seconds, the DLL sends a position above 1080000. The script then loads the whole area anew with `SequenceActionSetAreaReStart`, set up as in FFXV's own "return to the dungeon entrance". Up to alpha 7 this was the only way. In two live runs its second trip was still loading after 35 seconds, and a third one started on top of that never came back in about 3 minutes.
+- **How.** Inbox commands above 1040000 carry an absolute position. The script blocks saving, goes dark and runs `SequenceActionSetAreaReStart`, set up as in FFXV's own "return to the dungeon entrance". FFXV loads the area anew around the player and holds them until there is ground. The player is put 0.25 units too high, so the DLL knows that there is ground when they drop. Only then is the trip done, and command 999927 shows the game again. The DLL waits up to four minutes. In two live runs the first trip had ground after 16 seconds. The second was still loading after 32, and a third one started on top of it never came back in about 3 minutes, so no trip starts before the last one is over.
+- **Second way.** If that fails, a position between 1060000 and 1080000 has the script move the player itself, as FFXV does on the way back to a distant Regalia: `SequenceActionActorSetTransform`, then `SequenceActionWaitTerrainLoading`. It then looks for ground every 3 seconds, with the player's gravity off until the end. In a live run without that, the player fell through the world at a dungeon's entrance, before and after the wait. The script shows the game again after 90 seconds in any case.
 - **Story progress stays with each player.** The joining player sees the host's place with their own quests, story characters and time of day. FFXV has no way to load another player's story state.
 - **Saves.** Before the trip the script blocks saving with the game's own `SequenceActionForbidAutoSave`, and the DLL repeats that after the trip (999925 blocks, 999926 allows). Saving is allowed again only if the player never left. The player should restart FFXV before playing alone. Loading a save makes FFXV write autosaves by itself, before the trip, as always. A backup is still needed.
 - **Refused.** The trip waits while either player is in battle or the character is changing. It is not made if either is outside the main map, such as Altissia or a story chapter's own area. The script says which with feature bit 256, and a third small signed message (`LTW1`, 74 bytes, about once a second) tells the friend. Alpha 5 ignores that message. An alpha 5 host cannot say it, so then only the position is checked.
@@ -148,6 +149,7 @@ Key=F10               ; the key that opens the co-op menu, F1 to F12. The game's
 Jumps=1               ; 0 stops the companion from copying jumps
 Turns=1               ; 0 stops the companion from copying turns on the spot
 KeepParty=0           ; 1 brings both players' characters back when the story sends them away. Not proven yet
+Way=                  ; tests only: change character only by switch, full, direct or party
 Trace=0               ; 1 logs every update, with the way the companion faces if the mod is 2.0
 ```
 
@@ -159,7 +161,7 @@ Trace=0               ; 1 logs every update, with the way the companion faces if
 - `leave` checks that a changed character still answers the keys outside an outpost. Each time you load a save, it becomes Gladiolus in the next way: the game's switch, the full change, and the direct change. Hold W and walk out. It logs where he stops or that he got 120 units away. With the 1.9.1 mod it checks that mod's join instead.
 - `go` checks the trip to a friend with one PC. Load a save in the open world. It goes to three places that FFXV itself returns players to: one, one in another area, and one back in Leide. Then it becomes Gladiolus. For each trip it logs how long the loading took and how far from the target the player arrived. It ends at `GO DONE`.
 - `party` needs a mod with the party commands, and no second player. With a full party it takes Gladiolus out, then his body, brings him back and walks him a few steps, and does the same with all three. Where the story has fewer, it brings everyone in, walks Gladiolus, and puts the story's party back. Autosaves are off meanwhile. It ends at `PARTY DONE`, and `LiveTest.ps1` says whether a save file changed. Don't save during it.
-- `short` is the last check before a release, in one load. It makes two character changes, with Noctis following and turning on the spot. Then the tester holds W and walks out of the outpost as Gladiolus. If the game puts Noctis back, the log says so, and whether the mod got Gladiolus back and by which way. It ends at `SHORT DONE`.
+- `short` is the last check before a release, in one load. It changes to Ignis, back to Noctis and then to Gladiolus, with Noctis following and turning on the spot. Then the tester holds W and walks out of the outpost as Gladiolus. If the game puts Noctis back, the log says so, and whether the mod got Gladiolus back and by which way. It ends at `SHORT DONE`.
 - `all` runs `swap`, `smooth`, `moves` and `roam` one after the other, so one launch of the game answers everything.
 - `smooth` walks Gladio at four speeds behind a made-up second player with uneven arrivals. It logs how even each leg was, and how his position moved between frames. It needs no network and no second player.
 - `host` writes its code to `LucisTogether-invite.txt`. Keep that file private.

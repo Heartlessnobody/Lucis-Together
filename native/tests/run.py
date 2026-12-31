@@ -64,7 +64,9 @@ subprocess.run(['mcs', '-out:' + tmp + '/Peer.exe', '-r:System.Core.dll', here +
 def mono(*a, **k): return subprocess.Popen(['mono', tmp + '/Peer.exe', *a], stdout=subprocess.PIPE, text=True, **k)
 
 def unit():
-    r = subprocess.run(['wine', out + '/rules.exe'], env=env, capture_output=True, text=True, timeout=60); check('PASS' in r.stdout, 'unit: ' + r.stdout.strip())
+    # Into a file: a pipe is inherited by Wine's own services on a cold start, and stays open while any other game runs.
+    with open(tmp + '/rules.txt', 'w') as f: subprocess.run(['wine', out + '/rules.exe'], env=env, stdout=f, stderr=subprocess.DEVNULL, timeout=60)
+    said = open(tmp + '/rules.txt').read().strip(); check('PASS' in said, 'unit: ' + said)
     rows = traces()
     def same(a, b):
         a, b = a.split(), b.split()
@@ -81,25 +83,35 @@ def unit():
 def short():
     """Mode=short, the one live check left before a release."""
     g = {
-        'short': Game('short', 'Mode=short', '--seconds', 75, '--walk', 0, '--mod2', 1, '--out', 42),
-        'short-stuck': Game('short-stuck', 'Mode=short', '--seconds', 65, '--walk', 0, '--mod2', 1, '--features', 11, '--out', 35, '--stuck', 130),
-        'short-undo': Game('short-undo', 'Mode=short', '--seconds', 85, '--walk', 0, '--mod2', 1, '--out', 50, '--undo', 1),
-        'short-back': Game('short-back', 'Mode=short', '--seconds', 64, '--walk', 0, '--mod2', 1, '--menu-at', 54, '--menu-to', 0),
+        'short': Game('short', 'Mode=short', '--seconds', 89, '--walk', 0, '--mod2', 1, '--out', 56),
+        'short-stuck': Game('short-stuck', 'Mode=short', '--seconds', 79, '--walk', 0, '--mod2', 1, '--features', 11, '--out', 49, '--stuck', 130),
+        'short-undo': Game('short-undo', 'Mode=short', '--seconds', 99, '--walk', 0, '--mod2', 1, '--out', 64, '--undo', 1),
+        'short-back': Game('short-back', 'Mode=short', '--seconds', 78, '--walk', 0, '--mod2', 1, '--menu-at', 68, '--menu-to', 0),
+        # As recorded with alpha 5: the game undoes its own switch and ignores the full change.
+        'short-live': Game('short-live', 'Mode=short\nHeldKey=1', '--seconds', 89, '--walk', 0, '--mod2', 1, '--out', 49, '--live', 1, '--features', 59, '--stuck', 130),
+        'short-undone': Game('short-undone', 'Mode=short', '--seconds', 89, '--walk', 0, '--mod2', 1, '--live', 1, '--features', 59, '--direct', 0),
         # The quest screen opens about 10 s after leaving Hammerhead and stops the script. It may start over, and Noctis may be back.
-        'short-quest': Game('short-quest', 'Mode=short', '--seconds', 75, '--walk', 0, '--mod2', 1, '--out', 42, '--stall', 50, '--for', 9),
-        'short-quest-new': Game('short-quest-new', 'Mode=short', '--seconds', 75, '--walk', 0, '--mod2', 1, '--out', 42, '--reload', 50),
-        'short-quest-back': Game('short-quest-back', 'Mode=short', '--seconds', 85, '--walk', 0, '--mod2', 1, '--out', 42, '--stall', 50, '--for', 9, '--menu-at', 50, '--menu-to', 0),
-        'short-lost': Game('short-lost', 'Mode=short', '--seconds', 85, '--walk', 0, '--mod2', 1, '--menu-at', 54, '--menu-to', 0, '--deaf', 50)}
+        'short-quest': Game('short-quest', 'Mode=short', '--seconds', 89, '--walk', 0, '--mod2', 1, '--out', 56, '--stall', 64, '--for', 9),
+        'short-quest-new': Game('short-quest-new', 'Mode=short', '--seconds', 89, '--walk', 0, '--mod2', 1, '--out', 56, '--reload', 64),
+        'short-quest-back': Game('short-quest-back', 'Mode=short', '--seconds', 99, '--walk', 0, '--mod2', 1, '--out', 56, '--stall', 64, '--for', 9, '--menu-at', 64, '--menu-to', 0),
+        'short-party': Game('short-party', 'Mode=short\nWay=party', '--seconds', 89, '--walk', 0, '--mod2', 1, '--out', 59),
+        'short-noparty': Game('short-noparty', 'Mode=short\nWay=party', '--seconds', 69, '--walk', 0, '--mod2', 1, '--features', 59, '--out', 56),
+        'short-lost': Game('short-lost', 'Mode=short', '--seconds', 99, '--walk', 0, '--mod2', 1, '--menu-at', 68, '--menu-to', 0, '--deaf', 64)}
     for x in g.values(): x.done()
     x = g['short']; print('     ' + '\n     '.join(re.findall('(?:SWAPS DONE|SHORT|LEAVE.*(?:STANDS|WALKED|LOST)).*', x.log)))
-    check('SWAPS DONE: 2 of 2 changes, 2 of 2 companions, 2 of 2 turns, 0 missed, PASS' in x.log and 'WALKED 12' in x.log and 'SHORT DONE: walked out' in x.log and not x.end['violations'], 'short: two changes, then the walk out as Gladio')
+    check('SWAPS DONE: 3 of 3 changes, 2 of 2 companions, 2 of 2 turns, 0 missed, PASS' in x.log and 'WALKED 12' in x.log and 'playing Gladiolus by party change' in x.log and x.text.count('ASK') == 3 and x.text.count('ASK party') == 3 and 'SHORT DONE: walked out' in x.log and not x.end['violations'], 'short: three changes, with one back to Noctis, then the walk out as Gladio')
     x = g['short-stuck']; check('STANDS STILL' in x.log and 'SHORT DONE' not in x.log and not x.end['violations'], 'short: says when Gladio stops answering')
     x = g['short-undo']; print('     ' + '\n     '.join(re.findall('(?:SWAPS DONE|SHORT|FFXV put|LEAVE.*(?:STANDS|WALKED|LOST|PUT|back)).*', x.log)))
     check('SHORT DONE: walked out' in x.log and not x.end['violations'], 'short: takes Gladio back another way when the game gives Noctis back')
     x = g['short-back']; check('PUT BACK as Noctis' in x.log and 'Gladiolus is back by' in x.log and 'LOST' not in x.log, 'short: takes Gladio back when Noctis returns much later')
     for n in ('short-quest', 'short-quest-new', 'short-quest-back'):
         x = g[n]; far = [float(v) for v in re.findall(r'walk-out: (\S+) from the start', x.log)]
-        check('SHORT DONE: walked out' in x.log and x.log.count('SHORT: playing') == 1 and far == sorted(far) and ('is back by' in x.log) == (n == 'short-quest-back') and x.log.count('playing Gladiolus by') == 1, n + ': the walk goes on after the quest screen, without a new start')
+        check('SHORT DONE: walked out' in x.log and x.log.count('SHORT: playing') == 1 and far == sorted(far) and ('Playing Noctis' in x.log.split('SHORT: playing')[1]) == (n == 'short-quest-back') and x.log.count('playing Gladiolus by') == 1, n + ': the walk goes on after the quest screen, without a new start')
+    x = g['short-live']; check('SWAPS DONE: 3 of 3 changes, 2 of 2 companions, 2 of 2 turns, 0 missed, PASS' in x.log and 'UNDONE' not in x.log and 'does not answer. Taking him again' in x.log and 'SHORT DONE: walked out' in x.log and 'ASK switch' not in x.text and not x.end['violations'],
+        'short: with the recorded game, both changes stay, and Gladio is taken again when he freezes outside')
+    x = g['short-undone']; check('SWAP Ignis UNDONE: the game put Noctis back' in x.log and 'SWAP Ignis FAILED' in x.log and 'refused' not in x.log and 'SHORT DONE: NOT ALL' in x.log, 'short: says when the game undoes a change, and still asks for the next one')
+    x = g['short-party']; check('SHORT: playing Gladiolus by party change' in x.log and 'SHORT DONE: walked out' in x.log and x.text.count('ASK party') == 3 and x.text.count('ASK') == 3 and not x.end['violations'], 'short: Way=party uses only the party change')
+    x = g['short-noparty']; check('has no party change' in x.log and 'ASK party' not in x.text and 'by direct change' in x.log and not x.end['violations'], 'short: Way=party falls back with an older mod')
     x = g['short-lost']; check('Gladiolus was LOST, now playing Noctis' in x.log and 'SHORT DONE: NOT ALL' in x.log, 'short: says when Gladio cannot be taken back')
 
 def singles():
@@ -112,15 +124,15 @@ def singles():
         'strong': Game('strong', 'Mode=moves', '--seconds', 72, '--walk', 0, '--lift', 270),
         'roam': Game('roam', 'Mode=roam', '--seconds', 200, '--walk', 0, '--wall', 160, '--loaded', 210, '--mod2', 1),
         'swap': Game('swap', 'Mode=swap', '--seconds', 125, '--walk', 0, '--mod2', 1),
-        'request': Game('request', 'Mode=swap', '--seconds', 160, '--walk', 0, '--mod2', 1, '--events', 0),
+        'request': Game('request', 'Mode=swap', '--seconds', 160, '--walk', 0, '--mod2', 1, '--parties', 0, '--direct', 0),
         'olddirect': Game('olddirect', 'Mode=swap', '--seconds', 125, '--walk', 0, '--mod2', 1, '--features', 11),
         'leave': Game('leave', 'Mode=leave\nHeldKey=1', '--seconds', 250, '--walk', 0, '--mod2', 1, '--leave', 80, '--stuck', 130, '--undo', 1),
         'leave1': Game('leave1', 'Mode=leave', '--seconds', 45, '--walk', 0, '--leave', 60, '--stuck', 130),
-        'go': Game('go', 'Mode=go', '--seconds', 260, '--walk', 0, '--mod2', 1, '--features', 1403),
-        'go-stuck': Game('go-stuck', 'Mode=go', '--seconds', 375, '--walk', 0, '--mod2', 1, '--features', 1403, '--refuse', 2),
-        'party': Game('party', 'Mode=party', '--seconds', 95, '--walk', 0, '--mod2', 1, '--features', 1659),
-        'party1': Game('party1', 'Mode=party', '--seconds', 55, '--walk', 0, '--mod2', 1, '--features', 1659, '--party', 1),
-        'picky': Game('picky', 'Mode=party', '--seconds', 135, '--walk', 0, '--mod2', 1, '--features', 1659, '--picky', 1),
+        'go': Game('go', 'Mode=go', '--seconds', 290, '--walk', 0, '--mod2', 1, '--features', 2555),
+        'go-stuck': Game('go-stuck', 'Mode=go', '--seconds', 390, '--walk', 0, '--mod2', 1, '--features', 2555, '--refuse', 2),
+        'party': Game('party', 'Mode=party', '--seconds', 95, '--walk', 0, '--mod2', 1, '--features', 2811),
+        'party1': Game('party1', 'Mode=party', '--seconds', 55, '--walk', 0, '--mod2', 1, '--features', 2811, '--party', 1),
+        'picky': Game('picky', 'Mode=party', '--seconds', 135, '--walk', 0, '--mod2', 1, '--features', 2811, '--picky', 1),
         'party0': Game('party0', 'Mode=party', '--seconds', 14, '--walk', 0, '--mod2', 1),
         'absent': Game('absent', 'Mode=swap', '--seconds', 80, '--walk', 0, '--mod2', 1, '--party', 11),
         'oldmod': Game('oldmod', 'Mode=swap', '--seconds', 14, '--walk', 0),
@@ -145,8 +157,8 @@ def singles():
     r = g['roam']; done = (re.search('ROAM DONE.*', r.log) or ['missing'])[0]; print('     ' + done)
     check('place PASS' in done and 'meeting again PASS' in done and 'PLACED' in r.log and 'DIRECT 200 units: ok' in r.log and 'FALLING' in r.log and ', 0 missed' in done, 'roam: walked out past a wall, was placed at every mark and came back')
     x = g['swap']; print('     ' + '\n     '.join(re.findall('SWAPS? .*', x.log)))
-    check('SWAPS DONE: 4 of 4 changes, 12 of 12 companions, 12 of 12 turns, 0 missed, PASS' in x.log and x.log.count(', game switch') == 4 and 'ASK direct' not in x.text, 'swap: plays all four, and all 12 companions walk and turn on command')
-    x = g['request']; check('SWAPS DONE: 4 of 4 changes, 12 of 12 companions, 12 of 12 turns, 0 missed, PASS' in x.log and x.log.count(', direct change') == 4 and x.text.count('ASK switch') == 1 and x.text.count('ASK full') == 1, 'swap: finds the direct change when the switch event is ignored, then keeps using it')
+    check('SWAPS DONE: 4 of 4 changes, 12 of 12 companions, 12 of 12 turns, 0 missed, PASS' in x.log and x.log.count(', party change') == 4 and x.text.count('ASK') == x.text.count('ASK party') == 4, 'swap: plays all four, and all 12 companions walk and turn on command')
+    x = g['request']; check('SWAPS DONE: 4 of 4 changes, 12 of 12 companions, 12 of 12 turns, 0 missed, PASS' in x.log and x.log.count(', game switch') == 4 and x.text.count('ASK party') == x.text.count('ASK direct') == 1, 'swap: finds the game switch when the party and direct changes are ignored, then keeps using it')
     x = g['olddirect']; check('12 of 12 turns, 0 missed, PASS' in x.log and x.log.count(', direct change') == 4 and 'ASK switch' not in x.text, 'swap: a 2.0 script without the switch event still gets the direct change')
     x = g['leave']; print('     ' + '\n     '.join(re.findall('LEAVE.*(?:playing|STANDS|WALKED|NO CHANGE|PUT BACK|paused|DONE).*|.*again', x.log)))
     check(all(a in x.log for a in ('LEAVE: the game was paused', 'LEAVE 1 locked-switch: WALKED', 'LEAVE 2 full-change: WALKED', 'Gladiolus does not answer. Taking him again', 'LEAVE 3 direct-change: WALKED', 'LEAVE DONE')), 'leave: tries one way after each load, survives the tips, and takes a stuck character again')
@@ -214,9 +226,13 @@ def changed():
     h.done(); j.done(); settled("the game's own menu: a free character is kept, the friend's is given back", h, j, (2, 1)); check('PLAYING 2' in j.text and j.text.rstrip().count('PLAYING') >= 3, 'joiner took Prompto in the menu and was switched back'); follows(h, j, 'after menu changes')
     h = Game('quest-host', 'Mode=host\nInvite=' + INVITE, '--seconds', 60, '--walk', 0, *new); j = Game('quest-join', 'Mode=join\nInvite=' + INVITE, '--seconds', 60, '--walk', 0, '--seed', 2, '--stall', 30, '--for', 9, '--menu-at', 30, '--menu-to', 0, *new)
     h.done(); j.done(); settled('a quest screen gives the joiner Noctis back: he gets Gladio again', h, j, (0, 1)); check('Playing Noctis' in j.log.split('Playing Gladiolus')[1], 'the joiner really was Noctis for a moment'); follows(h, j, 'after the quest screen')
+    h = Game('freeze-host', 'Mode=host\nInvite=' + INVITE, '--seconds', 70, '--walk', 0, '--live', 1, '--features', 59, *new); j = Game('freeze-join', 'Mode=join\nHeldKey=1\nInvite=' + INVITE, '--seconds', 60, '--walk', 0, '--seed', 2, '--live', 1, '--features', 59, '--out', 25, '--stuck', 130, *new)
+    h.done(); j.done(); own = [q[2] for q in j.rows]; seen = [q[6] for q in h.rows]
+    check('Taking him again' in j.log and max(own) > 170 and max(seen) > 190 and h.log.split('Friend plays Gladiolus')[1].count('Friend plays') == 0 and 'Peer quiet' not in j.log and not h.end['violations'] and not j.end['violations'],
+          'a joiner who freezes outside Hammerhead is taken again and walks on to %.0f, and the host sees Gladio up to the 100-unit limit, %.0f' % (max(own), max(seen)))
     h = Game('mixed-host', 'Mode=host\nCharacter=ignis\nInvite=' + INVITE, '--seconds', 40, *new); j = Game('mixed-join', 'Mode=join\nInvite=' + INVITE, '--seconds', 40, '--seed', 2)
     h.done(); j.done(); check(cast(h) == (3, 1) and cast(j) == (1, 0), 'a joiner with the 1.9.1 mod still links with a host on 2.0'); follows(h, j, 'mixed mods')
-go = [*new, '--features', 1403]
+go = [*new, '--features', 2555]
 def trip(name, seconds, hostArgs, joinArgs): # the joiner starts later than the host
     h = Game(name + '-host', 'Mode=host\nInvite=' + INVITE, '--seconds', seconds + 22, '--at-x', 20900, '--at-z', 13800, '--walk', 0, *hostArgs)
     j = Game(name + '-join', 'Mode=join\nInvite=' + INVITE, '--seconds', seconds, '--seed', 2, '--title', 14, '--walk', 0, *joinArgs); h.done(); j.done(); print('     ' + '\n     '.join(re.findall(r'TRAVEL.*|Joined before.*|Friend found before.*', j.log))); return h, j
@@ -224,15 +240,15 @@ def travel():
     """The second player joins at the main menu, loads a save far away, and is taken to the host."""
     h, j = trip('title', 60, go, go)
     check('Friend found before a save is loaded' in j.log and 'Friend is in a menu or loading' in h.log, 'main menu: both games see each other before the save is loaded')
-    check(j.end['trips'] == 1 and 'WENT 0 21000.00 73.2' in j.text and 'PLAYING' not in j.text.split('WENT')[0], 'main menu: taken to the host once, and before becoming Gladio')
+    check(j.end['trips'] == 1 and 'WENT 1 21000.00 73.2' in j.text and j.text.count('SHOWN') == 1 and 'PLAYING' not in j.text.split('WENT')[0], 'main menu: taken to the host once, and before becoming Gladio')
     check(j.end['saving'] == 0 and j.end['blocks'] >= 2, 'main menu: saving is off, and switched off again after the trip'); settled('after the trip', h, j, (0, 1)); follows(h, j, "host's Gladio"); follows(j, h, "joiner's Noctis")
 def detour():
-    h, j = trip('title-again', 165, [*new], [*go, '--refuse', 1]) # the host has alpha 5
-    check(j.end['trips'] == 1 and 'WENT 1 ' in j.text and 'was not moved' in j.log, 'if the first way does nothing the area is loaded anew, and an alpha 5 host works'); settled('after the second try', h, j, (0, 1))
-    h, j = trip('title-fall', 165, go, [*go, '--refuse', 3]); check(j.end['trips'] == 1 and 'WENT 1 ' in j.text and 'fell through' in j.log, 'a player who falls because no land loaded is taken there the second way'); settled('after the fall', h, j, (0, 1))
+    h, j = trip('title-again', 330, [*new], [*go, '--refuse', 1]) # the host has alpha 5
+    check(j.end['trips'] == 1 and 'WENT 0 ' in j.text and 'was not moved' in j.log, 'if the area is not loaded anew the player is moved, and an alpha 5 host works'); settled('after the second try', h, j, (0, 1))
+    h, j = trip('title-anew', 85, go, [*go, '--refuse', 3]); check(j.end['trips'] == 1 and 'WENT 1 ' in j.text and j.end['saving'] == 0, 'the trip also works if the script is loaded anew with the area'); settled('after the script came back', h, j, (0, 1))
 def refused():
-    h, j = trip('title-fail', 380, go, [*go, '--refuse', 2]); check(j.end['trips'] == 0 and j.end['saving'] == 1 and 'TRAVEL FAILED' in j.log and cast(j) == (1, 0) and not j.end['violations'], 'if no way works, saving is back on and the player plays on as Gladio')
-    h, j = trip('title-story', 45, [*new, '--features', 1147], go); check(j.end['blocks'] == 0 and 'story area' in j.log and cast(j) == (1, 0), 'nobody is taken into a story area')
+    h, j = trip('title-fail', 420, go, [*go, '--refuse', 2]); check(j.end['trips'] == 0 and j.end['saving'] == 1 and 'TRAVEL FAILED' in j.log and cast(j) == (1, 0) and not j.end['violations'], 'if no way works, saving is back on and the player plays on as Gladio')
+    h, j = trip('title-story', 45, [*new, '--features', 2299], go); check(j.end['blocks'] == 0 and 'story area' in j.log and cast(j) == (1, 0), 'nobody is taken into a story area')
     h, j = trip('title-old', 45, go, [*new]); check(j.end['blocks'] == 0 and cast(j) == (1, 0), 'the alpha 5 mod never gets the command')
 def interop():
     for role in ('join', 'host'): # shipped C# link as the other player
@@ -247,7 +263,7 @@ def interop():
     x = Game('live-script', 'Mode=join\nInvite=' + INVITE, '--seconds', 58, '--walk', 0).done(); t = c.communicate(timeout=60)[0]
     peak = max(r[7] for r in x.rows); held = [round(r[9]) % 360 for r in x.rows]; yaws = {a for a, b in zip(held, held[8:]) if a == b} # headings kept for 0.8 s
     check('PEER DONE' in t and peak > 73.9 and len({0, 90, 180, 270} & {round(y / 10) * 10 % 360 for y in yaws}) >= 3, 'live check script: jump +%.2f, headings %s' % (peak - 73, sorted(yaws)))
-still = [*new, '--walk', 0]; keeps = ['--features', 1659]
+still = [*new, '--walk', 0]; keeps = ['--features', 2811]
 def pact(name, seconds, hostIni, joinIni, hostArgs, joinArgs, mod=keeps):
     h = Game(name + '-host', 'Mode=host\n' + hostIni + '\nInvite=' + INVITE, '--seconds', seconds, *still, *mod, *hostArgs); j = Game(name + '-join', 'Mode=join\n' + joinIni + '\nInvite=' + INVITE, '--seconds', seconds, '--seed', 2, *still, *mod, *joinArgs)
     h.done(); j.done(); print('     ' + '\n     '.join('%s %s' % (who, l) for who, g in (('host:', h), ('join:', j)) for l in re.findall(r'PARTY.*|Playing.*', g.log))); return h, j
@@ -353,12 +369,12 @@ def story():
         for f in ('ffxv_s.exe', 'dinput8.dll', 'steam_api64.dll'): shutil.copy(os.path.join(out, f), g)
         shutil.copy(out + '/Flagrum.exe', g + '/flagrum'); shutil.copy(out + '/steam_api64.dll', g + '/flagrum/Drautos.dll')
         open(g + '/LucisTogether.ini', 'w').write('[LucisTogether]\nCheckGame=0\nSecondCopy=1\nName=%s\nMode=%s\n' % (name.capitalize(), mode))
-        win = lambda p: 'Z:' + p.replace('/', '\\'); e = dict(env, DISPLAY=A if display in (C, D) else display, WINEPREFIX=tmp + '/wine' + display[1:], LT_TEST_GAME=win(g), LT_TEST_ARGS=(again or '--title 9 --window 720') + ' --story 1 --autosave 1 --seconds 45 --walk 0 --mod2 1 --features 379 --at-x 21830 --at-z 13550')
+        win = lambda p: 'Z:' + p.replace('/', '\\'); e = dict(env, DISPLAY=A if display in (C, D) else display, WINEPREFIX=tmp + '/wine' + display[1:], LT_TEST_GAME=win(g), LT_TEST_ARGS=(again or '--title 9 --window 720') + ' --story 1 --autosave 1 --seconds 45 --walk 0 --mod2 1 --features 507 --at-x 21830 --at-z 13550')
         if cloud: e['LT_TEST_CLOUD'] = '1'
         e['LT_TEST_OWN'] = win(rp + '/gameplay0.save')
         if busy: e['LT_TEST_BUSY'] = win(gp + '/slot0/gameplay0.save')
         subprocess.run(['wine', 'reg', 'add', 'HKCU\\Software\\Valve\\Steam', '/v', 'SteamPath', '/d', win(home + '/Steam').replace('\\', '/'), '/f'], env=e, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        subprocess.Popen(['wine', 'cmd', '/c', 'set USERPROFILE=%s&& ffxv_s.exe --story 1 --walk 0 --mod2 1 --features 379 %s > out.txt' % (win(home), args)], cwd=g, env=e, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.Popen(['wine', 'cmd', '/c', 'set USERPROFILE=%s&& ffxv_s.exe --story 1 --walk 0 --mod2 1 --features 507 %s > out.txt' % (win(home), args)], cwd=g, env=e, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return base, home, g
     rng = random.Random(3); theirs = b'HOSTNEW ' + rng.randbytes(3000001); mine = b'MYOWN ' + rng.randbytes(50000)
     try:

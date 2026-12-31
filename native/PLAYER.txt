@@ -23,7 +23,8 @@ WHAT DOES NOT
   Fights, enemies, quests, items and saves are not shared.
   Party members nobody plays act on their own on each PC, so they can
   stand in different places on your two screens.
-  A character you switched to may not attack or jump. Noctis can.
+  A character you switched to may not jump. Noctis can.
+  Switching changes the party in your save. Do not save during a test.
   Do not join or switch character inside the Hammerhead outpost. That
   character can stop responding once you walk out. Cross the road first,
   as step 4 says.
@@ -40,7 +41,8 @@ YOU BOTH NEED
 
 1. BACK UP YOUR SAVES (both players)
 
-  The game can autosave by itself, so do this before every test.
+  The game can autosave by itself, so do this before every test. Also
+  turn autosave off in the game's options.
   a. Close FFXV.
   b. Open Documents > My Games. Copy the whole FINAL FANTASY XV folder to
      your desktop.
