@@ -1,20 +1,28 @@
 LUCIS TOGETHER 2.0 ALPHA - two-player test for Final Fantasy XV
 
-One player is Noctis (host). The other is Gladio (joins).
-Both players install the same files from this ZIP.
+One player hosts and starts as Noctis. The other joins and starts as
+Gladio. You can both switch to any of the four characters while playing.
+Both players install the same files from this ZIP. An older version on
+one of the two PCs does not work properly with this one.
 
 WHAT WORKS
   You see each other walk, run, stop, turn and jump.
+  You can switch character in the co-op menu, outside battle.
+  You can walk up to about 100 metres apart. Farther than that, the
+  character that stands in for your friend goes back to being a normal
+  party member until you meet again.
 WHAT DOES NOT
   Fights, enemies, quests, items and saves are not shared.
-  You must stay near each other: about 12 metres apart at most.
+  Party members nobody plays act on their own on each PC, so they can
+  stand in different places on your two screens.
+  Stay inside the Hammerhead outpost. Outside it, a player who switched
+  character may stop responding. If that happens, load the save again.
 
 YOU BOTH NEED
   - Final Fantasy XV Windows Edition on Steam, up to date
   - Flagrum 1.6.5, the FFXV mod manager
-  - A spare save on foot with Noctis and Gladio, outside combat, in an
-    open flat place. Pick the same place on both PCs. The Hammerhead
-    forecourt works.
+  - A spare save at the Hammerhead forecourt, on foot, outside combat,
+    with all four characters in the party. Same place on both PCs.
   - Windowed or borderless display mode. Fullscreen hides the menu.
 
 
@@ -32,8 +40,8 @@ YOU BOTH NEED
 2. INSTALL (both players)
 
   a. Close FFXV.
-  b. In Flagrum, install LucisTogether-1.9.1.fmod and enable it. If you
-     have an older Lucis Together mod, disable it.
+  b. In Flagrum, install LucisTogether-2.0.fmod and enable it. It
+     takes the place of an older Lucis Together mod. Only one may be on.
   c. Copy dinput8.dll into the game folder, next to ffxv_s.exe.
      In Steam: right-click the game > Manage > Browse local files.
      If a dinput8.dll is already there, stop. It belongs to another mod.
@@ -69,27 +77,28 @@ YOU BOTH NEED
   a. Start the game with Launch Game in Flagrum. If that shows an API
      error, use the shortcut described at the end of this file.
      The CO-OP menu opens while the game is starting. Choose Return to
-     game, then load the spare save. F8 opens and closes the menu.
-     A notice "(Debug) Lucis Together 1.9.1 - Open the lobby to Host /
-     Join" appears after loading. Close it and carry on.
-  b. HOST: press F8. You can enter a name for your friend to see. On the
+     game, then load the spare save. F10 opens and closes the menu.
+     A notice "(Debug) Lucis Together 2.0 - Press F10 for the lobby"
+     appears after loading. Close it and carry on.
+  b. HOST: press F10. You can enter a name for your friend to see. On the
      Network row, use the arrows to pick yours. At home, pick your Wi-Fi
      or Ethernet. Otherwise pick the one that names ZeroTier or Tailscale.
      Check it, because the first one may be wrong. Choose Host a session,
      then Copy invite. Send the code to your friend privately.
-  c. FRIEND: copy the code, press F8 and choose Join a friend.
-     Then choose Resume. Changing to Gladio takes up to 20 seconds.
-     A notice "(Debug) LT A - requesting native change" is normal.
+  c. FRIEND: copy the code, press F10 and choose Join a friend.
+     Then choose Resume. Your game switches to Gladio by itself.
   d. Walk close to each other. The bar above your party's health at the
      bottom right shows your friend's name and distance. For a moment it
      should say "Together with" and their name on both PCs. A line of text
      appears again when something changes.
+  e. To switch character, press F10 and pick one that nobody plays. If you
+     both want the same one, the host keeps it.
 
   If Windows asks about FFXV and the network, click Allow. The host
   needs this.
 
   After Leave session, the host chooses Host a session again and sends a new code.
-  The friend stays Gladio until the game restarts, and can join again.
+  The friend can join again without restarting the game.
 
 
 5. STOP AND REMOVE
@@ -103,7 +112,7 @@ YOU BOTH NEED
 IF SOMETHING GOES WRONG
 
   No CO-OP menu
-      Click into the game and press F8. Use borderless mode. Check that
+      Click into the game and press F10. Use borderless mode. Check that
       dinput8.dll is next to ffxv_s.exe.
   "This version of FFXV isn't supported"
       Update the game in Steam, or verify its files there.
@@ -127,8 +136,8 @@ IF SOMETHING GOES WRONG
       and allow FFXV (ffxv_s.exe). With ZeroTier or Tailscale, tick Public
       as well as Private if Private alone does not help.
   "Exploring apart"
-      Walk towards each other. The bar shows the distance and direction.
-      Up on its dial is the way your character faces.
+      You are more than 100 metres apart. Walk towards each other. The
+      bar shows the distance and direction. Up on its dial is the way your character faces.
   Jumps or turns look wrong
       Make a text file named LucisTogether.ini next to dinput8.dll with:
           [LucisTogether]

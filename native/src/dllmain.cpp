@@ -53,6 +53,7 @@ void startLink(bool join) {
     bridge.start(join ? lt::Mode::Join : lt::Mode::Host, &link_, trace);
 }
 DWORD WINAPI bridgeThread(void*) { bridge.run(); return 0; }
+DWORD WINAPI menuThread(void*) { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); lt::menus.run(); return 0; }
 
 DWORD WINAPI work(void*) {
     using namespace lt;
@@ -65,12 +66,13 @@ DWORD WINAPI work(void*) {
     besidePath(L"LucisTogether.log", path); besidePath(L"LucisTogether-previous.log", old);
     MoveFileExW(path, old, MOVEFILE_REPLACE_EXISTING);
     logFile = _wfopen(path, L"w");
-    log("Lucis Together native 2.0-alpha4, protocol LT19, mode %s", mode);
+    log("Lucis Together native 2.0-alpha5, protocol LT19, mode %s", mode);
     const char* problem = "";
     char who[16]; iniText(ini, L"Character", who, sizeof who);
     for (int c = 0; c < 4; c++) if (!_stricmp(who, Roster::name(c))) prefer = c;
     jumps = GetPrivateProfileIntW(L"LucisTogether", L"Jumps", 1, ini) != 0; turns = GetPrivateProfileIntW(L"LucisTogether", L"Turns", 1, ini) != 0;
     trace = GetPrivateProfileIntW(L"LucisTogether", L"Trace", 0, ini) != 0;
+    char opener[8]; iniText(ini, L"Key", opener, sizeof opener); if ((opener[0] | 32) == 'f' && atoi(opener + 1) >= 1 && atoi(opener + 1) <= 12) menuKey = atoi(opener + 1);
     const bool second = GetPrivateProfileIntW(L"LucisTogether", L"SecondCopy", 0, ini) != 0;
     if (GetPrivateProfileIntW(L"LucisTogether", L"CheckGame", 1, ini) && !supportedGame()) problem = "This version of FFXV isn't supported, so co-op is off.";
     // The desktop overlay takes the same lock, so only one of them can drive the script.
@@ -82,7 +84,11 @@ DWORD WINAPI work(void*) {
     const bool window = !_stricmp(mode, "lobby");
     if (problem[0]) { log("STOP: %s", problem); if (!window) return 0; }
     else { AddVectoredExceptionHandler(1, onFault); timeBeginPeriod(1); }
-    if (window) { allowed = !problem[0]; lobby.run(self, problem, second, ini); return 0; }
+    if (window) {
+        allowed = !problem[0];
+        if (allowed && GetPrivateProfileIntW(L"LucisTogether", L"Menus", 0, ini)) if (HANDLE t = CreateThread(nullptr, 0, menuThread, nullptr, 0, nullptr)) CloseHandle(t);
+        lobby.run(self, problem, second, ini); return 0;
+    }
 
     if (!_stricmp(mode, "all")) { bridge.startAll(); bridge.run(); return 0; }
     const struct { const char* name; Mode mode; } alone[] = {{"probe", Mode::Probe}, {"demo", Mode::Demo}, {"moves", Mode::Moves}, {"roam", Mode::Roam}, {"swap", Mode::Swap}, {"smooth", Mode::Smooth}};
