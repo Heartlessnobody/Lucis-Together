@@ -124,6 +124,7 @@ public:
         lastYaw = NAN; still = 0; gait = "Idle"; vx = vz = leap = 0; grounded = 0; rising = false;
     }
     void drop() { valid = false; forget(); }
+    void newCompanion() { release(); }         // another character now stands in for the peer
     // Returns true when this pose ends an interruption.
     bool receive(const Pose& q, int64_t now, bool first) {
         const bool resumed = !connected(now) && !first;
@@ -242,10 +243,30 @@ class Link {
     static constexpr int Window = 12;
     static int64_t now() { return int64_t(GetTickCount64()); }
 
-    bool sign(const uint8_t* data, uint8_t out[32]) {
+    // A second, smaller message says who this player controls and wants. Older
+    // versions drop it because of its size. 0 to 3 is a lobby character, 255 unknown.
+    static constexpr uint32_t WhoMagic = 0x3150544c;
+    static constexpr int WhoSize = 60, WhoSigned = 28;
+    uint8_t mine_[2]{255, 255}, theirs_[2]{255, 255}; int32_t whoSeen_{}; bool heard_{};
+    bool packWho(uint8_t b[WhoSize]) {
+        std::memset(b, 0, WhoSize);
+        std::memcpy(b, &WhoMagic, 4); b[4] = client_; b[5] = mine_[0]; b[6] = mine_[1];
+        std::memcpy(b + 8, &sent_, 4); std::memcpy(b + 12, nonce_, 16);
+        return sign(b, b + WhoSigned, WhoSigned);
+    }
+    bool acceptWho(const uint8_t* b) { // only from the session whose poses are being accepted
+        uint8_t mac[32]; int bad = 0; uint32_t magic; int32_t n;
+        if (!sign(b, mac, WhoSigned)) return false;
+        for (int i = 0; i < 32; i++) bad |= mac[i] ^ b[WhoSigned + i];
+        std::memcpy(&magic, b, 4); std::memcpy(&n, b + 8, 4);
+        if (bad || magic != WhoMagic || (b[4] != 0) == client_ || std::memcmp(b + 12, remote_, 16) || n <= whoSeen_) return false;
+        whoSeen_ = n; theirs_[0] = b[5]; theirs_[1] = b[6]; heard_ = true;
+        return true;
+    }
+    bool sign(const uint8_t* data, uint8_t out[32], int size = Signed) {
         BCRYPT_HASH_HANDLE h{};
         if (BCryptCreateHash(alg_, &h, nullptr, 0, key_, 16, 0) < 0) return false;
-        const bool ok = BCryptHashData(h, const_cast<uint8_t*>(data), Signed, 0) >= 0 &&
+        const bool ok = BCryptHashData(h, const_cast<uint8_t*>(data), ULONG(size), 0) >= 0 &&
                         BCryptFinishHash(h, out, 32, 0) >= 0;
         BCryptDestroyHash(h);
         return ok;
@@ -274,7 +295,7 @@ class Link {
         if (!std::memcmp(b + 30, zero, 16)) return false;
         if (std::memcmp(b + 30, remote_, 16)) {
             if (connected()) return false;
-            std::memcpy(remote_, b + 30, 16); received_ = 0; motion.drop();
+            std::memcpy(remote_, b + 30, 16); received_ = 0; whoSeen_ = 0; motion.drop();
         }
         if (q.seq <= received_) return false;
         received_ = q.seq;
@@ -288,6 +309,12 @@ class Link {
 public:
     Motion motion;
     int count{}, rejected{}, resumes{}, ackMs = -1;
+    void mine(int plays, int wants) { mine_[0] = uint8_t(plays); mine_[1] = uint8_t(wants); } // -1 becomes 255
+    // False when the peer has not said who it plays.
+    bool theirs(int& plays, int& wants) const {
+        plays = theirs_[0] < 4 ? theirs_[0] : -1; wants = theirs_[1] < 4 ? theirs_[1] : -1;
+        return heard_;
+    }
     bool connected() const { return motion.connected(now()); }
     bool holding() const { return motion.holding(now()); }
     bool move(const Pose& local, const Pose& replica, int seq, const float* prior, float out[3]) { return motion.move(local, replica, seq, prior, now(), out); }
@@ -325,6 +352,10 @@ public:
                                   : sendto(socket_, reinterpret_cast<char*>(b), Size, 0,
                                            reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);
             if (n < 0 && WSAGetLastError() != WSAEWOULDBLOCK) motion.drop();
+            else if (packWho(b)) {
+                if (client_) send(socket_, reinterpret_cast<char*>(b), WhoSize, 0);
+                else sendto(socket_, reinterpret_cast<char*>(b), WhoSize, 0, reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);
+            }
         }
         for (int i = 0; i < 64; i++) {
             sockaddr_in from{}; int size = sizeof from;
@@ -339,6 +370,7 @@ public:
             if (client_) from = endpoint_;
             const bool same = from.sin_addr.s_addr == endpoint_.sin_addr.s_addr && from.sin_port == endpoint_.sin_port;
             if (!privateAddress(from.sin_addr.s_addr) || (!client_ && connected() && !same)) { rejected++; continue; }
+            if (n == WhoSize) { if (!acceptWho(b)) rejected++; continue; }
             const int32_t before = received_; uint8_t peer[16]; std::memcpy(peer, remote_, 16);
             if (!accept(b, n)) rejected++;
             if (!client_ && (received_ != before || std::memcmp(peer, remote_, 16))) { endpoint_ = from; haveEndpoint_ = true; }

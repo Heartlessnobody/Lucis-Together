@@ -80,6 +80,11 @@ def singles():
         'locked': Game('locked', 'Mode=probe\nLOCK', '--seconds', 18), 'locked2': Game('locked2', 'Mode=probe\nLOCK', '--seconds', 18),
         'moves': Game('moves', 'Mode=moves', '--seconds', 72, '--walk', 0),
         'strong': Game('strong', 'Mode=moves', '--seconds', 72, '--walk', 0, '--lift', 270),
+        'swap': Game('swap', 'Mode=swap', '--seconds', 90, '--walk', 0, '--mod2', 1),
+        'direct': Game('direct', 'Mode=swap', '--seconds', 95, '--walk', 0, '--mod2', 1, '--requests', 0),
+        'absent': Game('absent', 'Mode=swap', '--seconds', 60, '--walk', 0, '--mod2', 1, '--party', 11),
+        'oldmod': Game('oldmod', 'Mode=swap', '--seconds', 14, '--walk', 0),
+        'moves2': Game('moves2', 'Mode=moves', '--seconds', 72, '--walk', 0, '--mod2', 1),
         'demo': Game('demo', 'Mode=demo', '--seconds', 30, '--walk', 0, '--reload', 12, '--battle', 20),
     }
     for x in g.values(): x.done()
@@ -95,6 +100,12 @@ def singles():
     check('MOVES DONE: turns PASS, jumps PASS' in m.log and ', 0 missed' in m.log and m.log.count('SHOT') == 18, 'moves: jumps reach the right height with the recorded FFXV response')
     peaks = [float(x) for x in re.findall(r'JUMP (?:jump|run)\S+ peak=(\S+)', g['strong'].log)]
     check(peaks[0] > 1.8 and all(.8 < p < 1.35 for p in peaks[2:]), 'moves: a stronger push than recorded is learned within two jumps: ' + ' '.join(map(str, peaks)))
+    x = g['swap']; print('     ' + '\n     '.join(re.findall('SWAPS? .*', x.log)))
+    check('SWAPS DONE: 4 of 4 changes, 12 of 12 companions, 0 missed, PASS' in x.log and x.log.count('game request') == 4, 'swap: plays all four, and all 12 companions follow commands')
+    x = g['direct']; check('SWAPS DONE: 4 of 4 changes, 12 of 12 companions, 0 missed, PASS' in x.log and x.log.count(', direct change') == 4 and x.text.count('ASK request') == 1, 'swap: finds the direct change when requests are ignored, then keeps using it')
+    x = g['absent']; check('SWAP Prompto refused: Prompto is not in your party' in x.log and 'SWAPS DONE: 3 of 4 changes' in x.log, 'swap: a missing party member is refused')
+    check('STOP: the 2.0 mod is not loaded' in g['oldmod'].log and g['oldmod'].end['commands'] == 0, 'swap: says when the old mod is loaded')
+    check('MOVES DONE: turns PASS, jumps PASS' in g['moves2'].log, 'moves: same result with mod 2.0')
     d = g['demo']; check(d.end['moved'] > 3 and d.log.count('Live script found') >= 2 and ' BATTLE' in d.log, 'demo: companion walked %.1f units, recovered after reload and battle' % d.end['moved'])
 
 
@@ -111,6 +122,21 @@ def linked(): # one at a time, and before lobby(): they share UDP port 41771
         check(mid < 1.0 and end < .15, '%s followed the other game: median error %.2f, final error %.2f units' % (who, mid, end))
     peak = max(r[7] for r in j.rows); check(peak > 73.4 and abs(j.rows[-1][7] - 73) < .1, "host's jump seen by joiner: peak +%.2f, landed" % (peak - 73))
     check(not h.end['violations'] and not j.end['violations'], 'no write outside the inbox in either game')
+
+    def follows(a, b, what, last=8000):
+        e = sorted(d for t, d in track(a, b, 0) if t > a.rows[-1][0] - last); mid = e[len(e) // 2] if e else 99
+        check(mid < 1.0, '%s: median error %.2f units' % (what, mid))
+    def cast(g): return tuple(int(v) for v in g.rows[-1][10:12]) # who this copy plays, and its companion, in the game's numbering
+    def settled(name, a, b, want): check(cast(a) == want and cast(b) == want[::-1] and not a.end['violations'] and not b.end['violations'], '%s: host plays %d and joiner %d, each follows the other' % (name, *want))
+    new = ['--mod2', 1]
+    h = Game('cast-host', 'Mode=host\nCharacter=prompto\nInvite=' + INVITE, '--seconds', 40, *new); j = Game('cast-join', 'Mode=join\nCharacter=ignis\nInvite=' + INVITE, '--seconds', 40, '--seed', 2, *new)
+    h.done(); j.done(); settled('chosen characters', h, j, (2, 3)); follows(h, j, "host's Ignis"); follows(j, h, "joiner's Prompto")
+    h = Game('clash-host', 'Mode=host\nCharacter=ignis\nInvite=' + INVITE, '--seconds', 40, *new); j = Game('clash-join', 'Mode=join\nCharacter=ignis\nInvite=' + INVITE, '--seconds', 40, '--seed', 2, *new)
+    h.done(); j.done(); check(cast(h)[0] == 3 and cast(j)[0] != 3 and cast(h)[1] == cast(j)[0] and cast(j)[1] == 3, 'both want Ignis: host keeps him, joiner plays %d' % cast(j)[0]); follows(h, j, 'after the clash')
+    h = Game('menu-host', 'Mode=host\nInvite=' + INVITE, '--seconds', 45, '--menu-at', 22, '--menu-to', 2, *new); j = Game('menu-join', 'Mode=join\nInvite=' + INVITE, '--seconds', 45, '--seed', 2, '--menu-at', 30, '--menu-to', 2, *new)
+    h.done(); j.done(); settled("the game's own menu: a free character is kept, the friend's is given back", h, j, (2, 1)); check('PLAYING 2' in j.text and j.text.rstrip().count('PLAYING') >= 3, 'joiner took Prompto in the menu and was switched back'); follows(h, j, 'after menu changes')
+    h = Game('mixed-host', 'Mode=host\nCharacter=ignis\nInvite=' + INVITE, '--seconds', 40, *new); j = Game('mixed-join', 'Mode=join\nInvite=' + INVITE, '--seconds', 40, '--seed', 2)
+    h.done(); j.done(); check(cast(h) == (3, 1) and cast(j) == (1, 0), 'a joiner with the 1.9.1 mod still links with a host on 2.0'); follows(h, j, 'mixed mods')
 
     for role in ('join', 'host'): # shipped C# link as the other player
         mine = 'host' if role == 'join' else 'join'

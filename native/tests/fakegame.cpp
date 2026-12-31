@@ -35,14 +35,15 @@ static void publish(const Actor& a, const Actor& b) {
 static int violations;
 static void violation(const char* what, Vec v) { violations++; printf("VIOLATION %s %g %g %g %g\n", what, v.x, v.y, v.z, v.w); }
 
-struct Side { // five live slots, separated by canaries as neighbouring node fields would be
-    uint8_t* page{}; int offset{}; float tag{};
+struct Side { // five live slots, six with mod 2.0, separated by canaries as neighbouring node fields would be
+    uint8_t* page{}; int offset{}, count = 5; float tag{};
     float* slot(int i) const { return reinterpret_cast<float*>(page + 4096 + offset + i * 208); }
-    void create(float ownTag, bool misalign) {
+    void create(float ownTag, bool misalign, int slots = 5) {
+        count = slots;
         tag = ownTag; offset = misalign ? 4 : 0;
         page = static_cast<uint8_t*>(VirtualAlloc(nullptr, 65536, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
         memset(page, 0xA5, 65536);
-        for (int i = 0; i < 5; i++) put(i, {0, 0, 0, 0});
+        for (int i = 0; i < count; i++) put(i, {0, 0, 0, 0});
     }
     void destroy() { VirtualFree(page, 0, MEM_RELEASE); page = nullptr; }
     void put(int i, Vec v) const { if (offset) memcpy(slot(i), &v, 16); else _mm_store_ps(slot(i), _mm_loadu_ps(&v.x)); }
@@ -50,7 +51,7 @@ struct Side { // five live slots, separated by canaries as neighbouring node fie
     void check() const {
         for (int i = 0; i < 65536; i++) {
             const int r = i - 4096 - offset;
-            if (r >= 0 && r < 5 * 208 && r % 208 < 16) continue;
+            if (r >= 0 && r < count * 208 && r % 208 < 16) continue;
             if (page[i] != 0xA5) { violation("canary", {float(i), 0, 0, 0}); return; }
         }
     }
@@ -94,17 +95,22 @@ int main(int c, char** v) {
     const float marks[5] = {6317421, 0, 8439513, 7423721, 7543381};
     for (auto& t : templates) for (int i = 0; i < 5; i++) t.put(i, {0, i > 2 ? -4567123.f : 0, 0, (i == 1 ? t.tag : marks[i])});
 
-    Actor noctis{100, 73, 200, 37}, gladio{102, 73, 200, 0};
-    bool joined = false; Side side; side.create(6517421, misalign);
+    // --mod2: the four-lane script of mod 2.0. Members in the game's order.
+    const bool mod2 = option(c, v, "--mod2", 0) != 0, requests = option(c, v, "--requests", 1) != 0;
+    const int party = option(c, v, "--party", 15), menuAt = option(c, v, "--menu-at", 0), menuTo = option(c, v, "--menu-to", 0);
+    int player = option(c, v, "--player", 0), stale = 0, lane = 1, changeAt = -1, changeTo = 0;
+    Actor cast[4] = {{100, 73, 200, 37}, {102, 73, 200, 0}, {101, 73, 202, 0}, {99, 73, 202, 0}};
+    Actor &noctis = cast[0], &gladio = cast[1];
+    bool joined = false; Side side; side.create(6517421, misalign, mod2 ? 6 : 5);
     bool fresh = true; int phase = 0, ticks = 0, commands = 0, challenges = 0, switchAt = -1, reloadAt = reload * 10;
     float moveX = 0, moveY = 0, moveZ = 0; double moved = 0;
     for (int n = 0; n < seconds * 10; n++) {
-        Actor& own = joined ? gladio : noctis; Actor& puppet = joined ? noctis : gladio;
+        Actor& own = mod2 ? cast[player] : joined ? gladio : noctis; Actor& puppet = mod2 ? cast[lane] : joined ? noctis : gladio;
         if (switchAt >= 0) { // the role change stops the old loop for a while
             if (n < switchAt) { Sleep(100); continue; }
             switchAt = -1; joined = true; side.check(); side.destroy(); side.create(6617421, misalign); phase = 0; fresh = true; printf("SWITCHED\n"); continue;
         }
-        if (reloadAt && n == reloadAt) { side.check(); side.destroy(); printf("RELOAD\n"); Sleep(1500); side.create(joined ? 6617421 : 6517421, misalign); fresh = true; }
+        if (reloadAt && n == reloadAt) { side.check(); side.destroy(); printf("RELOAD\n"); Sleep(1500); side.create(joined ? 6617421 : 6517421, misalign, mod2 ? 6 : 5); fresh = true; }
         const bool fighting = battle && n >= battle * 10 && n < battle * 10 + 20;
         const Vec in = side.get(4);
         if (!fresh && (in.w != 7543381.f + (phase ^ 1) || !(in.x * in.x + in.z * in.z <= 0.8111f))) violation("inbox", in);
@@ -113,9 +119,23 @@ int main(int c, char** v) {
         side.put(2, {0, float(own.yaw), 0, 8439513.f + phase});
         side.put(3, {in.x, in.y, in.z, 7423721.f + phase});
         side.put(4, {0, -4567123, 0, 7543381.f + phase});
+        if (mod2) side.put(5, {2, float(party), float(1 << player | 16 * (lane + 1)), 6817421.f + phase});
         ticks++; fresh = false;
         moveX = moveY = moveZ = 0; bool push = false;
-        if (in.y == 999999) { if (joined) violation("late join", in); else switchAt = n + 20; }
+        if (lane != player) stale = 0;
+        const int code = mod2 && in.y >= 999900 && in.y < 999920 ? int(in.y) - 999900 : -1;
+        int nextLane = lane;
+        if (code >= 10) { if (code < 14) nextLane = code - 10; else violation("lane", in); }
+        else if (code >= 0) {
+            const int to = code % 5; const bool direct = code >= 5;
+            if (to > 3 || !(party >> to & 1)) violation("change", in);
+            else if (!fighting && to != player && changeAt < 0 && (direct || requests)) { changeTo = to; changeAt = n + (direct ? 5 : 15); }
+            printf("ASK %s %d\n", direct ? "direct" : "request", to);
+        }
+        if (menuAt && n == menuAt * 10) { changeTo = menuTo; changeAt = n; } // the game's own character menu
+        if (code >= 0) {}
+        else if (in.y == 999999) { if (joined) violation("late join", in); else switchAt = n + 20; }
+        else if (in.y > 0 && mod2 && (lane == player || !(party >> lane & 1))) { if (++stale > 1) violation("kept moving the player or nobody", in); } // the script drops these
         else if (in.y > 0 && !fighting) {
             commands++;
             const bool step = in.y >= 3 && in.y < 999997 && (in.x != 0 || in.z != 0);
@@ -129,10 +149,10 @@ int main(int c, char** v) {
         if (push) { const double w = lift * (in.y - 2); puppet.climb = w + (puppet.pushed && w * puppet.climb > 0 ? puppet.climb : 0); }
         puppet.pushed = push; moveY = float(fmax(73 - puppet.y, puppet.climb - 0.05)); puppet.climb = puppet.y + moveY <= 73.0001 ? 0 : puppet.climb - 0.1;
         FILETIME f; GetSystemTimeAsFileTime(&f);
-        printf("T %lld %d %.4f %.4f %.4f %.2f %.4f %.4f %.4f %.2f\n", ((int64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime) / 10000,
-               joined, own.x, own.y, own.z, own.yaw, puppet.x, puppet.y, puppet.z, puppet.yaw);
+        printf("T %lld %d %.4f %.4f %.4f %.2f %.4f %.4f %.4f %.2f %d %d\n", ((int64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime) / 10000,
+               joined, own.x, own.y, own.z, own.yaw, puppet.x, puppet.y, puppet.z, puppet.yaw, mod2 ? player : joined, mod2 ? lane : !joined);
         for (int frame = 0; frame < 6; frame++) { // ~60 fps
-            Sleep(16); publish(noctis, gladio);
+            Sleep(16); publish(own, puppet);
             puppet.x += moveX / 6; puppet.y += moveY / 6; puppet.z += moveZ / 6;
             moved += sqrt(moveX * moveX + moveZ * moveZ) / 6;
             if (walk && n > 130 && n < seconds * 10 - 30) { // stop near the end so both sides can settle
@@ -142,7 +162,8 @@ int main(int c, char** v) {
             if (jump && n >= jump * 10 && n < jump * 10 + 8) own.y = 73 + 1.05 * sin((n - jump * 10 + frame / 6.0) / 8 * 3.14159265);
             else if (jump) own.y = 73;
         }
-        phase ^= 1;
+        phase ^= 1; lane = nextLane;
+        if (changeAt >= 0 && n >= changeAt) { player = changeTo; changeAt = -1; printf("PLAYING %d\n", player); }
     }
     side.check();
     for (auto& t : templates) t.check();

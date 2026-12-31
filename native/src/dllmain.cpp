@@ -15,6 +15,7 @@ lt::Bridge bridge;   // static on purpose, see Bridge
 lt::Link link_;
 lt::Lobby lobby;
 bool allowed, jumps = true, turns = true, trace; // trace: write every update to the log, see trace.h
+int prefer = lt::Roster::Unknown; // Character= in the ini: whom to play when a session starts
 HANDLE session;      // the bridge thread while a session runs
 
 bool besidePath(const wchar_t* name, wchar_t* out) { return swprintf(out, MAX_PATH, L"%ls%ls", folder, name) > 0; }
@@ -48,7 +49,7 @@ bool supportedGame() {
 }
 
 void startLink(bool join) {
-    link_.motion.jumps = jumps; link_.motion.turns = turns;
+    bridge.prefer = prefer; link_.motion.jumps = jumps; link_.motion.turns = turns;
     bridge.start(join ? lt::Mode::Join : lt::Mode::Host, &link_, trace);
 }
 DWORD WINAPI bridgeThread(void*) { bridge.run(); return 0; }
@@ -66,6 +67,8 @@ DWORD WINAPI work(void*) {
     logFile = _wfopen(path, L"w");
     log("Lucis Together native 2.0-alpha4, protocol LT19, mode %s", mode);
     const char* problem = "";
+    char who[16]; iniText(ini, L"Character", who, sizeof who);
+    for (int c = 0; c < 4; c++) if (!_stricmp(who, Roster::name(c))) prefer = c;
     jumps = GetPrivateProfileIntW(L"LucisTogether", L"Jumps", 1, ini) != 0; turns = GetPrivateProfileIntW(L"LucisTogether", L"Turns", 1, ini) != 0;
     trace = GetPrivateProfileIntW(L"LucisTogether", L"Trace", 0, ini) != 0;
     const bool second = GetPrivateProfileIntW(L"LucisTogether", L"SecondCopy", 0, ini) != 0;
@@ -81,11 +84,11 @@ DWORD WINAPI work(void*) {
     else { AddVectoredExceptionHandler(1, onFault); timeBeginPeriod(1); }
     if (window) { allowed = !problem[0]; lobby.run(self, problem, second); return 0; }
 
-    if (!_stricmp(mode, "probe") || !_stricmp(mode, "demo") || !_stricmp(mode, "moves")) {
-        bridge.start(!_stricmp(mode, "demo") ? Mode::Demo : !_stricmp(mode, "moves") ? Mode::Moves : Mode::Probe, nullptr, trace); bridge.run(); return 0;
+    if (!_stricmp(mode, "probe") || !_stricmp(mode, "demo") || !_stricmp(mode, "moves") || !_stricmp(mode, "swap")) {
+        bridge.start(!_stricmp(mode, "demo") ? Mode::Demo : !_stricmp(mode, "moves") ? Mode::Moves : !_stricmp(mode, "swap") ? Mode::Swap : Mode::Probe, nullptr, trace); bridge.run(); return 0;
     }
     const bool join = !_stricmp(mode, "join");
-    if (!join && _stricmp(mode, "host")) { log("STOP: Mode must be lobby, probe, demo, moves, host, join or off"); return 0; }
+    if (!join && _stricmp(mode, "host")) { log("STOP: Mode must be lobby, probe, demo, moves, swap, host, join or off"); return 0; }
     uint32_t ip = 0; uint8_t key[16];
     if (!decodeInvite(invite, ip, key)) {
         in_addr a{};
@@ -140,7 +143,7 @@ bool lt::beginSession(bool join, const char* invite, char* error, int size) {
 }
 void lt::endSession() {
     if (!session) return;
-    bridge.stop();
+    bridge.stop(); lt::roster.end();
     WaitForSingleObject(session, INFINITE);                     // every bridge loop checks stop within a scan
     CloseHandle(session); session = nullptr;
     link_.close(); log("Disconnected");
