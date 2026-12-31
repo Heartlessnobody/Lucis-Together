@@ -115,6 +115,7 @@ public:
     static constexpr int Fresh = 400, Keep = 1200; // release the companion only after Keep
     Pose other{}; bool valid{};
     const char* gait = "Idle"; char away[96]{};
+    bool jumps = true, turns = true;           // Jumps=0 and Turns=0 in the ini switch these off
     float kick = 0.25f;                        // upward command for a one-unit jump
     enum Air { Follow, Coast, Straight } air = Follow; // horizontal control in flight; the others are for Mode=moves
     bool connected(int64_t now) const { return valid && now - last < Fresh; }
@@ -152,7 +153,7 @@ public:
         if (prior && prior[1] > 0 && prior[1] < Face) { x -= prior[0]; z -= prior[2]; }
         const float distance = std::sqrt(x * x + z * z);
         const float scale = distance < 0.085f ? 0.f : std::fmin(1.f, 0.9f / distance);
-        if (leap > 0 && flight < 0) {
+        if (leap > 0 && flight < 0 && jumps) {
             goal = leap; leap = top = 0; lowered = 0; flight = now; ground = replica.a[1];
             gait = "Air"; still = 0; lastYaw = NAN;
             const float side = air == Straight ? 0 : scale;
@@ -172,7 +173,7 @@ public:
         gait = "Idle";
         const float yaw = wrap(other.a[4]);
         if (++still >= 3 && (std::isnan(lastYaw) || std::fabs(wrap(yaw - lastYaw)) >= 6)) { lastYaw = yaw; turning = Turn; }
-        if (still >= 3 && turning > 0) {
+        if (still >= 3 && turning > 0 && turns) {
             turning--;
             const double angle = yaw * Pi / 180;
             return give(out, 0.5f * float(std::sin(angle)), Face, 0.5f * float(std::cos(angle)));

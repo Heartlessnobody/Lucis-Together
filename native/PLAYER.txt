@@ -1,0 +1,111 @@
+LUCIS TOGETHER 2.0 ALPHA - two-player test for Final Fantasy XV
+
+One player is Noctis (host). The other is Gladio (joins).
+Both players install the same files from this ZIP.
+
+WHAT WORKS
+  You see each other walk, run, stop, turn and jump.
+WHAT DOES NOT
+  Fights, enemies, quests, items and saves are not shared.
+  You must stay near each other: about 12 metres apart at most.
+
+YOU BOTH NEED
+  - Final Fantasy XV Windows Edition on Steam, up to date
+  - Flagrum 1.6.5, the FFXV mod manager
+  - A spare save on foot with Noctis and Gladio, outside combat, in an
+    open flat place. Pick the same place on both PCs. The Hammerhead
+    forecourt works.
+  - Windowed or borderless display mode. Fullscreen hides the lobby.
+
+
+1. INSTALL (both players)
+
+  a. Close FFXV.
+  b. In Flagrum, install LucisTogether-1.9.1.fmod and enable it. If you
+     have an older Lucis Together mod, disable it.
+  c. Copy dinput8.dll into the game folder, next to ffxv_s.exe.
+     In Steam: right-click the game > Manage > Browse local files.
+     If a dinput8.dll is already there, stop. It belongs to another mod.
+  d. Do not run the old LucisTogether.exe.
+
+
+2. CONNECT YOUR PCs
+
+  Same home network: nothing to do. Go to step 3.
+
+  Different homes: use Tailscale, a free private network.
+  a. Both players install it from tailscale.com and sign in, each with
+     their own account.
+  b. The host opens the Machines page at login.tailscale.com, clicks
+     "..." next to their PC, then Share, and sends the link to the friend.
+  c. The friend opens the link and accepts.
+  Do not open ports on your router.
+
+
+3. PLAY
+
+  a. Start the game with Launch Game in Flagrum. If that shows an API
+     error, use the shortcut described at the end of this file.
+     Load the spare save. The Lucis Together lobby opens over the game.
+     F8 opens and closes it.
+  b. HOST: pick your network in the list. At home, pick your Wi-Fi or
+     Ethernet. With Tailscale, pick the address that starts with 100.
+     Click Host, then Copy invite. Send the code to your friend privately.
+  c. FRIEND: paste the code and click Join. Click back into the game.
+     Changing to Gladio takes up to 20 seconds.
+  d. Walk close to each other. The panel at the top left should say
+     "Movement linked" on both PCs.
+
+  If Windows asks about FFXV and the network, click Allow. The host
+  needs this.
+
+  After Disconnect, the host clicks Host again and sends a new code.
+  The friend stays Gladio until the game restarts, and can join again.
+
+
+4. STOP AND REMOVE
+
+  Close the game WITHOUT saving. To remove everything, delete dinput8.dll
+  and the LucisTogether files from the game folder, and disable the mod
+  in Flagrum.
+
+
+IF SOMETHING GOES WRONG
+
+  No lobby
+      Click into the game and press F8. Use borderless mode. Check that
+      dinput8.dll is next to ffxv_s.exe.
+  "Unsupported game build"
+      Update the game in Steam, or verify its files there.
+  "No script data"
+      The mod is not loaded. Check that it is enabled in Flagrum and that
+      you started the game from Flagrum or with the shortcut below.
+  Launch Game in Flagrum shows an API error, or the mod does not load
+      Make a shortcut that starts the game with your mods:
+      1. Open Flagrum. In Task Manager, right-click Flagrum and choose
+         Open file location. You should see Flagrum.exe.
+      2. Right-click Flagrum.exe and create a shortcut on the desktop.
+      3. Right-click the shortcut > Properties. At the end of Target, after
+         any closing quote, add a space and --launch
+         Example:  "C:\Your folder\Flagrum.exe" --launch
+         Leave "Start in" as the folder that holds Flagrum.exe.
+      4. Close Flagrum and the game. From now on start the game with this
+         shortcut. The mod must stay enabled in Flagrum.
+  "Waiting for player packets" or "Waiting for host packets"
+      Your PCs cannot reach each other. Check the network the host picked.
+      On the host's PC, open Windows Security > Firewall > Allow an app,
+      and allow FFXV (ffxv_s.exe). With Tailscale, tick Public as well as
+      Private if Private alone does not help.
+  "Move closer"
+      Walk towards each other. The panel shows the distance.
+  Jumps or turns look wrong
+      Make a text file named LucisTogether.ini next to dinput8.dll with:
+          [LucisTogether]
+          Jumps=0
+          Turns=0
+      Restart the game.
+  Your antivirus reports a file
+      Stop. Do not turn protection off. Send Josh the name it shows.
+
+After a test, please both send Josh LucisTogether.log from the game
+folder. It holds positions and timings, not your invite code.

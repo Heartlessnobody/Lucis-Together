@@ -11,7 +11,7 @@
 #
 #   1 create the enemy at the command position      3 remove it
 #   2 raise the remote damage taken to X            8 move it to the command position
-#   4 to 7 move Noctis, Gladio, Ignis or Prompto there, unless the player is that one
+#   4 to 7 move Noctis, Gladio, Prompto or Ignis there, unless the player is that one
 #
 # Command 2 carries a running total, so repeating or losing one does no harm.
 $enemyEntry='character/es/es00/entry/es00_000_1sword.ebex'
@@ -128,10 +128,9 @@ Connect-Pins $enemy get_ $remove actor_
 Connect-Pins $removable true_ $remove in_
 # 4 to 7: companions
 $fightPulls=@()
-$members='actorNoctisPin_','actorGladiolusPin_','actorIgnisPin_','actorPromptoPin_'
 foreach($i in 0..3){
-  $here=New-ActorCheck $members[$i] $true
-  $played=New-ActorCheck $members[$i]
+  $here=New-Branch $inParty[$i] resultPin_
+  $played=New-Branch $isPlayer[$i] resultPin_
   $pull=New-FightMove $party $members[$i]
   Connect-Pins $fightTests[3+$i] true_ $here in_
   Connect-Pins $here true_ $played in_
@@ -157,16 +156,9 @@ function New-FightPhase($phase){
     Connect-Pins $taken get_ $join z_
     Connect-Pins (New-Constant (7121521+$phase)) out_ $join w_
     $state=New-VectorWrite $join out_ $fightState
-    if($live){
-      $axes=New-TestNode "$framework.Variable.Conversion.SequenceConversionVectorToFloat" ''
-      $spot=New-TestNode "$framework.Variable.Conversion.SequenceConversionFloatToVector" ''
-      Connect-Pins $enemyPosition vector_ $axes v_
-      foreach($axis in 'x_','y_','z_'){Connect-Pins $axes $axis $spot $axis}
-      Connect-Pins (New-Constant (7221637+$phase)) out_ $spot w_
-      $place=New-VectorWrite $spot out_ $fightPlace
-    }
+    if($live){$place=New-TaggedWrite $enemyPosition $fightPlace (7221637+$phase)}
     else{
-      $nowhere=New-TestNode "$framework.Variable.SequenceConstVector" ('<value_ type="float4">0,0,0,'+(7221637+$phase)+'</value_>')
+      $nowhere=New-ConstVector 0 0 0 (7221637+$phase)
       $place=New-VectorWrite $nowhere out_ $fightPlace
     }
     Connect-Pins $state out_ $place in_
@@ -177,10 +169,11 @@ function New-FightPhase($phase){
   Connect-Pins $most.read out_ $done[0].state in_
   Connect-Pins $exists false_ $done[1].state in_
   # Take the command, then clear both inboxes before anything runs.
-  $takeSpot=New-VectorWrite $fightSpot get_ $doSpot
-  $takeCommand=New-VectorWrite $fightCommand get_ $doCommand
-  $emptySpot=New-TestNode "$framework.Variable.SequenceConstVector" ('<value_ type="float4">0,-4567123,0,'+(7321843+$phase)+'</value_>')
-  $emptyCommand=New-TestNode "$framework.Variable.SequenceConstVector" ('<value_ type="float4">0,-4567123,0,'+(7331957+$phase)+'</value_>')
+  # The copies carry no tag, so the DLL can only ever find the inboxes.
+  $takeSpot=New-TaggedWrite $fightSpot $doSpot 0 get_
+  $takeCommand=New-TaggedWrite $fightCommand $doCommand 0 get_
+  $emptySpot=New-ConstVector 0 -4567123 0 (7321843+$phase)
+  $emptyCommand=New-ConstVector 0 -4567123 0 (7331957+$phase)
   $clearSpot=New-VectorWrite $emptySpot out_ $fightSpot
   $clearCommand=New-VectorWrite $emptyCommand out_ $fightCommand
   foreach($path in $done){Connect-Pins $path.place out_ $takeSpot in_}
