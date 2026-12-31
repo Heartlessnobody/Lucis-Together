@@ -8,7 +8,7 @@ Tested in the real game (Steam build 6575095) with a scripted second player on t
 
 1. Close FFXV. Enable the 1.9.1 mod or mod 2.0 in Flagrum, not both. Do not run `LucisTogether.exe`.
 2. Copy `dinput8.dll` into the folder that holds `ffxv_s.exe`. If another `dinput8.dll` is already there, stop: it belongs to a different mod.
-3. Launch the game as usual, in windowed or borderless mode, and load a spare save with Noctis and Gladio. The co-op menu opens over the game. **F10** or the tray icon opens it again.
+3. Launch the game as usual, in windowed or borderless mode, and load a spare save with Noctis and Gladio. A hint at the top right names the key for the co-op menu. **F10** or the tray icon opens it.
 4. Enter your name if you like. One player chooses **Host a session**, then **Copy invite**, and sends it privately. The other copies it and chooses **Join a friend**. If Windows Firewall asks about FFXV on the host, allow it on private networks only.
 
 To remove it, close the game and delete `dinput8.dll` and the `LucisTogether*` files beside it. The file has that name because Windows looks in the game folder first when FFXV asks for DirectInput. The DLL passes the game's request on to Windows' own copy.
@@ -27,7 +27,7 @@ To remove it, close the game and delete `dinput8.dll` and the `LucisTogether*` f
 
 ## Swapping characters (mod 2.0)
 
-- The lobby's party row shows who plays whom. Choose a free character to take them, at any time outside battle. Changing character in the game's own menu works too.
+- The lobby's party row shows who plays whom. Your friend keeps their character there while the signal is gone. Choose a free character to take them, at any time outside battle. Changing character in the game's own menu works too.
 - The host starts as whoever the save has, and the joiner as Gladiolus. `Character=` in the ini picks another one.
 - Two players never keep the same character. If both want one, the joiner gives way. If you take your friend's character in the game's menu, you are switched back.
 - The companion that stands in for your friend is always the character your friend plays, so that character must be in your party too.
@@ -72,7 +72,9 @@ The script starts the battle by filling the encounter gauge. It also makes a bat
 
 Three live tests on one PC as Noctis passed every step up to then: the enemy appears, takes hits, follows a friend's damage, joins the battle area and can be defeated, the whole party fights, a companion can be placed during battle, and battle mode ends afterwards. But the enemy only walked up to the player and never attacked.
 
-The likely reason is how it was made. The game's own scripts make fight enemies with `SequenceActionSCActorCreate`, which gives them a team and a battle role. The mod used the plain `SequenceActionActorCreate`. It now uses the first, and the second only if that fails. The script also reports the party's health, and `Mode=fight` fails when nobody is hurt within 40 seconds. If the enemy hurts nobody for 15 seconds, the DLL points it at the player. This and the steering above pass in the stand-in game, which has no real AI, and have not run in FFXV yet.
+The likely reason was how it was made. The game's own scripts make fight enemies with `SequenceActionSCActorCreate`, which gives them a team and a battle role. The mod now uses that, and the plain `SequenceActionActorCreate` only if it fails.
+
+In the next live test (one PC, alpha 6 base) the enemy attacked: six hits of 56 to 63 health on Noctis. The first came late, after the DLL had pointed the enemy at the player. Moving it in small steps worked. Telling it to go for Gladiolus did not: it kept Noctis for 5 seconds. The script now lets go of the old target first, which has not run in the game yet. If the guest's enemy still keeps its own target, the steps alone keep the copies together. A tip that pauses the game also cost up to a minute, because the DLL searched all memory again. It now watches the known values and goes on when they change. No test with two real games has been run.
 
 Only the enemy that F9 creates is shared. Ordinary enemies are separate in each game. The script can list those of the current battle (`Mode=fight` logs them), and the plan is to let the host share them and have the guest's game make copies by their character numbers. Scripted bosses need both games at the same point of the story.
 
@@ -91,10 +93,12 @@ Loading as `dinput8.dll` follows FFXV Native Environment Editor, which documents
 
 Mod 2.0 has four ways to change character. The DLL tries them in this order and moves on if the game ignores a change or puts the old character back. The log names the way of every change.
 
-1. **Party change.** A new party with the character in the first place, then `ChangePlayer`. FFXV's multiplayer mode plays Gladiolus this way (`level/dlc/multi/template/change_player_character`), but with him alone. The mod names all four, so it needs all four present, or the DLL goes straight to the direct change. In a live test Ignis and Gladiolus took 0.3 s and stayed, and Gladiolus walked out of Hammerhead and fought with his own greatsword, with all four still in the party. He did not visibly jump. It changes the party itself, so use a spare save and do not save. Changing back to Noctis this way, the end of a battle, and hosting or joining with it have not run in the real game yet.
+1. **Party change.** A new party with the character in the first place, then `ChangePlayer`. FFXV's multiplayer mode plays Gladiolus this way (`level/dlc/multi/template/change_player_character`), but with him alone. The mod names all four, so it needs all four present, or the DLL goes straight to the direct change. In a live test Ignis and Gladiolus took 0.3 s and stayed, and Gladiolus walked out of Hammerhead and fought with his own greatsword, with all four still in the party. He did not visibly jump. In the check of alpha 6 it also worked while hosting (Ignis and back to Noctis, who jumped afterwards) and joining (Gladiolus, from inside Hammerhead to about 250 units out, still controlled after a fight). It changes the party itself, so use a spare save and do not save.
 2. **Direct change.** Only hands over control, as 1.9.1 does. It took 0.2 s and stayed in every live test, but this character cannot jump or attack, and stopped answering outside Hammerhead when changed inside it. If a direction is held for 1.5 seconds and the character does not move, the DLL takes the same character again.
 3. **Game switch.** The script event `WS_BUDDY_CHANGE_PLAYER`, which one of the game's quests uses. The game accepts it and puts Noctis back 1.4 s later, even with the game's own player changes locked. Seen twice.
 4. **Full change.** The direct change, then the same event. It did nothing in the same two tests.
+
+The mod leaves the game's own on/off setting for character changes alone. FFXV's story scripts turn it off for parts of most chapters. Alpha 6 and earlier turned it on whenever the player went back to Noctis, and off for everyone else, which did not stop the game switch from being undone.
 
 If the game undoes three changes in a row, the DLL gives up and says so. `Way=` in the settings (or `LiveTest.ps1 -Way party`) allows only one way, for tests.
 

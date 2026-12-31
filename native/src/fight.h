@@ -18,7 +18,7 @@ class Fight {
     static constexpr int LoadWait = 12000, Tries = 3;
     static constexpr float Range = 40, Stray = 10, Step = 1.2f, Apart = 1, Close = .4f, Lost = 8;
     FightMsg mine_{}, other_{};
-    int64_t heard_ = -10000, asked_ = -100000, moved_{}, pushed_{}, aimedAt_{}, hit_{}; int tries_{}; uint8_t aimed_{}; bool steering_{}; bool askSeen_{}; uint8_t asksDone_{};
+    int64_t heard_ = -10000, asked_ = -100000, moved_{}, pushed_{}, aimedAt_{}, hit_{}; int tries_{}, aims_{}; uint8_t aimed_{}; bool steering_{}; bool askSeen_{}; uint8_t asksDone_{};
     double raw_{}, healed_{}; bool cleared_{}; char text_[96]{};
     static float flat(const float a[3], const float b[3]) { const float x = a[0] - b[0], z = a[2] - b[2]; return std::sqrt(x * x + z * z); }
     static void toward(const float from[3], const float to[3], float out[3]) {
@@ -28,14 +28,14 @@ class Fight {
     void begin(uint32_t round, const float place[3]) {
         const uint8_t asks = mine_.asks; mine_ = FightMsg{}; mine_.asks = asks;
         mine_.round = round; mine_.stage = FightMsg::Loading; std::memcpy(mine_.place, place, 12);
-        raw_ = healed_ = 0; tries_ = 0; asked_ = -100000; cleared_ = steering_ = false; aimed_ = 0; aimedAt_ = pushed_ = hit_ = 0; say("Getting the enemy ready");
+        raw_ = healed_ = 0; tries_ = 0; asked_ = -100000; cleared_ = steering_ = false; aimed_ = 0; aims_ = 0; aimedAt_ = pushed_ = hit_ = 0; say("Getting the enemy ready");
     }
     void say(const char* s) { snprintf(text_, sizeof text_, "%s", s); }
     bool same(int64_t now) const { return now - heard_ < 1200 && other_.round == mine_.round; }
     // The friend's damage, in units of this game's enemy.
     double theirs() const {
         if (other_.round != mine_.round || !(other_.most > 0) || !(mine_.most > 0)) return 0;
-        return std::ceil(double(other_.dealt) * mine_.most / other_.most - 1e-3);
+        return std::fmax(0., std::ceil(double(other_.dealt) * mine_.most / other_.most - 1e-3));
     }
 public:
     bool host = true;
@@ -131,8 +131,10 @@ public:
         // Each game plays its own copy of the enemy. The guest's goes for whom the host's goes for, so
         // both walk and attack alike, and small steps close the distance that is left.
         if (host || !same(now) || other_.stage != FightMsg::Alive) return false;
-        if (other_.target && other_.target != v.target && now - aimedAt_ > (other_.target != aimed_ ? 400 : 1000)) {
-            aimed_ = other_.target; aimedAt_ = now; return order(12, aimed_);
+        // It may keep its own target for a while, so ask less often after three tries. The steps below still work.
+        if (other_.target == v.target) aims_ = 0;
+        if (other_.target && other_.target != v.target && now - aimedAt_ > (other_.target != aimed_ ? 400 : aims_ < 3 ? 1000 : 5000)) {
+            aims_ = other_.target == aimed_ ? aims_ + 1 : 1; aimed_ = other_.target; aimedAt_ = now; return order(12, aimed_);
         }
         const float apart_ = apart();
         steering_ = apart_ > (steering_ ? Close : Apart) && std::fabs(v.enemy[1] - other_.enemy[1]) < 3;

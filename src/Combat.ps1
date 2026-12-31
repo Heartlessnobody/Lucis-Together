@@ -297,6 +297,8 @@ $targetable=New-EnemyCheck
 Connect-Pins $fightTests[11] true_ $targetable in_
 $whom=New-FloatTest $none out_ $order x_ $equal
 Connect-Pins $targetable true_ $whom in_
+# In the real game a later target did not replace the first within 5 s. So let go of it first.
+Connect-Pins $whom true_ $provoke inReset_
 Connect-Pins $whom true_ $provoke inSet_
 $from=$whom
 $fightAims=@(foreach($i in 0..3){
@@ -306,6 +308,7 @@ $fightAims=@(foreach($i in 0..3){
   Connect-Pins $is true_ $here in_
   $aim=New-ForceTarget
   Connect-Pins $party $members[$i] $aim inTargets_
+  Connect-Pins $here true_ $aim inReset_
   Connect-Pins $here true_ $aim inSet_
   $from=$is
   @{here=$here;aim=$aim;member=$members[$i]}

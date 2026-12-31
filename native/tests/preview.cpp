@@ -22,6 +22,7 @@ static void shot(const wchar_t* name) {
     DeleteObject(b); DeleteDC(dc); ReleaseDC(nullptr, s); wprintf(L"%ls\n", name);
 }
 static HWND window() { return FindWindowW(L"LucisTogetherLobby", L"Lucis Together"); }
+static HWND hint() { return FindWindowW(L"LucisTogetherLobby", L"Lucis Together status"); }
 static void click(int x, int y) {
     const HWND w = window(); RECT r; GetClientRect(w, &r); const float s = float(r.right) / float(r.right) * float(r.bottom) / 720; // menu units
     SendMessageW(w, WM_LBUTTONUP, 0, MAKELPARAM(int(float(x) * s), int(float(y) * s)));
@@ -36,8 +37,10 @@ int wmain(int c, wchar_t** v) {
     game = CreateWindowExW(0, L"Preview", L"FFXV", WS_POPUP | WS_VISIBLE, 0, 0, h * 16 / 9, h, nullptr, nullptr, nullptr, nullptr);
     SetForegroundWindow(game); pump(300);
     CreateThread(nullptr, 0, [](void*) -> DWORD { lobby.run(GetModuleHandleW(nullptr), "", true, L"C:\\none\\none.ini"); return 0; }, nullptr, 0, nullptr);
-    for (int i = 0; i < 50 && !(window() && IsWindowVisible(window())); i++) { SetForegroundWindow(game); if (i % 5 == 4) { SetCursorPos(30, h - 30); mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0); mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0); } pump(200); }
-    if (!window() || !IsWindowVisible(window())) { puts("lobby did not open"); return 1; }
+    for (int i = 0; i < 50 && !(hint() && IsWindowVisible(hint())); i++) { SetForegroundWindow(game); if (i % 5 == 4) { SetCursorPos(30, h - 30); mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0); mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0); } pump(200); }
+    if (!hint() || !IsWindowVisible(hint())) { puts("the hint did not show"); return 1; }
+    shot(L"0-hint"); toggle(); pump(300);
+    if (!IsWindowVisible(window())) { puts("lobby did not open"); return 1; }
     SetWindowTextW(GetDlgItem(window(), 12), L"Josh"); shot(L"1-start");
     SetWindowTextW(GetDlgItem(window(), 10), L"LT9-192.168"); click(200, 187); shot(L"2-bad-invite"); click(640, 402);
     View a; a.state = State::Waiting; status.set(a); click(200, 156); shot(L"3-host-waiting");

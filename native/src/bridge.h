@@ -98,8 +98,9 @@ class Bridge {
     bool scan() {
         slotCount_ = 0;
         const int64_t begin = now();
-        const uint64_t total = walkMemory(buffer_, Chunk, stop_, [this](uint8_t* from, size_t size) {
-            beat(); const int before = slotCount_;
+        halt_ = false;
+        const uint64_t total = walkMemory(buffer_, Chunk, halt_, [this](uint8_t* from, size_t size) {
+            beat(); if (stop_ || woke()) halt_ = true; const int before = slotCount_;
             candidates(size, from);
             // A vector on a chunk seam is seen twice. Keep one.
             if (before && slotCount_ > before && slots_[before].at == slots_[before - 1].at)
@@ -128,7 +129,7 @@ class Bridge {
     // Compiled templates carry the same tags but never change phase.
     bool confirm() {
         for (int i = 0; i < 200 && !stop_; i++) {
-            Sleep(10); beat();
+            Sleep(10); beat(); if (woke()) return false;
             int kept = 0;
             for (int j = 0; j < slotCount_; j++) if (slots_[j].sample()) { if (kept != j) slots_[kept] = slots_[j]; kept++; }
             slotCount_ = kept;
@@ -703,10 +704,20 @@ class Bridge {
         else log("tick=%d own=%.3f,%.3f,%.3f companion=%.3f,%.3f,%.3f%s verified=%d moves=%d missed=%d", seq_, me.a[0], me.a[1], me.a[2],
             replica.a[0], replica.a[1], replica.a[2], me.battle ? " BATTLE" : "", verified_, commands_, misses_);
     }
-    void follow() {
+    // A tip or a menu stops the script and leaves its values in place. A scan of the whole game
+    // takes about ten seconds, so watch the known ones and go on as soon as they change again.
+    std::atomic<bool> halt_; bool asleep_, awake_; int sleptPhase_, stirs_;
+    bool woke() {
+        if (!asleep_ || awake_) return awake_;
+        if (!pos_.sample() || !rot_.sample() || !own_.sample() || !inbox_.sample() || (haveFight_ && !foe_[0].sample())) { asleep_ = false; return false; }
+        if (pos_.phase != sleptPhase_) { sleptPhase_ = pos_.phase; stirs_++; }
+        return awake_ = stirs_ > 1;
+    }
+    void follow(bool resumed = false) {
         int last = -1; int64_t changed = now();
         const float tag = own_.tag;
-        haveFight_ = posed_ = false;
+        posed_ = false; if (!resumed) haveFight_ = false; else fightSeen_ = changed;
+        asleep_ = awake_ = false;
         while (!stop_ && now() - changed < 2500) {
             fightPoll();
             if (!pos_.sample() || !rot_.sample()) break;
@@ -720,6 +731,7 @@ class Bridge {
         ready_ = havePending_ = false;
         if (stop_) return;
         if (ownTag_ == tag) { if (last_.ms) beat(); else wait(State::Stopped); }
+        asleep_ = ownTag_ == tag && haveFight_; sleptPhase_ = last; stirs_ = 0;
         log("Script vectors stopped updating. Searching again.");
     }
 public:
@@ -733,7 +745,7 @@ public:
         mode_ = mode; link_ = link; demo_ = Motion{}; roam_ = Roam{}; canPlace_ = facing_ = false; chain_ = short_ = false; previous_ = -1000; lastReport_ = 0; ownTag_ = TagHost;
         ready_ = havePending_ = wasLinked_ = wasBattle_ = placed_ = wasAway_ = false; last_ = Pose{}; beatAt_ = stalledAt_ = 0;
         seq_ = refresh_ = verified_ = commands_ = misses_ = demoStart_ = 0; stop_ = false;
-        haveFight_ = posed_ = false; fightKey_ = false; fightPeers_ = 0; fightAt_ = fightReport_ = toldAt_ = 0; stageSeen_ = 0;
+        asleep_ = awake_ = false; haveFight_ = posed_ = false; fightKey_ = false; fightPeers_ = 0; fightAt_ = fightReport_ = toldAt_ = 0; stageSeen_ = 0;
         fight_.reset(mode != Mode::Join); trial_ = 0; trialAt_ = trialNext_ = trialSeen_ = engageAt_ = battleAt_ = hurtAt_ = 0; hurt_ = teamSeen_ = mineSeen_ = mineHurt_ = 0; hurts_ = 0; forced_ = hurtTold_ = false; motion_ = hitMotion_ = 0; motions_ = 0; aim_ = 0; surveyNext_ = 0; surveySize_ = -1; surveyAt_ = 0; std::memset(surveyed_, 0, sizeof surveyed_); engages_ = calms_ = 0; calmAt_ = 0; wasBattling_ = begun_ = false; partner_ = FightMsg{}; told_[0] = 0;
         wait(State::Searching);
     }
@@ -745,14 +757,15 @@ public:
     void run() {
         const int64_t began = now(); bool found = false;
         while (!stop_) {
-            if (scan() && confirm()) {
+            if (woke()) { log("The script goes on"); follow(true); pause(100); }
+            else if (scan() && !woke() && confirm()) {
                 if (stop_) break;
                 found = true; log("Live script found (%s)", modded_ ? "mod 2.0" : own_.tag == TagHost ? "Noctis" : "Gladio"); if (modded_ || own_.tag == TagHost) leave_.loaded(seq_); else leave_.joined(seq_); follow(); pause(500);
-            } else { if (!found && now() - began > 30000) wait(State::NoScript); pause(3000); }
+            } else { if (!found && now() - began > 30000) wait(State::NoScript); if (!awake_) pause(3000); }
         }
         smooth_.stop();
     }
 private:
-    void pause(int ms) { for (; ms > 0 && !stop_; ms -= 50) { Sleep(50); beat(); } }
+    void pause(int ms) { for (; ms > 0 && !stop_ && !woke(); ms -= 50) { Sleep(50); beat(); } }
 };
 } // namespace lt

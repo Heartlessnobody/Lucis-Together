@@ -31,7 +31,7 @@ class Lobby {
     std::vector<Address> addresses_; int address_{};
     const wchar_t* ini_ = L""; std::string saved_;
     char blocked_[128]{}, box_[160]{}; bool asking_{};         // box_: text of the open dialog. asking_: it offers to leave
-    View view_{}; int64_t since_{}, unsteady_{}, copiedAt_ = -9999, startedAt_{};
+    View view_{}; int64_t since_{}, unsteady_{}, copiedAt_ = -9999, startedAt_{}, openedAt_{}, hintAt_{}; int taken_{};
     std::string drawn_, shown_, lined_;                                // what the panel and the menu last showed
     float scale_ = 1, wide_ = 1280; bool open_{}, started_{}, join_{}, gladio_{}, hotkey_{}, loopback_{}, seen_{}, dirty_{};
     int focus_ = HostB; NOTIFYICONDATAW tray_{}; UINT taskbar_{};
@@ -209,6 +209,17 @@ class Lobby {
         })) drawn_ = key;
     }
 
+    // After the start: which key opens the menu.
+    void paintHint() {
+        RECT r; POINT o{0, 0}; if (!GetClientRect(game_, &r) || r.bottom < 1) return;
+        ClientToScreen(game_, &o); const float s = float(r.bottom) / 720, W = 260, H = 34;
+        char key[120]; snprintf(key, sizeof key, "hint|%ld,%ld,%ld,%ld", o.x, o.y, r.right, r.bottom);
+        if (drawn_ == key) return;
+        if (strip_.show(panel_, {o.x + r.right - int((W + 20) * s), o.y + int(24 * s)}, int(W * s), int(H * s), [&](Gdiplus::Graphics& g) {
+            ui_.begin(g, s); ui_.shade(ui_.box(0, 4, W, 26), 0x00202E5C, 0xD0202E5C, true); float x = W - 8; ui_.keycap(x, 17, menuKeyName(), "Play together", false);
+        })) drawn_ = key;
+    }
+
     // One more entry in the game's own main menu or Esc menu, under its last one.
     void paintEntry(int menu) {
         RECT r; POINT o{0, 0}, p; if (!GetClientRect(game_, &r) || r.bottom < 1) return;
@@ -382,10 +393,18 @@ class Lobby {
         if (open) {
             if (!started_) listAdapters();
             box_[0] = 0; asking_ = false; focus_ = started_ ? (join_ || view_.live ? int(BackB) : int(CopyB)) : usable(HostB) ? int(HostB) : int(JoinB); if (blocked_[0]) focus_ = BackB;
-            shown_.clear(); draw(); SetWindowPos(window_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW); ClipCursor(nullptr);
+            hintAt_ = 0; taken_ = 0; openedAt_ = now(); SetWindowPos(window_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW); ClipCursor(nullptr);
             // Allowed only while this process owns the foreground, which the key, the controller and the tray all ensure.
             SetForegroundWindow(window_); SetFocus(window_); SetTimer(window_, PadTick, 33, nullptr);
+            const int64_t had = now(); shown_.clear(); draw(); // after taking the keyboard: keys pressed meanwhile wait here instead of reaching the game
+            log("Menu open: keyboard after %d ms, drawn after %d ms", int(had - openedAt_), int(now() - openedAt_));
         } else { KillTimer(window_, PadTick); ShowWindow(window_, SW_HIDE); page_.free(); if (game_) SetForegroundWindow(game_); }
+    }
+    // A click on the game's title bar, a switch back from another app or the game itself gives the game the keyboard. Take it back.
+    void hold() {
+        if (!open_ || !game_ || IsIconic(game_) || GetForegroundWindow() != game_ || GetAsyncKeyState(VK_LBUTTON) & 0x8000) return;
+        SetForegroundWindow(window_); SetFocus(window_);
+        if (++taken_ <= 3) log("Menu took the keyboard back after %d ms", int(now() - openedAt_));
     }
     void follow() { // take over the bridge's news
         View v = status.get(); if (!started_) return;
@@ -412,15 +431,13 @@ class Lobby {
         key(focused);
         if (status.get().gladio && !gladio_) { gladio_ = true; redraw(); } // the script cannot switch back until a restart
         follow();
-        if (!seen_ && focused) { seen_ = true; show(true); }     // first launch: offer the choice once
+        if (!seen_ && focused) { seen_ = true; if (blocked_[0]) show(true); else hintAt_ = now(); } // the title screen needs the keyboard itself, so only name the key
         if (focused && !open_) controller();                     // while open, its own timer reads faster
-        const bool lobby = open_ && focused && !minimized, clear = !open_ && focused && !minimized, panel = started_ && clear && !menus.open() && !(view_.state == State::Stopped && view_.live && waited() < 60), entry = clear && menus.top() && !blocked_[0];
-        // A click on the game's title bar or a switch back from another app gives the game the keyboard. Take it back.
-        if (lobby && front == game_ && !(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) { SetForegroundWindow(window_); SetFocus(window_); }
+        const bool lobby = open_ && focused && !minimized, clear = !open_ && focused && !minimized, panel = started_ && clear && !menus.open() && !(view_.state == State::Stopped && view_.live && waited() < 60), entry = clear && menus.top() && !blocked_[0], hint = !started_ && clear && !entry && hintAt_ && now() - hintAt_ < 45000;
         if (lobby) redraw();
         if (lobby != (IsWindowVisible(window_) != 0)) ShowWindow(window_, lobby ? SW_SHOWNOACTIVATE : SW_HIDE);
-        if (panel) { paintPanel(); SetWindowPos(panel_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE); }
-        if (panel != (IsWindowVisible(panel_) != 0)) ShowWindow(panel_, panel ? SW_SHOWNOACTIVATE : SW_HIDE);
+        if (panel || hint) { if (hint) paintHint(); else paintPanel(); SetWindowPos(panel_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE); }
+        if ((panel || hint) != (IsWindowVisible(panel_) != 0)) ShowWindow(panel_, panel || hint ? SW_SHOWNOACTIVATE : SW_HIDE);
         if (entry) { paintEntry(menus.top()); SetWindowPos(entry_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE); }
         if (entry != (IsWindowVisible(entry_) != 0)) ShowWindow(entry_, entry ? SW_SHOWNOACTIVATE : SW_HIDE);
     }
@@ -448,7 +465,7 @@ class Lobby {
         if (m == taskbar_ && taskbar_ && game_) { addTray(); return 0; }
         switch (m) {
         case Draw: draw(); return 0;
-        case WM_TIMER: if (a == PadTick) { if (hotkey_) controller(); } else tick(); return 0; // hotkey_: the game or this menu is in front
+        case WM_TIMER: if (a == PadTick) { hold(); if (hotkey_) controller(); } else tick(); return 0; // hotkey_: the game or this menu is in front
         case WM_HOTKEY: if (a == Hotkey) show(!open_); else if (started_ && !open_) pressFight(); return 0;
         case WM_MOUSEMOVE: { const int h = hit(GET_X_LPARAM(b), GET_Y_LPARAM(b)); if (h != None && h != focus_ && !writing()) { focus_ = h; redraw(); } return 0; }
         case WM_LBUTTONDOWN: SetFocus(window_); redraw(); return 0;
