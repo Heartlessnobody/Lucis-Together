@@ -60,15 +60,19 @@ The desktop overlay already proved, in game, that the 1.9.1 graph's tagged vecto
 
 This needs the 2.0 mod on both PCs. **F9**, on either side, puts the same enemy in both games. F9 again calls it off. Both players must be linked, outside battle and within 40 units of each other.
 
-Each game runs its own copy of the enemy, so attacks, animations and hits stay local. Only health is shared: each side sends the running total of damage dealt in its own game, and the enemy's health is its maximum minus both totals. A lost, repeated or late packet does no harm. The game's own AI fights for the friend's character, which is brought back in one jump when it strays more than 10 units from where the friend stands. The guest's enemy follows the host's when they drift more than 5 units apart.
+Each game runs its own copy of the enemy, so animations and hits stay local. Health is shared: each side sends the running total of damage dealt in its own game, and the enemy's health is its maximum minus both totals. A lost, repeated or late packet does no harm. The game's own AI fights for the friend's character, which is brought back in one jump when it strays more than 10 units from where the friend stands. 
 
-The state travels in a second signed message (`LTC1`, 112 bytes, 10 per second) on the same socket and key. Players without it reject and ignore it. The script half is `src/Combat.ps1`. The rules are in `src/fight.h`.
+The guest's enemy goes for the same party member as the host's, so both walk and attack alike. When the two are more than 1 unit apart, the guest's is moved to the host's in small steps. In two linked stand-in games with enemies that behave differently they stay about half a unit apart. Attacks do not start at exactly the same moment yet. The script can read the enemy's last motion and play one by its number, and `Mode=fight` measures whether that works as a way to start them together.
+
+The state travels in a second signed message (`LTC2`, 124 bytes, 10 per second) on the same socket and key. Players without it reject and ignore it. The script half is `src/Combat.ps1`. The rules are in `src/fight.h`.
 
 The script starts the battle by filling the encounter gauge. It also makes a battle area with a 40 unit radius around the enemy and keeps trying to add the enemy to it. The log says how that went once the enemy is gone. The game does not end a forced battle, so the DLL asks the script to end it when the enemy is gone. In battle a companion's own AI overrides small moves, which is why it is placed instead of walked. An enemy recovers health slowly by itself, so the last hit is sent with twice its maximum health.
 
 Three live tests on one PC as Noctis passed every step up to then: the enemy appears, takes hits, follows a friend's damage, joins the battle area and can be defeated, the whole party fights, a companion can be placed during battle, and battle mode ends afterwards. But the enemy only walked up to the player and never attacked.
 
-The likely reason is how it was made. The game's own scripts make fight enemies with `SequenceActionSCActorCreate`, which gives them a team and a battle role. The mod used the plain `SequenceActionActorCreate`. It now uses the first, and the second only if that fails. The script also reports the party's health, and `Mode=fight` fails when nobody is hurt within 40 seconds. If the enemy hurts nobody for 15 seconds, the DLL points it at the player. This passes in the stand-in game, which has no real AI, and has not run in FFXV yet.
+The likely reason is how it was made. The game's own scripts make fight enemies with `SequenceActionSCActorCreate`, which gives them a team and a battle role. The mod used the plain `SequenceActionActorCreate`. It now uses the first, and the second only if that fails. The script also reports the party's health, and `Mode=fight` fails when nobody is hurt within 40 seconds. If the enemy hurts nobody for 15 seconds, the DLL points it at the player. This and the steering above pass in the stand-in game, which has no real AI, and have not run in FFXV yet.
+
+Only the enemy that F9 creates is shared. Ordinary enemies are separate in each game. The script can list those of the current battle (`Mode=fight` logs them), and the plan is to let the host share them and have the guest's game make copies by their character numbers. Scripted bosses need both games at the same point of the story.
 
 ## Routes compared
 
