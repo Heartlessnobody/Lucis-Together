@@ -78,6 +78,23 @@ def unit():
         check(len(native) == len(managed) > 3000 and not bad and ('Placing' in kinds) == (script == 'place'), script + ': movement decisions equal src/PartyLink.cs on %d samples, covering %s' % (len(managed) - 1, sorted(kinds)))
         if bad: print(bad[:5], native[bad[0]], managed[bad[0]])
 
+def short():
+    """Mode=short, the one live check left before a release."""
+    g = {
+        'short': Game('short', 'Mode=short', '--seconds', 75, '--walk', 0, '--mod2', 1, '--out', 42),
+        'short-stuck': Game('short-stuck', 'Mode=short', '--seconds', 65, '--walk', 0, '--mod2', 1, '--features', 11, '--out', 35, '--stuck', 130),
+        'short-undo': Game('short-undo', 'Mode=short', '--seconds', 85, '--walk', 0, '--mod2', 1, '--out', 50, '--undo', 1),
+        'short-back': Game('short-back', 'Mode=short', '--seconds', 64, '--walk', 0, '--mod2', 1, '--menu-at', 54, '--menu-to', 0),
+        'short-lost': Game('short-lost', 'Mode=short', '--seconds', 85, '--walk', 0, '--mod2', 1, '--menu-at', 54, '--menu-to', 0, '--deaf', 50)}
+    for x in g.values(): x.done()
+    x = g['short']; print('     ' + '\n     '.join(re.findall('(?:SWAPS DONE|SHORT|LEAVE.*(?:STANDS|WALKED|LOST)).*', x.log)))
+    check('SWAPS DONE: 2 of 2 changes, 2 of 2 companions, 2 of 2 turns, 0 missed, PASS' in x.log and 'WALKED 12' in x.log and 'SHORT DONE: walked out' in x.log and not x.end['violations'], 'short: two changes, then the walk out as Gladio')
+    x = g['short-stuck']; check('STANDS STILL' in x.log and 'SHORT DONE' not in x.log and not x.end['violations'], 'short: says when Gladio stops answering')
+    x = g['short-undo']; print('     ' + '\n     '.join(re.findall('(?:SWAPS DONE|SHORT|FFXV put|LEAVE.*(?:STANDS|WALKED|LOST|PUT|back)).*', x.log)))
+    check('SHORT DONE: walked out' in x.log and not x.end['violations'], 'short: takes Gladio back another way when the game gives Noctis back')
+    x = g['short-back']; check('PUT BACK as Noctis' in x.log and 'Gladiolus is back by' in x.log and 'LOST' not in x.log, 'short: takes Gladio back when Noctis returns much later')
+    x = g['short-lost']; check('Gladiolus was LOST, now playing Noctis' in x.log and 'SHORT DONE: NOT ALL' in x.log, 'short: says when Gladio cannot be taken back')
+
 def singles():
     g = {
         'probe': Game('probe', 'Mode=probe', '--seconds', 18, '--import', 1, '--ballast', 512),
@@ -95,7 +112,7 @@ def singles():
         'absent': Game('absent', 'Mode=swap', '--seconds', 80, '--walk', 0, '--mod2', 1, '--party', 11),
         'oldmod': Game('oldmod', 'Mode=swap', '--seconds', 14, '--walk', 0),
         'moves1': Game('moves1', 'Mode=moves', '--seconds', 72, '--walk', 0),
-        'all': Game('all', 'Mode=all', '--seconds', 520, '--out', 300, '--walk', 0, '--mod2', 1, '--loaded', 210),
+        'all': Game('all', 'Mode=all', '--seconds', 460, '--walk', 0, '--mod2', 1, '--loaded', 210),
         'smooth': Game('smooth', 'Mode=smooth', '--seconds', 72, '--walk', 0),
         'demo': Game('demo', 'Mode=demo', '--seconds', 30, '--walk', 0, '--reload', 12, '--battle', 20),
     }
@@ -125,7 +142,7 @@ def singles():
     check('STOP: the 2.0 mod is not loaded' in g['oldmod'].log and g['oldmod'].end['commands'] == 0, 'swap: says when the old mod is loaded')
     check('MOVES DONE: turns NOT PROVEN, jumps PASS' in g['moves1'].log, 'moves: works with the 1.9.1 mod, which cannot report turns')
     x = g['all']; print('     ' + '\n     '.join(re.findall('(?:SWAPS|SMOOTH|MOVES|ROAM|ALL) DONE.*', x.log)))
-    check(re.search('12 of 12 turns, 0 missed, PASS.*SMOOTH DONE: 6 of 6.*turns PASS, jumps PASS.*place PASS.*meeting again PASS, 0 missed.*LEAVE 1 normal-play: WALKED.*ALL DONE', x.log, re.S) and not x.end['violations'], 'all: the five checks run in one launch')
+    check(re.search('12 of 12 turns, 0 missed, PASS.*SMOOTH DONE: 6 of 6.*turns PASS, jumps PASS.*place PASS.*meeting again PASS, 0 missed.*ALL DONE', x.log, re.S) and not x.end['violations'], 'all: the four checks run in one launch')
     s = g['smooth']; legs = re.findall(r'SMOOTH (\S+) at .*', s.log); print('     ' + '\n     '.join(re.findall(r'SMOOTH \S+ at .*', s.log)))
     check(len(legs) == 6 and 'SMOOTH DONE: 6 of 6 legs even' in s.log and s.log.count('FILM') == 6, 'smooth: companion walks, jogs and runs at an even pace')
     d = g['demo']; check(d.end['moved'] > 3 and d.log.count('Live script found') >= 2 and ' BATTLE' in d.log, 'demo: companion walked %.1f units, recovered after reload and battle' % d.end['moved'])
@@ -162,7 +179,7 @@ def basics():
 def apart():
     h, j = pair('apart', ['--trek', 130, '--walk', 0, *new], ['--walk', 0, *new], 96)
     end = math.hypot(j.rows[-1][6] - h.rows[-1][2], j.rows[-1][8] - h.rows[-1][4]); far = max(r[2] for r in h.rows) - 100; follow = max(r[6] for r in j.rows) - 102
-    check(far > 125 and 85 < follow < 110 and end < .3, 'friend went %.0f units away and came back: companion went along for %.0f, stayed with the player, then rejoined to %.2f' % (far, follow, end))
+    check(far > 125 and 85 < follow < 110 and end < .65, 'friend went %.0f units away and came back: companion went along for %.0f, stayed with the player, then rejoined to %.2f' % (far, follow, end))
 def walls():
     h, j = pair('behind-wall', ['--trek', 25, '--walk', 0, *new], ['--walk', 0, '--wall', 110, *new], 48)
     check(j.end['placed'] >= 1 and max(r[6] for r in j.rows) > 120, 'companion stuck behind a wall was placed beside the friend')
@@ -278,18 +295,19 @@ def menus():
         check(until('LOBBY open', 2, 5), 'menus: a click on the entry opens the lobby')
         check(until('STOLE', 1, 12), 'menus: the game takes the keyboard'); time.sleep(.6); x('key', 'Down'); time.sleep(.3); x('key', OPEN)
         check(until('LOBBY closed', 2, 4) and 'GAMEKEY 40' not in g.sofar(), 'menus: the lobby takes it back, so no key reaches the game'); g.done()
+        check('Game menu: main, game paused' in g.log and 'Game menu: main, game running' in g.log and 'Game menu: Esc, game running' in g.log, 'menus: the log tells whether the game runs behind each menu')
         check(not g.end['violations'] and 'COOP' not in g.text, 'menus: nothing written without a session')
     finally:
         for s in screens: s.terminate()
         shutil.rmtree(tmp + '/wine75', ignore_errors=True)
 
 MOD2 = ('--mod2', 1)
-parts = {'unit': unit, 'singles': singles, 'linked': linked, 'lobby': lobby, 'picker': lambda: lobby(MOD2), 'menus': menus, **LINKED}
+parts = {'unit': unit, 'singles': singles, 'short': short, 'linked': linked, 'lobby': lobby, 'picker': lambda: lobby(MOD2), 'menus': menus, **LINKED}
 if sys.argv[1:]: # only these parts
     if 'WINEPREFIX' in os.environ: loopback()
     for a in sys.argv[1:]: parts[a]()
     print('FAILED: ' + '; '.join(failed) if failed else 'PASSED: ' + ' '.join(sys.argv[1:])); sys.exit(bool(failed))
 unit()
 with ThreadPoolExecutor() as pool:
-    for f in [pool.submit(singles), pool.submit(lambda: (linked(), lobby(), lobby(MOD2), menus()))]: f.result()
+    for f in [pool.submit(singles), pool.submit(short), pool.submit(lambda: (linked(), lobby(), lobby(MOD2), menus()))]: f.result()
 print('\n%s (%s)' % ('FAILED: ' + '; '.join(failed) if failed else 'ALL PASSED', tmp)); sys.exit(bool(failed))

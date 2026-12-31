@@ -34,14 +34,14 @@ To remove it, close the game and delete `dinput8.dll` and the `LucisTogether*` f
 - Party members nobody plays stay with each PC's own game AI. They can stand in different places on the two screens.
 - The desktop overlay needs the 1.9.1 mod. A player with the DLL and the 1.9.1 mod can link with one on 2.0, but cannot swap.
 
-The mod reports the party, the player and the companion in a status vector (tag 6817421), and the companion's rotation in another (tag 6917421). Three groups of inbox commands ask for a character (999900 plus the game's player number), change to one directly (999905 plus it) or pick the companion (999910 plus it). The DLL changes directly first, because FFXV ignored the request in the live test. If one way fails, it tries the other and remembers which one worked.
+The mod reports the party, the player and the companion in a status vector (tag 6817421), and the companion's rotation in another (tag 6917421). Five groups of inbox commands, each plus the game's player number, ask for a character (999900), change to one directly (999905), pick the companion (999910), send the game's own switch event (999915) or make the full change (999920). FFXV ignored the first in every live test, so the DLL uses it only with an older 2.0 script. "Changing character" below gives the order it tries them in.
 
 ## Inside the game's own menus (needs the co-op menu mod)
 
 A second Flagrum mod, still in testing, changes the scripts of the main menu, map, quest list, map photos and Esc menu. With it:
 
 - A **Co-op** entry appears under the last entry of the main menu and the Esc menu while their first page shows. Press **F10** to open it. The game's own cursor cannot reach it, because the DLL draws it over the menu, and the game holds the mouse in the middle of its main menu.
-- The scripts no longer raise the game's pause counter while a session is open. In the live test the co-op script then kept running behind the Esc menu, but not behind the main menu and map, because the game program pauses those by itself. Known problem: menu keys also move the player behind the Esc menu. Do not ship the menu mod until its script locks the player's controls.
+- The scripts no longer raise the game's pause counter while a session is open. In the live test the co-op script then kept running behind the Esc menu, but not behind the main menu and map, because the game program pauses those by itself. A newer version of the mod undoes the program's pause as well and locks the player's controls while a menu is open, so menu keys no longer move the character. It has not run in the game yet. Do not ship the menu mod before that.
 
 The scripts write a tagged vector while a menu is open and only read a second one that says whether a session runs. `src/menus.h` finds both with the same kind of scan as below. It scans up to six times in the first five minutes, again when a session starts, and stops once it has seen a menu open. The only thing it writes is the x of that second vector, 0 or 1. Without the mod it finds nothing and writes nothing. It is off unless `Menus=1`.
 
@@ -69,7 +69,13 @@ Loading as `dinput8.dll` follows FFXV Native Environment Editor, which documents
 
 ## Changing character
 
-Mod 2.0 starts FFXV's own switch by sending the script event `WS_BUDDY_CHANGE_PLAYER`, as one of the game's quests does. That loads the character's playable body, moves and weapons and turns the old one back into a companion. If the game ignores it, the DLL tries the game's change request. The direct change used by 1.9.1 and earlier 2.0 builds only hands over control, and in a live test the character stopped answering outside Hammerhead. The DLL uses it only with a script that lacks the event. The event route has not run in the real game yet.
+Mod 2.0 has three ways to change character, and the DLL tries them in this order:
+
+1. **Game switch.** The script event `WS_BUDDY_CHANGE_PLAYER`, which one of the game's quests uses. It loads the character's playable body, moves and weapons and turns the old one back into a companion. In a live test it worked, but the game put Noctis back about half a second after Gladiolus's tip screens closed. The script now skips the tips and keeps the game's own player changes locked while someone other than Noctis is played.
+2. **Full change.** Makes the character the leader directly, then sends the same event.
+3. **Direct change.** Only hands over control, as 1.9.1 does. In a live test this character stopped answering outside Hammerhead when changed inside it. If a direction is held for 1.5 seconds and the character does not move, the DLL takes the same character again. Jumping and attacking did not work this way.
+
+If the game puts the old character back within a few seconds, the DLL tries the next way. The log names the way of every change. The lock, the full change and the repeat have not run in the real game yet.
 
 ## Playing far apart
 
@@ -85,7 +91,7 @@ Normal play needs no settings. For tests, put `LucisTogether.ini` beside the DLL
 
 ```ini
 [LucisTogether]
-Mode=lobby            ; lobby (default), probe, demo, moves, roam, swap, leave, smooth, all, host, join or off
+Mode=lobby            ; lobby (default), probe, demo, moves, roam, swap, leave, smooth, all, short, host, join or off
 Address=192.168.1.20  ; host mode only: this PC's private address
 Invite=               ; join mode: the host's LT9 code
 SecondCopy=0          ; 1 allows two games on one PC and offers 127.0.0.1
@@ -104,7 +110,8 @@ Trace=0               ; 1 logs every update, with the way the companion faces if
 - `moves` makes Gladio turn, walk and jump, then logs the result of each step. It needs no network and no second player.
 - `roam` leads Gladio away from Noctis, up to 800 units, and logs what the game does with him. It needs the 2.0 mod, takes up to five minutes, and needs no second player.
 - `swap` needs mod 2.0. It plays each party member in turn and walks the other three a few steps with each. No network or second player.
-- `leave` checks that a changed character still answers the keys outside an outpost. Each time you load a save, it becomes Gladiolus in the next way: the game's own switch, the game's change request, the direct change, and F6. Hold W and walk out. It logs where he stops or that he got 120 units away. With the 1.9.1 mod it checks that mod's join instead.
+- `leave` checks that a changed character still answers the keys outside an outpost. Each time you load a save, it becomes Gladiolus in the next way: the game's switch, the full change, and the direct change. Hold W and walk out. It logs where he stops or that he got 120 units away. With the 1.9.1 mod it checks that mod's join instead.
+- `short` is the last check before a release, in one load. It makes two character changes, with Noctis following and turning on the spot. Then the tester holds W and walks out of the outpost as Gladiolus. If the game puts Noctis back, the log says so, and whether the mod got Gladiolus back and by which way. It ends at `SHORT DONE`.
 - `all` runs `swap`, `smooth`, `moves` and `roam` one after the other, so one launch of the game answers everything.
 - `smooth` walks Gladio at four speeds behind a made-up second player with uneven arrivals. It logs how even each leg was, and how his position moved between frames. It needs no network and no second player.
 - `host` writes its code to `LucisTogether-invite.txt`. Keep that file private.

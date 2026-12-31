@@ -72,7 +72,7 @@ static DWORD WINAPI menuThread(void* opens) { // each menu: closed, first page, 
     for (int n = 0;; n++) {
         const int t = n - at * 10, which = t >= 80 && t < 160, u = which ? t - 80 : t;
         if (at && t >= 0 && t < 160 && u < 70) {
-            const Vec q{u < 40 || u >= 50 ? 1.f : 0.f, 0, 0, (which ? 7643617.f : 7643517.f) + float(n & 1)}; _mm_store_ps(&menuPage[which * 8].x, _mm_loadu_ps(&q.x));
+            const Vec q{u < 40 || u >= 50 ? 1.f : 0.f, 0, 0, (which ? 7643617.f : 7643517.f) + float(n & 1)}, r{q.x, u < 5 ? 1.f : 0.f, float(n), q.w}; _mm_store_ps(&menuPage[which * 8].x, _mm_loadu_ps(&r.x)); // paused for the first half second
             if (u == 0) printf("MENU open %d\n", which + 1);
             if (u == 69) { const Vec z{0, 0, 0, which ? 7643617.f : 7643517.f}; _mm_store_ps(&menuPage[which * 8].x, _mm_loadu_ps(&z.x)); printf("MENU closed %d\n", which + 1); }
         }
@@ -118,8 +118,9 @@ int main(int c, char** v) {
 
     // --mod2: the four-lane script of mod 2.0. Members in the game's order.
     const bool mod2 = option(c, v, "--mod2", 0) != 0, requests = option(c, v, "--requests", 1) != 0, directs = option(c, v, "--direct", 1) != 0, events = option(c, v, "--events", 1) != 0;
-    const int features = option(c, v, "--features", 59), stuck = option(c, v, "--stuck", 0); bool whole = true; const int out = option(c, v, "--out", 0) * 10; int undo = option(c, v, "--undo", 0); // stuck: past this x, a character taken directly stops answering
-    const int party = option(c, v, "--party", 15), menuAt = option(c, v, "--menu-at", 0), menuTo = option(c, v, "--menu-to", 0);
+    const int features = option(c, v, "--features", 59), stuck = option(c, v, "--stuck", 0), out = option(c, v, "--out", 0); // out: the second from which Gladio walks out
+    bool whole = true; int undo = option(c, v, "--undo", 0); // stuck: past this x, a character taken directly stops answering
+    const int party = option(c, v, "--party", 15), menuAt = option(c, v, "--menu-at", 0), menuTo = option(c, v, "--menu-to", 0), deaf = option(c, v, "--deaf", 0); // deaf: the second from which every change is ignored
     int player = option(c, v, "--player", 0), stale = 0, lane = 1, changeAt = -1, changeTo = 0;
     Actor cast[4] = {{100, 73, 200, 37}, {102, 73, 200, 0}, {101, 73, 202, 0}, {99, 73, 202, 0}};
     Actor &noctis = cast[0], &gladio = cast[1];
@@ -157,7 +158,7 @@ int main(int c, char** v) {
             const int to = code % 5; const bool direct = code >= 5 && code < 15, event = code >= 15, full = code >= 20;
             if (event && !(features & 32)) violation("event", in);
             if (to > 3 || !(party >> to & 1)) violation("change", in);
-            else if (!fighting && to != player && changeAt < 0 && (event ? events : direct ? directs : requests)) { changeTo = to; changeAt = n + (event ? 30 : direct ? 5 : 15); whole = !direct || cast[to].x >= stuck; if (full) changeAt = n + 5; }
+            else if (!fighting && !(deaf && n >= deaf * 10) && to != player && changeAt < 0 && (event ? events : direct ? directs : requests)) { changeTo = to; changeAt = n + (event ? 30 : direct ? 5 : 15); whole = !direct || cast[to].x >= stuck; if (full) changeAt = n + 5; }
             printf("ASK %s %d\n", full ? "full" : event ? "switch" : direct ? "direct" : "request", to);
         }
         if (menuAt && n == menuAt * 10) { changeTo = menuTo; changeAt = n; } // the game's own character menu
@@ -206,7 +207,7 @@ int main(int c, char** v) {
                 own.x += step * sin(a); own.z += step * cos(a); own.yaw = a * 57.29577951; own.yaw -= 360 * floor((own.yaw + 180) / 360);
             }
             if (trek && n > 150) { const double t = (n - 150 + frame / 6.0) * .55; own.x = (joined ? 102 : 100) + (joined ? 0 : t < trek ? t : fmax(0, 2 * trek - t)); }
-            if ((leave || (out && n > out)) && (mod2 ? player == 1 : joined) && (whole || own.x < stuck)) own.x += 0.12;
+            if (((leave || (out && n >= out * 10)) && (mod2 ? player == 1 : joined)) && (whole || !stuck || own.x < stuck)) own.x += 0.12;
             if (const int up = jump ? n - jump * 10 : -1, two = up - again * 10, air = again && two >= 0 ? two : up; air >= 0 && air < 8) own.y = 73 + 1.05 * sin((air + frame / 6.0) / 8 * 3.14159265);
             else if (jump) own.y = 73;
         }

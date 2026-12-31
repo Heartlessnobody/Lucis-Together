@@ -58,7 +58,7 @@ class Bridge {
     Slot pos_, rot_, own_, inbox_, echo_, state_, face_; bool modded_; // modded_: mod 2.0, which reports its state
     Mode mode_; Link* link_; Motion demo_; std::atomic<bool> stop_;
     float ownTag_ = TagHost;
-    bool ready_, havePending_, canPlace_, facing_, chain_, events_, join_; int heldFor_; float held_[6], stood_[3]; float pending_[3];
+    bool ready_, havePending_, canPlace_, facing_, chain_, short_, events_, join_; int heldFor_; float held_[6], stood_[3]; float pending_[3];
     Roam roam_;
     int seq_, refresh_, verified_, commands_, misses_, demoStart_;
     int64_t previous_, lastReport_; bool wasLinked_, wasBattle_;
@@ -215,7 +215,7 @@ class Bridge {
         else if (mode_ == Mode::Moves) go = moves(me, replica, prior, d);
         else if (mode_ == Mode::Roam) { go = roam_.tick(demo_, me, replica, seq_, prior, d, misses_); if (roam_.done()) advance(); }
         else if (mode_ == Mode::Swap) go = swapTest(me, replica, prior, d);
-        else if (mode_ == Mode::Leave) { go = false; if (chain_ && leave_.done()) advance(); }
+        else if (mode_ == Mode::Leave) go = false;
         else if (mode_ == Mode::Smooth) { go = smooth_.run(me, replica, prior, seq_, d); if (smooth_.over()) advance(); }
         else {
             const int mine = character(roster.refreshing() ? roster.want() : roster.me()), wants = character(roster.want());
@@ -309,7 +309,8 @@ class Bridge {
     // One-PC check with no second player. Plays each party member in turn. With each,
     // the other three take a few steps on command, away from the player.
     bool swapTest(const Pose& me, const Pose& replica, const float* prior, float d[3]) {
-        static constexpr int order[] = {Roster::Gladio, Roster::Ignis, Roster::Prompto, Roster::Noctis};
+        static constexpr int all[] = {Roster::Gladio, Roster::Ignis, Roster::Prompto, Roster::Noctis}, few[] = {Roster::Ignis, Roster::Gladio};
+        const int* order = short_ ? few : all;
         constexpr int Walk = 25;
         if (!modded_) { if (!swapStep_) { swapStep_ = -1; log("STOP: the 2.0 mod is not loaded. Enable it in Flagrum."); } return false; }
         if (swapStep_ < 0) return false;
@@ -326,7 +327,7 @@ class Bridge {
             tried_ = 0; toward_ = 0; swapAt_ = seq_; return false;
         }
         while (tried_ < 4 && (tried_ == goal || !(int(state_.v.y) >> tried_ & 1))) tried_++;
-        if (tried_ >= 4) return next(true);
+        if (tried_ >= (short_ ? 1 : 4)) { if (short_ && stage) std::memcpy(anchor_, me.a, 12); return next(true); } // short: only Noctis follows
         if (toward_ == 0) {                                // let the change settle, then take the next companion
             if (n < (swapShot_ == stage ? 5 : 20)) return false;
             if (swapShot_ != stage) log("SHOT swap-%d-%s", stage + 1, Roster::name(goal));
@@ -354,15 +355,20 @@ class Bridge {
     }
     bool next(bool) {
         swapAt_ = seq_; tried_ = -1; toward_ = 0;
-        if (++swapStep_ > 4) { swapStep_ = -1; log("SWAPS DONE: %d of 4 changes, %d of 12 companions, %d of 12 turns, %d missed, %s", swaps_, pairs_, spots_, misses_, swaps_ == 4 && pairs_ == 12 && spots_ == 12 ? "PASS" : "NOT ALL"); advance(); }
+        const int changes = short_ ? 2 : 4, pairs = short_ ? 2 : 12;
+        if (++swapStep_ > changes) {
+            swapStep_ = -1; log("SWAPS DONE: %d of %d changes, %d of %d companions, %d of %d turns, %d missed, %s", swaps_, changes, pairs_, pairs, spots_, pairs, misses_, swaps_ == changes && pairs_ == pairs && spots_ == pairs ? "PASS" : "NOT ALL");
+            if (!short_) advance();
+            else if (roster.me() == Roster::Gladio) { mode_ = Mode::Leave; leave_.watch(anchor_, seq_); }
+            else log("SHORT DONE: NOT ALL, Gladiolus is not played");
+        }
         return false;
     }
     float facing() const { return facing_ ? wrap(face_.v.y) : NAN; } // the companion's, which only mod 2.0 reports
     // Mode=all: the four checks in one launch.
     void advance() {
         if (!chain_) return;
-        if (mode_ == Mode::Leave) { chain_ = false; log("ALL DONE"); return; }
-        if (mode_ == Mode::Roam) { mode_ = Mode::Leave; leave_.begin(true); leave_.loaded(seq_); return; }
+        if (mode_ == Mode::Roam) { chain_ = false; log("ALL DONE"); return; }
         mode_ = mode_ == Mode::Swap ? Mode::Smooth : mode_ == Mode::Smooth ? Mode::Moves : Mode::Roam;
         demo_ = Motion{}; demo_.canPlace = canPlace_; step_ = -1; stepAt_ = 0; misses_ = 0;
     }
@@ -462,12 +468,13 @@ public:
         trace_ = trace || mode == Mode::Moves; step_ = -1; stepAt_ = 0; want_ = NAN; topUp_ = 0; turnsOk_ = jumpsOk_ = true;
         swapStep_ = swapAt_ = swaps_ = pairs_ = spots_ = tried_ = toward_ = 0; swapShot_ = -1; modded_ = events_ = join_ = false; heldFor_ = 0; leave_.begin();
         if (mode >= Mode::Swap) roster.begin(mode != Mode::Join, prefer);
-        mode_ = mode; link_ = link; demo_ = Motion{}; roam_ = Roam{}; canPlace_ = facing_ = false; chain_ = false; previous_ = -1000; lastReport_ = 0; ownTag_ = TagHost;
+        mode_ = mode; link_ = link; demo_ = Motion{}; roam_ = Roam{}; canPlace_ = facing_ = false; chain_ = short_ = false; previous_ = -1000; lastReport_ = 0; ownTag_ = TagHost;
         ready_ = havePending_ = wasLinked_ = wasBattle_ = placed_ = wasAway_ = false; last_ = Pose{}; beatAt_ = stalledAt_ = 0;
         seq_ = refresh_ = verified_ = commands_ = misses_ = demoStart_ = 0; stop_ = false;
         wait(State::Searching);
     }
     void startAll() { start(Mode::Swap, nullptr, true); chain_ = true; }
+    void startShort() { start(Mode::Swap, nullptr, true); short_ = true; } // two changes with Noctis following, then the player walks out as Gladio
     void stop() { stop_ = true; }
     void run() {
         const int64_t began = now(); bool found = false;
