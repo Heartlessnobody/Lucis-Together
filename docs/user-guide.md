@@ -54,7 +54,7 @@ To restore it later, close FFXV, rename the `FINAL FANTASY XV` folder in My Game
 Do this on both PCs.
 
 1. Close FFXV.
-2. In Flagrum, delete any other version of Lucis Together. Right-click its card to find Delete. Flagrum refuses two versions at once.
+2. In Flagrum, delete any other version of Lucis Together. Right-click its card to find Delete. Flagrum refuses two versions at once. Also disable older co-op test mods, such as Native Reply.
 3. Choose **Install Mod**, pick `LucisTogether-1.9.1.fmod`, and check that it appears under Active Mods.
 4. In Steam, right-click the game and choose **Manage > Browse local files**. Copy `dinput8.dll` there, next to `ffxv_s.exe`.
 
@@ -115,9 +115,9 @@ The co-op menu has been seen to list a ZeroTier address. A full session over eit
 3. Both walk out of Hammerhead as Noctis, and cross the road and the guard rail.
 4. Wait about 10 seconds. On a new save, a QUESTS screen opens by itself. Close it with **Esc**.
 5. Close any tutorial tips with **E**.
-6. Stand at the same spot in both games.
+6. Stand at the same spot in both games, and **stay near the road**. There are enemies about 100 units past the guard rail. If a fight starts, run back towards Hammerhead.
 
-This avoided the freeze in one test. Other outposts and later saves have not been tried.
+This avoided the freeze in one test. In that test Gladiolus could also go back into Hammerhead and out again. Other outposts and later saves have not been tried.
 
 ## 5. Host and join
 
@@ -154,7 +154,7 @@ This avoided the freeze in one test. Other outposts and later saves have not bee
 
 - **Stay close.** If you get too far apart, the game's AI takes over your friend's character until you meet again.
 - **Close menus, maps and tips quickly.** They stop your game's script, so your friend sees you stand still. It carries on by itself afterwards.
-- **Avoid fights.** Movement stops being shared until the fight ends.
+- **Avoid fights.** Movement stops being shared until the fight ends, and your friend's character can be far behind by then. It links again once you are close.
 - **Avoid** cars, cutscenes, slopes and ledges.
 - **Don't save.**
 - If the connection drops for a moment, it comes back by itself.
@@ -162,7 +162,7 @@ This avoided the freeze in one test. Other outposts and later saves have not bee
 
 ## Stop and remove
 
-**End a session:** choose **Disconnect** or **Leave session** in the co-op menu. To play again, the host starts a new session and sends a new code. The friend stays Gladiolus until the game restarts. Until then they can join again, but not host.
+**End a session:** choose **Disconnect** or **Leave session** in the co-op menu. To play again, the host starts a new session and sends a new code. The friend stays Gladiolus after leaving, and can join again. Loading the save again may bring Noctis back. If not, restart the game. To host, the friend needs to restart the game first.
 
 **Stop playing:** close the game without saving. [Restore your backup](#1-back-up-your-saves) if you want to undo the autosaves.
 
