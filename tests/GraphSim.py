@@ -13,6 +13,8 @@ POS, OWN, STATUS, ECHO, INBOX, ROT, FACING = 6317421, 6517421, 6817421, 7423721,
 MOVES = ('SequenceActionActorMove', 'SequenceActionActorRotationTarget')
 AI = 'SequenceActionExecAIModeWait'
 
+SAVES = (0, 1, 3, 2) # the save's numbers to player numbers: they swap Ignis and Prompto
+NAMES = ['SAVE_PLAYER_' + x for x in ('NOCTIS', 'GLADIOLUS', 'IGNIS', 'PROMPTO')]
 class Sim:
     def __init__(self, path, request_works=True):
         self.nodes = {}
@@ -140,7 +142,14 @@ class Sim:
             assert any(e.findtext('label_') == label.text and e.find('label_').get('fixid') == label.get('fixid') for n, e in self.nodes.items() if n < 1155 and e.find('label_') is not None), 'unknown flag'
             self.fire(i, 'out_')
         elif k == 'SequenceActionChangePlayer':
-            self.change(self.actor(*self.one(i, 'newPlayer_')), 'direct', .5); self.fire(i, 'out_')
+            if (i, 'newPlayer_') in self.links and self.links[i, 'newPlayer_']: self.change(self.actor(*self.one(i, 'newPlayer_')), 'direct', .5)
+            else: assert [self.nodes[i].find('playerBankNumber_').get('value')] == self.first; self.change(SAVES[int(self.first[0])], 'lead', .5)
+            self.fire(i, 'out_')
+        elif k == 'SequenceActionChangeParty':
+            four = [self.nodes[i].find('partySaveBankNumber%d_' % n) for n in range(1, 5)]
+            assert all(NAMES[int(x.get('value'))] == x.text for x in four) and sorted(x.get('value') for x in four) == list('0123'), 'someone would leave the party'
+            assert set(self.party) == {0, 1, 2, 3} and not self.battle and not self.changing
+            self.first = [four[0].get('value')]; self.log.append((self.now, 'group', SAVES[int(self.first[0])])); self.fire(i, 'started_')
         elif k == AI:
             who = self.actor(*self.one(i, 'actor_'))
             if pin == 'in_': self.held.add(who); self.log.append((self.now, 'hold', who))
@@ -165,7 +174,7 @@ class Sim:
         phase = self.tagged(INBOX)[0]; at = [i for i, v in self.slots.items() if v[3] == INBOX + phase]; assert len(at) == 1 and self.slots[at[0]][:3] == (0, IDLE, 0)
         self.slots[at[0]] = (float(x), float(y), float(z), float(INBOX + phase))
     def status(self):
-        phase, (features, party, who), _ = self.tagged(STATUS); assert features == 59
+        phase, (features, party, who), _ = self.tagged(STATUS); assert features == 187
         for tag in (POS, OWN, ROT, FACING, ECHO, INBOX): assert self.tagged(tag)[0] == phase, 'vectors out of step'
         who = int(who); played = [k for k in range(4) if who >> k & 1]
         return [k for k in range(4) if int(party) >> k & 1], played[0] if played else None, (who >> 4) - 1
@@ -224,6 +233,13 @@ def main(path):
     for k in (2, 0, 1): t = s.now; s.send(0, 999920 + k); s.step(); assert [x for x in s.since(t) if x[0] != 'free'] == [('direct', k), ('event', k)]; s.run(4); assert s.status()[1] == k and s.locked == (k != 0)
     s.send(0, 999915); s.run(4); s.battle = True; t = s.now; s.send(0, 999916); s.step(); s.battle = False; del s.party[1]; s.send(0, 999916); s.step(); s.send(0, 999915); s.step(); s.send(0, 999921); s.step(); s.send(0, 999920); s.step()
     assert not [x for x in s.since(t) if x[0] != 'free']; print("PASS the event starts the game's own switch once, never in battle, during a switch or for someone missing")
+    # The party change: all four stay, and the new character leads.
+    s = Sim(path); s.run(5.05)
+    for k in (1, 3, 2, 0):
+        t = s.now; s.send(0, 999930 + k); s.step(); s.send(0, 999930 + (k + 1) % 4); s.step(); assert [x for x in s.since(t) if x[0] != 'free'] == [('group', k), ('lead', k)], s.since(t)
+        s.run(2); assert s.status()[:2] == ([0, 1, 2, 3], k) and s.locked == (k != 0)
+    t = s.now; s.battle = True; s.send(0, 999931); s.step(); s.battle = False; del s.party[2]; s.send(0, 999931); s.step(); s.send(0, 999932); s.step()
+    assert not [x for x in s.since(t) if x[0] != 'free']; print('PASS the party change keeps all four, and never runs in battle or without a full party')
     # Refusals.
     s = Sim(path); s.run(5.05); s.battle = True; s.run(.2); assert s.tagged(OWN)[2]
     for y in (999901, 999906, 7): s.send(.1, y); s.step()
