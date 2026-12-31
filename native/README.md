@@ -71,7 +71,7 @@ Normal play needs no settings. For tests, put `LucisTogether.ini` beside the DLL
 
 ```ini
 [LucisTogether]
-Mode=lobby            ; lobby (default), probe, demo, moves, roam, swap, all, host, join or off
+Mode=lobby            ; lobby (default), probe, demo, moves, roam, swap, smooth, all, host, join or off
 Address=192.168.1.20  ; host mode only: this PC's private address
 Invite=               ; join mode: the host's LT9 code
 SecondCopy=0          ; 1 allows two games on one PC and offers 127.0.0.1
@@ -88,7 +88,8 @@ Trace=0               ; 1 logs every update and tries to read which way the comp
 - `moves` makes Gladio turn, walk and jump, then logs the result of each step. It needs no network and no second player.
 - `roam` leads Gladio away from Noctis, up to 800 units, and logs what the game does with him. It needs the 2.0 mod, takes up to five minutes, and needs no second player.
 - `swap` needs mod 2.0. It plays each party member in turn and walks the other three a few steps with each. No network or second player.
-- `all` runs `swap`, `moves` and `roam` one after the other, so one launch of the game answers everything.
+- `all` runs `swap`, `smooth`, `moves` and `roam` one after the other, so one launch of the game answers everything.
+- `smooth` walks Gladio at four speeds behind a made-up second player with uneven arrivals. It logs how even each leg was, and how his position moved between frames. It needs no network and no second player.
 - `host` writes its code to `LucisTogether-invite.txt`. Keep that file private.
 - Results go to `LucisTogether.log`. The log never holds the invite. The desktop overlay and the DLL refuse to run together unless `SecondCopy=1`.
 

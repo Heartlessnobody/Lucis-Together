@@ -13,7 +13,7 @@
 namespace lt {
 constexpr float TagReplica = 6317421, TagHost = 6517421, TagJoin = 6617421, TagEcho = 7423721,
                 TagInbox = 7543381, TagRotation = 8439513, TagStatus = 6817421, TagFacing = 6917421, Idle = -4567123, Combat = 10000;
-enum class Mode { Probe, Demo, Moves, Roam, Swap, Host, Join };
+enum class Mode { Probe, Demo, Moves, Roam, Smooth, Swap, Host, Join };
 
 inline FILE* logFile;
 inline void log(const char* format, ...) {
@@ -26,6 +26,7 @@ inline void log(const char* format, ...) {
 
 } // namespace lt
 #include "roam.h"
+#include "smooth.h"
 namespace lt {
 struct Slot {
     uint8_t* at; float tag; Vec v; int phase, flips; bool battle;
@@ -60,7 +61,7 @@ class Bridge {
     Roam roam_;
     int seq_, refresh_, verified_, commands_, misses_, demoStart_;
     int64_t previous_, lastReport_; bool wasLinked_, wasBattle_;
-    float anchor_[3], target_[3]; bool trace_;
+    float anchor_[3], target_[3]; bool trace_; Smooth smooth_;
     int step_, stepAt_; float want_, topUp_; int topAt_, upAt_, downAt_; bool turnsOk_, jumpsOk_;
     int swapStep_, swapAt_, swaps_, pairs_, spots_, tried_, toward_; bool swapDirect_; int swapShot_; float away_[2];
     static int64_t now() { return int64_t(GetTickCount64()); }
@@ -211,6 +212,7 @@ class Bridge {
         else if (mode_ == Mode::Moves) go = moves(me, replica, prior, d);
         else if (mode_ == Mode::Roam) { go = roam_.tick(demo_, me, replica, seq_, prior, d, misses_); if (roam_.done()) advance(); }
         else if (mode_ == Mode::Swap) go = swapTest(me, replica, prior, d);
+        else if (mode_ == Mode::Smooth) { go = smooth_.run(me, replica, prior, seq_, d); if (smooth_.over()) advance(); }
         else {
             const int mine = character(roster.me()), wants = character(roster.want());
             link_->me.character = mine < 0 ? 255 : uint8_t(mine); link_->me.wants = wants < 0 ? 255 : uint8_t(wants);
@@ -227,7 +229,10 @@ class Bridge {
         if (order != 0) { go = true; d[0] = d[2] = 0; d[1] = order; }
         havePending_ = false;
         if (!go || now() - started > 75) { ready_ = false; return; }
-        if (refresh_ >= 300 && ready_) { ready_ = false; refresh_ = 0; return; } // renew the script's 42 s AI hold
+        // Skip one command to renew the script's 42 s AI hold. The party AI has the
+        // companion for a moment then, so wait for it to stand still if possible.
+        const char* gait = mode_ == Mode::Smooth ? smooth_.gait() : link_ ? link_->motion.gait : demo_.gait;
+        if (ready_ && (refresh_ >= 380 || (refresh_ >= 250 && !std::strcmp(gait, "Idle")))) { ready_ = false; refresh_ = 0; return; }
         if (ready_) {
             if (send(phase, d[0], d[1], d[2]) && order != 0) {
                 roster.sent(order, started);
@@ -321,11 +326,11 @@ class Bridge {
         return false;
     }
     float facing() const { return facing_ ? wrap(face_.v.y) : NAN; } // the companion's, which only mod 2.0 reports
-    // Mode=all: the three checks in one launch.
+    // Mode=all: the four checks in one launch.
     void advance() {
         if (!chain_) return;
         if (mode_ == Mode::Roam) { chain_ = false; log("ALL DONE"); return; }
-        mode_ = mode_ == Mode::Swap ? Mode::Moves : Mode::Roam;
+        mode_ = mode_ == Mode::Swap ? Mode::Smooth : mode_ == Mode::Smooth ? Mode::Moves : Mode::Roam;
         demo_ = Motion{}; demo_.canPlace = canPlace_; step_ = -1; stepAt_ = 0; misses_ = 0;
     }
     void traceTick(const Pose&, const Pose& replica, const float* d) {
@@ -439,6 +444,7 @@ public:
                 found = true; log("Live script found (%s)", modded_ ? "mod 2.0" : own_.tag == TagHost ? "Noctis" : "Gladio"); follow(); pause(500);
             } else { if (!found && now() - began > 30000) wait(State::NoScript); pause(3000); }
         }
+        smooth_.stop();
     }
 private:
     void pause(int ms) { for (; ms > 0 && !stop_; ms -= 50) Sleep(50); }

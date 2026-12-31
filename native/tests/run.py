@@ -18,7 +18,7 @@ class Game:
         self.p = subprocess.Popen(['wine', './ffxv_s.exe'] + [str(a) for a in args], cwd=self.dir, env=dict(env, **({'DISPLAY': display, 'WINEPREFIX': tmp + '/wine' + display[1:]} if display else {})), stdout=open(self.dir + '/out.txt', 'w'), stderr=subprocess.DEVNULL)
     def sofar(self): return open(self.dir + '/out.txt').read()
     def done(self):
-        self.p.wait(timeout=480); self.text = self.sofar()
+        self.p.wait(timeout=560); self.text = self.sofar()
         p = os.path.join(self.dir, 'LucisTogether.log'); self.log = open(p).read() if os.path.exists(p) else ''
         m = re.search(r'END (.*)', self.text)
         self.end = {k: float(v) for k, v in (x.split('=') for x in m.group(1).split())} if m else {}
@@ -91,7 +91,8 @@ def singles():
         'absent': Game('absent', 'Mode=swap', '--seconds', 80, '--walk', 0, '--mod2', 1, '--party', 11),
         'oldmod': Game('oldmod', 'Mode=swap', '--seconds', 14, '--walk', 0),
         'moves1': Game('moves1', 'Mode=moves', '--seconds', 72, '--walk', 0),
-        'all': Game('all', 'Mode=all', '--seconds', 420, '--walk', 0, '--mod2', 1, '--loaded', 210),
+        'all': Game('all', 'Mode=all', '--seconds', 470, '--walk', 0, '--mod2', 1, '--loaded', 210),
+        'smooth': Game('smooth', 'Mode=smooth', '--seconds', 72, '--walk', 0),
         'demo': Game('demo', 'Mode=demo', '--seconds', 30, '--walk', 0, '--reload', 12, '--battle', 20),
     }
     for x in g.values(): x.done()
@@ -115,8 +116,10 @@ def singles():
     x = g['absent']; check('SWAP Prompto refused: Prompto is not in your party' in x.log and 'SWAPS DONE: 3 of 4 changes' in x.log, 'swap: a missing party member is refused')
     check('STOP: the 2.0 mod is not loaded' in g['oldmod'].log and g['oldmod'].end['commands'] == 0, 'swap: says when the old mod is loaded')
     check('MOVES DONE: turns NOT PROVEN, jumps PASS' in g['moves1'].log, 'moves: works with the 1.9.1 mod, which cannot report turns')
-    x = g['all']; print('     ' + '\n     '.join(re.findall('(?:SWAPS|MOVES|ROAM|ALL) DONE.*', x.log)))
-    check(re.search('12 of 12 turns, 0 missed, PASS.*turns PASS, jumps PASS.*place PASS.*meeting again PASS, 0 missed.*ALL DONE', x.log, re.S) and not x.end['violations'], 'all: the three checks run in one launch')
+    x = g['all']; print('     ' + '\n     '.join(re.findall('(?:SWAPS|SMOOTH|MOVES|ROAM|ALL) DONE.*', x.log)))
+    check(re.search('12 of 12 turns, 0 missed, PASS.*SMOOTH DONE: 6 of 6.*turns PASS, jumps PASS.*place PASS.*meeting again PASS, 0 missed.*ALL DONE', x.log, re.S) and not x.end['violations'], 'all: the four checks run in one launch')
+    s = g['smooth']; legs = re.findall(r'SMOOTH (\S+) at .*', s.log); print('     ' + '\n     '.join(re.findall(r'SMOOTH \S+ at .*', s.log)))
+    check(len(legs) == 6 and 'SMOOTH DONE: 6 of 6 legs even' in s.log and s.log.count('FILM') == 6, 'smooth: companion walks, jogs and runs at an even pace')
     d = g['demo']; check(d.end['moved'] > 3 and d.log.count('Live script found') >= 2 and ' BATTLE' in d.log, 'demo: companion walked %.1f units, recovered after reload and battle' % d.end['moved'])
 
 
@@ -130,7 +133,8 @@ def linked(): # one at a time, and before lobby(): they share UDP port 41771
     for a, b, who in ((h, j, "host's Gladio"), (j, h, "joiner's Noctis")):
         e = track(a, b, 0); late = [x for t, x in e if t > a.rows[-1][0] - 15000]; mid = sorted(late)[len(late) // 2] if late else 99
         end = math.hypot(a.rows[-1][6] - b.rows[-1][2], a.rows[-1][8] - b.rows[-1][4])
-        check(mid < 1.0 and end < .15, '%s followed the other game: median error %.2f, final error %.2f units' % (who, mid, end))
+        check(mid < 1.0 and end < .4, # he may rest up to .35 off rather than shuffle
+              '%s followed the other game: median error %.2f, final error %.2f units' % (who, mid, end))
     peak = max(r[7] for r in j.rows); check(peak > 73.4 and abs(j.rows[-1][7] - 73) < .1, "host's jump seen by joiner: peak +%.2f, landed" % (peak - 73))
     check(not h.end['violations'] and not j.end['violations'], 'no write outside the inbox in either game')
 

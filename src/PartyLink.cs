@@ -121,26 +121,18 @@ sealed class PartyLink : IDisposable {
     float lastYaw=float.NaN;
     int still, turning;
 
-    // Peer motion. The two updates rarely line up, so some of ours see no new pose
-    // and some see two. Carrying the last velocity over that age keeps steps even.
-    // It covers time since the pose was due, never the network delay itself.
-    float vx, vz;
+    // Peer motion. The two updates rarely line up, so the companion walks the
+    // peer's recent path instead of chasing the newest position. See Trail below.
+    readonly Trail path=new Trail();
     long offset=long.MaxValue;
     void Track(Pose q,long now){
         long gap=other==null?0:q.ms-other.ms;
-        vx=vz=0;
-        if(gap>0 && gap<=400){
-            float x=(q.a[0]-other.a[0])*1000/gap,z=(q.a[2]-other.a[2])*1000/gap;
-            if(x*x+z*z<=144){vx=x;vz=z;}
-        }
+        path.Add(q.ms,q.a[0],q.a[2]);
         // Smallest receive minus send time seen lately. It rises slowly to follow
         // clock drift and starts again if the peer's clock restarts.
         long seen=now-q.ms;
         offset=offset==long.MaxValue || seen-offset>2000?seen:Math.Min(offset+1,seen);
         WatchHeight(q,gap);
-    }
-    float Age(){
-        return Math.Max(0,Math.Min(200,clock.ElapsedMilliseconds-other.ms-offset))/1000f;
     }
 
     // Jumps. Slopes and stairs rise in proportion to ground covered. A jump rises
@@ -192,7 +184,7 @@ sealed class PartyLink : IDisposable {
     }
     void ForgetMotion(){
         lastYaw=float.NaN;still=0;gait="Idle";
-        vx=vz=0;leap=0;grounded=0;rising=false;
+        path.Clear();leap=0;grounded=0;rising=false;
     }
     // Null releases the companion to the party AI.
     void Release(){
@@ -270,26 +262,23 @@ sealed class PartyLink : IDisposable {
             return new float[]{other.a[0],PlaceBase+other.a[1],other.a[2]};
         }
         follow=lag>9 || drop>2.8f?State.CatchingUp:State.Following;
-        float age=Age()*0.4f; // Full age overshoots when the peer stops.
-        x+=vx*age;z+=vz*age;
-        if(prior!=null && prior[1]>0 && prior[1]<Face){x-=prior[0];z-=prior[2];}
-        float distance=(float)Math.Sqrt(x*x+z*z);
-        float scale=distance<0.085f?0:Math.Min(1,0.9f/distance);
+        bool under=prior!=null && prior[1]>0 && prior[1]<Face; // a move is still under way
+        bool go=path.Step(now,offset,(double)replica.a[0]+(under?prior[0]:0),(double)replica.a[2]+(under?prior[2]:0),out x,out z);
         if(leap>0 && flight<0){
             goal=leap;leap=0;top=0;lowered=0;flight=now;ground=replica.a[1];
             gait="Air";still=0;lastYaw=float.NaN;
-            return Lift(x*scale,kick*(float)Math.Sqrt(goal),z*scale);
+            return Lift(x,kick*(float)Math.Sqrt(goal),z);
         }
         leap=0;
         // Gravity lands the companion. Help only if it is still up long after.
         if(flight>=0 && now-flight>1500 && lowered<4 && (prior==null || !Vertical(prior[1]))){
             lowered++;gait="Air";
-            return Lift(x*scale,-0.3f,z*scale);
+            return Lift(x,-0.3f,z);
         }
-        if(flight>=0 && scale==0){gait="Air";still=0;return new float[]{0,Hold,0};}
-        if(scale!=0){
-            still=0;lastYaw=float.NaN;gait=distance>0.55f?"Fast":"Moving";
-            return new float[]{x*scale,10+seq%990000,z*scale};
+        if(flight>=0 && !go){gait="Air";still=0;return new float[]{0,Hold,0};}
+        if(go){
+            still=0;lastYaw=float.NaN;gait=x*x+z*z>0.3f?"Fast":"Moving";
+            return new float[]{x,10+seq%990000,z};
         }
         gait="Idle";
         float yaw=Pose.Wrap(other.a[4]);
@@ -326,4 +315,74 @@ sealed class PartyLink : IDisposable {
     }
 
     public void Dispose(){socket.Close();mac.Dispose();}
+}
+
+// Turns the peer's recent positions into even steps for the companion. The same
+// rules, with their reasons, are in native/src/trail.h. Change both together.
+sealed class Trail {
+    const int Size=8;
+    const double MaxStep=0.9,Rest=0.35,Near=0.12;
+    readonly long[] at=new long[Size];
+    readonly double[] px=new double[Size],pz=new double[Size];
+    int count;
+    double render,delay=60,period=100,last;
+    long tickAt=-1;
+    bool playing,moving;
+    static double Length(double x,double z){return Math.Sqrt(x*x+z*z);}
+    void At(double ms,out double x,out double z){
+        int n=count-1;
+        x=px[n];z=pz[n];
+        if(count<2)return;
+        double t;
+        if(ms>=at[n]){
+            t=Math.Min(100,ms-at[n])/(at[n]-at[n-1]);
+            x+=(px[n]-px[n-1])*t;z+=(pz[n]-pz[n-1])*t;return;
+        }
+        int i=count-2;while(i>0 && at[i]>ms)i--;
+        t=Math.Max(0,(ms-at[i])/(at[i+1]-at[i]));
+        x=px[i]+(px[i+1]-px[i])*t;z=pz[i]+(pz[i+1]-pz[i])*t;
+    }
+    public void Clear(){count=0;playing=moving=false;last=0;tickAt=-1;}
+    public void Add(long ms,float x,float z){
+        if(count>0){
+            double gap=ms-at[count-1];
+            if(gap<=0 || gap>400 || Length(x-px[count-1],z-pz[count-1])>0.012*gap){count=0;playing=false;}
+        }
+        if(count==Size){for(int i=1;i<Size;i++){at[i-1]=at[i];px[i-1]=px[i];pz[i-1]=pz[i];}count--;}
+        at[count]=ms;px[count]=x;pz[count]=z;count++;
+    }
+    public bool Step(long now,long offset,double x,double z,out float outX,out float outZ){
+        outX=outZ=0;
+        if(count==0)return false;
+        double since=tickAt<0?100:now-tickAt;tickAt=now;
+        if(since>0 && since<=400)period+=(since-period)*0.1;
+        int n=count-1;
+        double due=now-offset,age=due-at[n];
+        delay=Math.Max(30,Math.Min(160,Math.Max(delay-1.5,age)));
+        double ideal=due-delay,fromX,fromZ,toX,toZ;
+        if(!playing || Math.Abs(ideal-render)>400){render=ideal-period;playing=true;}
+        At(render,out fromX,out fromZ);
+        double drift=ideal-render-period;
+        render+=period+Math.Max(-10,Math.Min(10,drift*0.2));
+        At(render,out toX,out toZ);
+        double walkX=toX-fromX,walkZ=toZ-fromZ,walk=Length(walkX,walkZ),errorX=toX-x,errorZ=toZ-z,error=Length(errorX,errorZ);
+        double left=Length(px[n]-x,pz[n]-z);
+        bool quiet=count<2 || Length(px[n]-px[n-1],pz[n]-pz[n-1])<0.0003*(at[n]-at[n-1]);
+        if(quiet && left<=(!moving?Rest:last<0.25?Math.Max(Near,1.2*last):Near)){moving=false;last=0;return false;}
+        if(!quiet && !moving && walk<0.02 && error<Rest)return false;
+        double sx,sz,size;
+        if(quiet && walk<0.02){
+            size=Math.Min(left,Math.Max(0.1,0.4*left));
+            sx=(px[n]-x)*size/left;sz=(pz[n]-z)*size/left;
+        }else{
+            sx=walkX+0.4*(errorX-walkX);sz=walkZ+0.4*(errorZ-walkZ);
+            if(sx*walkX+sz*walkZ<0 && error<0.6)sx=sz=0;
+        }
+        size=Length(sx,sz);
+        if(size>MaxStep){sx*=MaxStep/size;sz*=MaxStep/size;size=MaxStep;}
+        moving=true;last=size;
+        if(size<0.012)return false;
+        outX=(float)sx;outZ=(float)sz;
+        return true;
+    }
 }
