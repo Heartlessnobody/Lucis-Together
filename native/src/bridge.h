@@ -8,12 +8,11 @@
 #include <cstdarg>
 #include <cstdio>
 #include <initializer_list>
-#include <emmintrin.h>
 
 namespace lt {
 constexpr float TagReplica = 6317421, TagHost = 6517421, TagJoin = 6617421, TagEcho = 7423721,
                 TagInbox = 7543381, TagRotation = 8439513, Idle = -4567123, Combat = 10000;
-enum class Mode { Probe, Demo, Host, Join };
+enum class Mode { Probe, Demo, Moves, Host, Join };
 
 inline FILE* logFile;
 inline void log(const char* format, ...) {
@@ -24,6 +23,9 @@ inline void log(const char* format, ...) {
     fputc('\n', logFile); fflush(logFile);
 }
 
+} // namespace lt
+#include "trace.h"
+namespace lt {
 // What the lobby shows. Written by the bridge thread, read by the window thread.
 struct Status {
     SRWLOCK lock = SRWLOCK_INIT;
@@ -74,7 +76,8 @@ class Bridge {
     bool ready_, havePending_; float pending_[3];
     int seq_, refresh_, verified_, commands_, misses_, demoStart_;
     int64_t previous_, lastReport_; bool wasLinked_, wasBattle_;
-    float anchor_[3];
+    float anchor_[3]; bool trace_; Tracer tracer_;
+    int step_, stepAt_; float want_, peakUp_; bool turnsOk_, jumpsOk_;
     static int64_t now() { return int64_t(GetTickCount64()); }
 
     float tagOf(float w) const {
@@ -104,35 +107,14 @@ class Bridge {
     }
     bool scan() {
         slotCount_ = 0;
-        MEMORY_BASIC_INFORMATION m{}, mine{};
-        VirtualQuery(&m, &mine, sizeof mine);
-        // Thread stacks hold short-lived copies of the same vectors. Windows puts
-        // a guard page right below the committed part of every stack.
-        void* stack = mine.AllocationBase;
-        uint64_t total = 0; const int64_t begin = now();
-        for (uint8_t* at = nullptr; !stop_ && VirtualQuery(at, &m, sizeof m); ) {
-            auto* start = static_cast<uint8_t*>(m.BaseAddress);
-            uint8_t* end = start + m.RegionSize;
-            if (end <= at) break;
-            at = end;
-            if (m.State == MEM_COMMIT && (m.Protect & PAGE_GUARD)) stack = m.AllocationBase;
-            if (m.State != MEM_COMMIT || m.Protect != PAGE_READWRITE || m.Type != MEM_PRIVATE ||
-                m.AllocationBase == stack || m.AllocationBase == mine.AllocationBase) continue;
-            // Overlap chunks by 16 bytes so a vector on the seam is still seen once.
-            for (uint8_t* a = start; a < end; a += Chunk) {
-                uint8_t* from = a == start ? a : a - 16;
-                const size_t size = size_t((size_t(end - a) < Chunk ? size_t(end - a) : Chunk) + (a - from));
-                if (!lt_copy(buffer_, from, size)) continue;
-                const int before = slotCount_;
-                candidates(size, from);
-                // Drop a seam duplicate.
-                if (before && slotCount_ > before && slots_[before].at == slots_[before - 1].at) {
-                    std::memmove(&slots_[before], &slots_[before + 1], sizeof(Slot) * size_t(--slotCount_ - before));
-                }
-                total += size;
-                if (total % (64ull << 20) < size) Sleep(1);
-            }
-        }
+        const int64_t begin = now();
+        const uint64_t total = walkMemory(buffer_, Chunk, stop_, [this](uint8_t* from, size_t size) {
+            const int before = slotCount_;
+            candidates(size, from);
+            // A vector on a chunk seam is seen twice. Keep one.
+            if (before && slotCount_ > before && slots_[before].at == slots_[before - 1].at)
+                std::memmove(&slots_[before], &slots_[before + 1], sizeof(Slot) * size_t(--slotCount_ - before));
+        });
         std::memset(buffer_, 0, sizeof buffer_);
         int kinds[5]{};
         for (int i = 0; i < slotCount_; i++) {
@@ -219,7 +201,12 @@ class Bridge {
         float d[3]; bool go;
         const float* prior = ready_ && havePending_ ? pending_ : nullptr;
         if (mode_ == Mode::Demo) go = demoMove(me, replica, prior, d);
-        else { link_->exchange(me); go = link_->move(me, replica, seq_, prior, d); show(me, go); }
+        else if (mode_ == Mode::Moves) go = moves(me, replica, prior, d);
+        else {
+            link_->exchange(me); go = link_->move(me, replica, seq_, prior, d); show(me, go);
+            if (link_->motion.valid) want_ = wrap(link_->motion.other.a[4]);
+        }
+        if (trace_) traceTick(me, replica, go ? d : nullptr);
         havePending_ = false;
         if (!go || now() - started > 75) { ready_ = false; return; }
         if (refresh_ >= 300 && ready_) { ready_ = false; refresh_ = 0; return; } // renew the script's 42 s AI hold
@@ -254,6 +241,53 @@ class Bridge {
         demo_.receive(target, me.ms, n == 0);
         return demo_.move(me, replica, seq_, prior, me.ms, d);
     }
+    void traceTick(const Pose& me, const Pose& replica, const float* d) {
+        if (!tracer_.running()) { if (tracer_.done) return; tracer_.start(); }
+        tracer_.feed(me.a, me.a[4], replica.a);
+        int agree, live; const float yaw = tracer_.facing(replica.a, agree, live);
+        log("T %d cmd=%.3f,%.3f,%.3f companion=%.3f,%.3f,%.3f yaw=%.1f (%d/%d) want=%.1f", seq_, d ? d[0] : 0.f, d ? d[1] : 0.f, d ? d[2] : 0.f,
+            replica.a[0], replica.a[1], replica.a[2], yaw, agree, live, want_);
+    }
+    // One-PC check with no second player: the companion turns in place and jumps
+    // under the shipped rules, then turns two other ways for comparison.
+    // Each step ends with one line and a SHOT mark, where LiveTest.ps1 takes a picture.
+    bool moves(const Pose& me, const Pose& replica, const float* prior, float d[3]) {
+        struct Step { const char* name; int ticks; float yaw; };
+        static constexpr Step steps[] = {{"shipped", 30, 0}, {"shipped", 30, 90}, {"shipped", 30, 180}, {"shipped", 30, -90}, {"shipped", 30, 90},
+            {"jump", 30, 90}, {"jump", 30, 90}, {"jump", 30, 90},
+            {"single", 25, 0}, {"single", 25, 90}, {"single", 25, 180}, {"nudge", 25, 0}, {"nudge", 25, 90}, {"nudge", 25, 180}};
+        constexpr int Steps = int(sizeof steps / sizeof *steps);
+        if (step_ >= Steps) return false;
+        if (step_ < 0) { // stand still while the facing reader looks for the companion
+            if (stepAt_ == 0) { stepAt_ = seq_; std::memcpy(anchor_, replica.a, 12); log("Moves: looking for the companion's facing"); }
+            if (seq_ - stepAt_ < 20 || (!tracer_.done && seq_ - stepAt_ < 300)) { want_ = NAN; return give(d, 0, Hold, 0); }
+            log("Moves: start"); step_ = 0; stepAt_ = seq_; std::memcpy(anchor_, replica.a, 12);
+        }
+        const Step* s = &steps[step_]; int n = seq_ - stepAt_;
+        if (n >= s->ticks) {
+            int agree, live; const float yaw = tracer_.facing(replica.a, agree, live), off = std::fabs(wrap(yaw - s->yaw));
+            if (*s->name == 'j') {
+                const bool ok = peakUp_ > 0.8f && peakUp_ < 1.3f && std::fabs(replica.a[1] - anchor_[1]) < 0.1f;
+                jumpsOk_ &= ok; log("JUMP peak=%.2f of 1.05 rest=%.2f %s", peakUp_, replica.a[1] - anchor_[1], ok ? "ok" : "OFF");
+            } else {
+                const bool ok = off <= 15; if (!std::strcmp(s->name, "shipped")) turnsOk_ &= ok;
+                log("TURN %s want=%.0f got=%.1f %s", s->name, s->yaw, yaw, std::isnan(yaw) ? "UNKNOWN" : ok ? "ok" : "OFF");
+            }
+            if (++step_ == Steps) { log("MOVES DONE: turns %s, jumps %s, %d missed", turnsOk_ ? "PASS" : "NOT PROVEN", jumpsOk_ ? "PASS" : "OFF", misses_); return false; }
+            s = &steps[step_]; stepAt_ = seq_; n = 0; peakUp_ = 0;
+        }
+        // At the top of a jump, otherwise shortly before the step ends.
+        if (n == (*s->name == 'j' ? 9 : s->ticks - 6)) log("SHOT %02d-%s-%.0f", step_ + 1, s->name, s->yaw);
+        want_ = s->yaw; peakUp_ = std::fmax(peakUp_, replica.a[1] - anchor_[1]);
+        const float x = float(std::sin(s->yaw * 0.0174532925)), z = float(std::cos(s->yaw * 0.0174532925));
+        if (*s->name == 's' && s->name[1] == 'i') return n == 0 ? give(d, 0.5f * x, Face, 0.5f * z) : give(d, 0, Hold, 0);
+        if (*s->name == 'n') return n < 10 ? give(d, 0.02f * x, float(10 + seq_ % 990000), 0.02f * z) : give(d, 0, Hold, 0);
+        Pose peer = replica; std::memcpy(peer.a, anchor_, 12); peer.a[4] = s->yaw;
+        if (*s->name == 'j' && n >= 5 && n < 13) peer.a[1] += 1.05f * float(std::sin((n - 5) / 8.0 * 3.14159265));
+        demo_.receive(peer, me.ms, step_ == 0 && n == 0);
+        return demo_.move(me, replica, seq_, prior, me.ms, d);
+    }
+    static bool give(float d[3], float x, float y, float z) { d[0] = x; d[1] = y; d[2] = z; return true; }
     void report(const Pose& me, const Pose& replica) {
         if (me.ms - lastReport_ < 2000) return;
         lastReport_ = me.ms;
@@ -282,7 +316,8 @@ class Bridge {
     }
 public:
     // Everything here lives in zeroed static storage, so a session starts by clearing it.
-    void start(Mode mode, Link* link) {
+    void start(Mode mode, Link* link, bool trace = false) {
+        trace_ = trace || mode == Mode::Moves; tracer_.done = false; step_ = -1; stepAt_ = 0; want_ = NAN; peakUp_ = 0; turnsOk_ = jumpsOk_ = true;
         mode_ = mode; link_ = link; demo_ = Motion{}; previous_ = -1000; lastReport_ = 0; ownTag_ = TagHost;
         ready_ = havePending_ = wasLinked_ = wasBattle_ = false;
         seq_ = refresh_ = verified_ = commands_ = misses_ = demoStart_ = 0; stop_ = false;
@@ -297,6 +332,7 @@ public:
                 found = true; log("Live script found (%s)", own_.tag == TagHost ? "Noctis" : "Gladio"); follow(); pause(500);
             } else { if (!found && now() - began > 30000) wait("No script data - check the mod and load a save"); pause(3000); }
         }
+        tracer_.stop();
     }
 private:
     void pause(int ms) { for (; ms > 0 && !stop_; ms -= 50) Sleep(50); }

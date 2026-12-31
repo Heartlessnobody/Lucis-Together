@@ -27,7 +27,10 @@ inline bool vertical(float id) { return id >= 1.5f && id <= 2.5f; }
 // The freshest peer pose and what to do about it. Port of PartyLink.Track and
 // PartyLink.Move. Time is passed in so tests can replay it exactly.
 class Motion {
-    float lastYaw = NAN; int still{};
+    // The script ends each turn after 0.098 s, which moves the companion only part
+    // of the way. Repeat it for Turn updates after the peer's yaw changes.
+    static constexpr int Turn = 20;
+    float lastYaw = NAN; int still{}, turning{};
     float vx{}, vz{}; int64_t offset = INT64_MAX;
     float floorY{}, replicaFloor{}; int grounded{}; int64_t takeoff = -1;
     bool rising{}, landing{}, starting{};
@@ -148,8 +151,9 @@ public:
         }
         gait = "Idle";
         const float yaw = wrap(other.a[4]);
-        if (++still >= 3 && (std::isnan(lastYaw) || std::fabs(wrap(yaw - lastYaw)) >= 6)) {
-            lastYaw = yaw;
+        if (++still >= 3 && (std::isnan(lastYaw) || std::fabs(wrap(yaw - lastYaw)) >= 6)) { lastYaw = yaw; turning = Turn; }
+        if (still >= 3 && turning > 0) {
+            turning--;
             const double angle = yaw * Pi / 180;
             return give(out, 0.5f * float(std::sin(angle)), Face, 0.5f * float(std::cos(angle)));
         }

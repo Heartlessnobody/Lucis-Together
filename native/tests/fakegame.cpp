@@ -18,6 +18,20 @@ static int option(int c, char** v, const char* name, int fallback) {
     for (int i = 1; i + 1 < c; i++) if (!strcmp(v[i], name)) return atoi(v[i + 1]);
     return fallback;
 }
+// Copies of the actors' transforms, as the engine would keep them.
+static float* transforms;
+static void publish(const Actor& a, const Actor& b) {
+    if (!transforms) transforms = static_cast<float*>(VirtualAlloc(nullptr, 65536, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    const Actor* actors[] = {&a, &b};
+    for (int i = 0; i < 2; i++) {
+        const float h = float(actors[i]->yaw / 57.29577951), s = sinf(h), c = cosf(h); float* m = transforms + 100 + i * 400;
+        const float world[16] = {c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, float(actors[i]->x), float(actors[i]->y), float(actors[i]->z), 1};
+        memcpy(m, world, sizeof world);
+        const float pair[8] = {float(actors[i]->x), float(actors[i]->y), float(actors[i]->z), 1, 0, sinf(h / 2), 0, cosf(h / 2)};
+        memcpy(m + 40, pair, sizeof pair);
+        memcpy(m + 80, world + 12, 12); m[87] = 1; // a position with an unrelated unit vector behind it
+    }
+}
 static int violations;
 static void violation(const char* what, Vec v) { violations++; printf("VIOLATION %s %g %g %g %g\n", what, v.x, v.y, v.z, v.w); }
 
@@ -79,7 +93,7 @@ int main(int c, char** v) {
     const float marks[5] = {6317421, 0, 8439513, 7423721, 7543381};
     for (auto& t : templates) for (int i = 0; i < 5; i++) t.put(i, {0, i > 2 ? -4567123.f : 0, 0, (i == 1 ? t.tag : marks[i])});
 
-    Actor noctis{100, 73, 200, 0}, gladio{102, 73, 200, 0};
+    Actor noctis{100, 73, 200, 37}, gladio{102, 73, 200, 0};
     bool joined = false; Side side; side.create(6517421, misalign);
     bool fresh = true; int phase = 0, ticks = 0, commands = 0, challenges = 0, switchAt = -1, reloadAt = reload * 10;
     float moveX = 0, moveY = 0, moveZ = 0; double moved = 0;
@@ -103,14 +117,17 @@ int main(int c, char** v) {
         if (in.y == 999999) { if (joined) violation("late join", in); else switchAt = n + 20; }
         else if (in.y > 0 && !fighting) {
             commands++;
-            if (in.y == 999997) puppet.yaw = atan2(in.x, in.z) * 57.29577951;
+            const bool step = in.y >= 3 && in.y < 999997 && (in.x != 0 || in.z != 0);
+            // One turn command ends after 0.098 s, long before a real turn is complete.
+            if (in.y == 999997 || step) { const double left = remainder(atan2(in.x, in.z) * 57.29577951 - puppet.yaw, 360); puppet.yaw = remainder(puppet.yaw + fmax(-16, fmin(16, left)), 360); }
+            if (in.y == 999997) {}
             else if (in.y != 999998) { moveX = in.x; moveZ = in.z; if (in.y < 3) moveY = in.y - 2; }
         } else if (in.y < 0 && in.y != -4567123) challenges++;
         FILETIME f; GetSystemTimeAsFileTime(&f);
         printf("T %lld %d %.4f %.4f %.4f %.2f %.4f %.4f %.4f %.2f\n", ((int64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime) / 10000,
                joined, own.x, own.y, own.z, own.yaw, puppet.x, puppet.y, puppet.z, puppet.yaw);
         for (int frame = 0; frame < 6; frame++) { // ~60 fps
-            Sleep(16);
+            Sleep(16); publish(noctis, gladio);
             puppet.x += moveX / 6; puppet.y += moveY / 6; puppet.z += moveZ / 6;
             moved += sqrt(moveX * moveX + moveZ * moveZ) / 6;
             if (walk && n > 130 && n < seconds * 10 - 30) { // stop near the end so both sides can settle

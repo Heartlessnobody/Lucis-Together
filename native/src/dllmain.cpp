@@ -14,7 +14,7 @@ wchar_t folder[MAX_PATH];
 lt::Bridge bridge;   // static on purpose, see Bridge
 lt::Link link_;
 lt::Lobby lobby;
-bool allowed;
+bool allowed, trace; // trace: write every update to the log, see trace.h
 HANDLE session;      // the bridge thread while a session runs
 
 bool besidePath(const wchar_t* name, wchar_t* out) { return swprintf(out, MAX_PATH, L"%ls%ls", folder, name) > 0; }
@@ -60,8 +60,9 @@ DWORD WINAPI work(void*) {
     besidePath(L"LucisTogether.log", path); besidePath(L"LucisTogether-previous.log", old);
     MoveFileExW(path, old, MOVEFILE_REPLACE_EXISTING);
     logFile = _wfopen(path, L"w");
-    log("Lucis Together native 2.0-alpha2, protocol LT19, mode %s", mode);
+    log("Lucis Together native 2.0-alpha3, protocol LT19, mode %s", mode);
     const char* problem = "";
+    trace = GetPrivateProfileIntW(L"LucisTogether", L"Trace", 0, ini) != 0;
     const bool second = GetPrivateProfileIntW(L"LucisTogether", L"SecondCopy", 0, ini) != 0;
     if (GetPrivateProfileIntW(L"LucisTogether", L"CheckGame", 1, ini) && !supportedGame()) problem = "Unsupported game build. Lucis Together is off.";
     // The desktop overlay takes the same lock, so only one of them can drive the script.
@@ -75,9 +76,11 @@ DWORD WINAPI work(void*) {
     else { AddVectoredExceptionHandler(1, onFault); timeBeginPeriod(1); }
     if (window) { allowed = !problem[0]; lobby.run(self, problem, second); return 0; }
 
-    if (!_stricmp(mode, "probe") || !_stricmp(mode, "demo")) { bridge.start(!_stricmp(mode, "demo") ? Mode::Demo : Mode::Probe, nullptr); bridge.run(); return 0; }
+    if (!_stricmp(mode, "probe") || !_stricmp(mode, "demo") || !_stricmp(mode, "moves")) {
+        bridge.start(!_stricmp(mode, "demo") ? Mode::Demo : !_stricmp(mode, "moves") ? Mode::Moves : Mode::Probe, nullptr, trace); bridge.run(); return 0;
+    }
     const bool join = !_stricmp(mode, "join");
-    if (!join && _stricmp(mode, "host")) { log("STOP: Mode must be lobby, probe, demo, host, join or off"); return 0; }
+    if (!join && _stricmp(mode, "host")) { log("STOP: Mode must be lobby, probe, demo, moves, host, join or off"); return 0; }
     uint32_t ip = 0; uint8_t key[16];
     if (!decodeInvite(invite, ip, key)) {
         in_addr a{};
@@ -91,7 +94,7 @@ DWORD WINAPI work(void*) {
         log("Invite saved to LucisTogether-invite.txt");       // never log the key
     }
     if (!link_.open(join, ip, key)) { log("STOP: could not open the network socket (%d)", WSAGetLastError()); return 0; }
-    bridge.start(join ? Mode::Join : Mode::Host, &link_);
+    bridge.start(join ? Mode::Join : Mode::Host, &link_, trace);
     bridge.run();
     return 0;
 }
@@ -124,7 +127,7 @@ bool lt::beginSession(bool join, const char* invite, char* error, int size) {
         return false;
     }
     log(join ? "Joining" : "Hosting");
-    bridge.start(join ? Mode::Join : Mode::Host, &link_);
+    bridge.start(join ? Mode::Join : Mode::Host, &link_, trace);
     session = CreateThread(nullptr, 0, bridgeThread, nullptr, 0, nullptr);
     if (session) return true;
     link_.close(); snprintf(error, size_t(size), "Could not start the session.");

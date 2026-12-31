@@ -43,6 +43,10 @@ jobs:
         run: |
           & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo "/out:$env:RUNNER_TEMP\Peer.exe" native\tests\Peer.cs src\PartyLink.cs src\LinkWire.cs src\Pose.cs
           if($LASTEXITCODE){throw 'Peer.cs did not compile.'}
+      - name: Check that the lobby's address list opens on top
+        if: always()
+        shell: pwsh
+        run: ./native/tests/LobbyList.ps1 native
       - name: Run the DLL in the stand-in game with real-time protection on
         if: always()
         shell: pwsh

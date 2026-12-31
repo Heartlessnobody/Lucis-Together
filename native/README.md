@@ -43,14 +43,16 @@ Normal play needs no settings. For tests, put `LucisTogether.ini` beside the DLL
 
 ```ini
 [LucisTogether]
-Mode=lobby            ; lobby (default), probe, demo, host, join or off
+Mode=lobby            ; lobby (default), probe, demo, moves, host, join or off
 Address=192.168.1.20  ; host mode only: this PC's private address
 Invite=               ; join mode: the host's LT9 code
 SecondCopy=0          ; 1 allows two games on one PC and offers 127.0.0.1
+Trace=0               ; 1 logs every update and tries to read which way the companion faces
 ```
 
 - `probe` makes 100 round trips with no movement and no network.
 - `demo` walks Gladio around a small circle for a minute, with no network.
+- `moves` turns Gladio on the spot and makes him jump, then logs the result of each step. It needs no network and no second player.
 - `host` writes its code to `LucisTogether-invite.txt`. Keep that file private.
 - Results go to `LucisTogether.log`. The log never holds the invite. The desktop overlay and the DLL refuse to run together unless `SecondCopy=1`.
 

@@ -113,8 +113,11 @@ sealed class PartyLink : IDisposable {
     readonly long[] stamp=new long[16];
     public const int Face=999997, Hold=999998;
     public static bool Vertical(float id){return id>=1.5f && id<=2.5f;}
+    // The script ends each turn after 0.098 s, which moves the companion only part
+    // of the way. Repeat it for this many updates after the peer's yaw changes.
+    public const int Turn=20;
     float lastYaw=float.NaN;
-    int still;
+    int still, turning;
 
     // Peer motion. The two updates rarely line up, so some of ours see no new pose
     // and some see two. Carrying the last velocity over that age keeps steps even.
@@ -227,8 +230,9 @@ sealed class PartyLink : IDisposable {
         }
         gait="Idle";
         float yaw=Pose.Wrap(other.a[4]);
-        if(++still>=3 && (float.IsNaN(lastYaw) || Math.Abs(Pose.Wrap(yaw-lastYaw))>=6)){
-            lastYaw=yaw;
+        if(++still>=3 && (float.IsNaN(lastYaw) || Math.Abs(Pose.Wrap(yaw-lastYaw))>=6)){lastYaw=yaw;turning=Turn;}
+        if(still>=3 && turning>0){
+            turning--;
             double angle=yaw*Math.PI/180;
             return new float[]{0.5f*(float)Math.Sin(angle),Face,0.5f*(float)Math.Cos(angle)};
         }

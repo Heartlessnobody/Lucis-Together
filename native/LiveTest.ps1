@@ -1,10 +1,12 @@
 # Installs or removes the native test DLL and reads its result. It never starts,
 # stops or controls the game, and never replaces a dinput8.dll it did not install.
-#   ./LiveTest.ps1 -GameDir <folder with ffxv_s.exe> -Mode probe     install (or demo, lobby)
+#   ./LiveTest.ps1 -GameDir <folder with ffxv_s.exe> -Mode probe     install (or demo, moves, lobby)
 #   ./LiveTest.ps1 -GameDir <folder> -Wait 300                       wait for a result
 #   ./LiveTest.ps1 -GameDir <folder> -Remove                         undo
+# While it waits, it saves a picture of the game window at each SHOT mark in the log.
+# -Trace logs every update, with the companion's facing if it can be read.
 # -Loopback adds 127.0.0.1 to the lobby, for a scripted player on the same PC.
-param([Parameter(Mandatory)][string]$GameDir,[ValidateSet('probe','demo','lobby')][string]$Mode,[int]$Wait,[switch]$Remove,[switch]$Loopback)
+param([Parameter(Mandatory)][string]$GameDir,[ValidateSet('probe','demo','moves','lobby')][string]$Mode,[int]$Wait,[switch]$Remove,[switch]$Loopback,[switch]$Trace)
 $ErrorActionPreference='Stop'
 $game=Join-Path $GameDir 'ffxv_s.exe'
 if(!(Test-Path -LiteralPath $game)){throw "ffxv_s.exe is not in $GameDir"}
@@ -20,17 +22,31 @@ if($Mode -or $Remove){
   foreach($f in $ini,$log,(Join-Path $GameDir 'LucisTogether-previous.log'),(Join-Path $GameDir 'LucisTogether-invite.txt')){if(Test-Path -LiteralPath $f){Remove-Item -LiteralPath $f}}
   if($Remove){'Removed the test DLL, its ini and its logs.';return}
   Copy-Item -LiteralPath $source -Destination $dll
-  Set-Content -LiteralPath $ini -Value "[LucisTogether]`r`nMode=$Mode$(if($Loopback){"`r`nSecondCopy=1"})" -Encoding Ascii
+  Set-Content -LiteralPath $ini -Value "[LucisTogether]`r`nMode=$Mode$(if($Loopback){"`r`nSecondCopy=1"})$(if($Trace){"`r`nTrace=1"})" -Encoding Ascii
   "Installed in $Mode mode. Launch with the usual shortcut, load the spare save and stay in the game window."
 }
 if($Wait){
-  $until=(Get-Date).AddSeconds($Wait)
+  $until=(Get-Date).AddSeconds($Wait);$taken=@{};$shots=Join-Path $PSScriptRoot 'shots'
+  function Save-Shot($name){
+    try{
+      if(!('LtShot' -as [type])){
+        Add-Type -AssemblyName System.Drawing
+        Add-Type 'using System;using System.Runtime.InteropServices;public static class LtShot{public struct R{public int l,t,r,b;}[DllImport("user32.dll")]public static extern bool GetWindowRect(IntPtr w,out R r);[DllImport("user32.dll")]public static extern bool SetProcessDPIAware();}'
+        [void][LtShot]::SetProcessDPIAware()
+      }
+      $w=(Get-Process ffxv_s).MainWindowHandle;$r=New-Object LtShot+R;[void][LtShot]::GetWindowRect($w,[ref]$r)
+      New-Item -ItemType Directory -Force $shots|Out-Null
+      $b=New-Object Drawing.Bitmap ($r.r-$r.l),($r.b-$r.t);$g=[Drawing.Graphics]::FromImage($b)
+      $g.CopyFromScreen($r.l,$r.t,0,0,$b.Size);$b.Save((Join-Path $shots "$name.png"));$g.Dispose();$b.Dispose()
+    }catch{"No picture for ${name}: $_"}
+  }
   while((Get-Date) -lt $until){
     if(Test-Path -LiteralPath $log){
       $text=Get-Content -LiteralPath $log -Raw
-      if($text -match 'PROBE PASS|DEMO DONE|STOP:'){$text;return}
+      foreach($m in [regex]::Matches("$text",'SHOT (\S+)')){$n=$m.Groups[1].Value;if(!$taken[$n]){$taken[$n]=1;Save-Shot $n}}
+      if($text -match 'PROBE PASS|DEMO DONE|MOVES DONE|STOP:'){$text;return}
     }
-    Start-Sleep 2
+    Start-Sleep -Milliseconds 300
   }
   $p=Get-Process ffxv_s -ErrorAction Ignore
   if($p){"dinput8 loaded from: $(($p.Modules|Where-Object ModuleName -eq 'dinput8.dll').FileName -join ', ')"}

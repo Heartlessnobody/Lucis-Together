@@ -79,7 +79,7 @@ static class Tests {
                     if(d[1]==PartyLink.Face)turns++;
                     else Check(d[1]==PartyLink.Hold,"idle movement");
                 }
-                Check(turns==1,"stationary spin");
+                Check(turns==PartyLink.Turn,"stationary spin");
                 q.a[4]=-179;
                 Check(host.Move(h,gladio,301,null)[1]==PartyLink.Hold,"yaw wrap");
                 q.a[4]=90;

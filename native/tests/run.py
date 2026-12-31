@@ -78,6 +78,7 @@ def singles():
         'unaligned': Game('unaligned', 'Mode=probe', '--seconds', 18, '--misalign', 1),
         'plain': Game('plain', 'Mode=off', '--seconds', 5),
         'locked': Game('locked', 'Mode=probe\nLOCK', '--seconds', 18), 'locked2': Game('locked2', 'Mode=probe\nLOCK', '--seconds', 18),
+        'moves': Game('moves', 'Mode=moves', '--seconds', 62, '--walk', 0),
         'demo': Game('demo', 'Mode=demo', '--seconds', 30, '--walk', 0, '--reload', 12, '--battle', 20),
     }
     for x in g.values(): x.done()
@@ -87,6 +88,10 @@ def singles():
     check('PROBE PASS' in g['unaligned'].log, 'probe on unaligned slots')
     check(g['plain'].log == '' and g['plain'].end.get('challenges') == 0, 'Mode=off: DLL does nothing')
     check('STOP: The old overlay is running' in g['locked'].log + g['locked2'].log and g['locked'].end['challenges'] + g['locked2'].end['challenges'] == 100, 'only one bridge runs unless SecondCopy=1')
+    m = g['moves']; heads = re.findall(r'TURN (\w+) want=(\S+) got=(\S+) (\w+)', m.log); shipped = [h[3] for h in heads if h[0] == 'shipped']
+    check(shipped == ['ok'] * 5 and any(h[3] == 'OFF' for h in heads if h[0] == 'single'), 'moves: companion completes five turns; one turn command alone does not')
+    check('MOVES DONE: turns PASS, jumps PASS, 0 missed' in m.log and m.log.count('SHOT') == 14, 'moves: ' + ' '.join(re.findall('JUMP.*', m.log)))
+    true = [r[9] for r in m.rows]; check(all(any(abs((float(h[2]) - y + 180) % 360 - 180) < 3 for y in true) for h in heads), 'moves: facing read from memory agrees with the stand-in')
     d = g['demo']; check(d.end['moved'] > 3 and d.log.count('Live script found') >= 2 and ' BATTLE' in d.log, 'demo: companion walked %.1f units, recovered after reload and battle' % d.end['moved'])
 
 
@@ -114,7 +119,7 @@ def linked(): # one at a time, and before lobby(): they share UDP port 41771
     # The script used for live checks, hosting for a DLL that joins.
     c = subprocess.Popen(['mono', tmp + '/Peer.exe', 'live', 'host', INVITE], stdout=subprocess.PIPE, text=True)
     x = Game('live-script', 'Mode=join\nInvite=' + INVITE, '--seconds', 58, '--walk', 0).done(); t = c.communicate(timeout=60)[0]
-    peak = max(r[7] for r in x.rows); yaws = {round(r[9]) % 360 for r in x.rows if len(r) > 9}
+    peak = max(r[7] for r in x.rows); held = [round(r[9]) % 360 for r in x.rows]; yaws = {a for a, b in zip(held, held[8:]) if a == b} # headings kept for 0.8 s
     check('PEER DONE' in t and peak > 73.9 and len({0, 90, 180, 270} & {round(y / 10) * 10 % 360 for y in yaws}) >= 3, 'live check script: jump +%.2f, headings %s' % (peak - 73, sorted(yaws)))
 
 def lobby():
@@ -137,6 +142,9 @@ def lobby():
         time.sleep(6)
         for d in (':71', ':72'): x(d, 'mousemove', 60, 650, 'click', 1) # the virtual desktop does not focus a new window by itself
         check(until(h, 'LOBBY open') and until(j, 'LOBBY open'), 'lobby opens by itself once the game has focus'); time.sleep(.5); shot(':71', 'lobby-start')
+        click(':71', 200, 142); time.sleep(.8); shot(':71', 'lobby-list')      # LobbyList.ps1 checks the same on Windows, where it can fail
+        pixel = lambda name: subprocess.run(['convert', os.path.join(out, name + '.png'), '-crop', '300x8+500+326', '-format', '%[fx:mean]', 'info:'], capture_output=True, text=True).stdout
+        check(abs(float(pixel('lobby-list')) - float(pixel('lobby-start'))) > .02, 'open address list is visible'); x(':71', 'key', 'Return')
         click(':72', 380, 270); time.sleep(.3); shot(':72', 'lobby-bad-invite')
         check('Joining' not in open(j.dir + '/LucisTogether.log').read(), 'join without an invite is refused')
         click(':71', 140, 270); until(h, 'INVITE LT9-'); code = re.findall('INVITE (LT9-\\S+)', h.sofar())[-1]
