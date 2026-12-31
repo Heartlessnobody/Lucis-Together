@@ -147,6 +147,7 @@ class Bridge {
                 pos_ = *p; rot_ = *r; own_ = *o; echo_ = *e; inbox_ = *c; ownTag_ = own_.tag;
                 events_ = features & 32; canPlace_ = features & 1; demo_.canPlace = canPlace_; if (link_) link_->motion.canPlace = canPlace_;
                 log("Script features: %d", features);
+                if (way == Roster::Party && !(features & 128)) { log("This mod has no party change. Using the usual ways"); way = -1; roster.only(-1); }
                 return true;
             }
         }
@@ -462,12 +463,12 @@ class Bridge {
         log("Script vectors stopped updating. Searching again.");
     }
 public:
-    int prefer = Roster::Unknown;
+    int prefer = Roster::Unknown, way = -1; // way: the only way to change character, for tests
     // Everything here lives in zeroed static storage, so a session starts by clearing it.
     void start(Mode mode, Link* link, bool trace = false) {
         trace_ = trace || mode == Mode::Moves; step_ = -1; stepAt_ = 0; want_ = NAN; topUp_ = 0; turnsOk_ = jumpsOk_ = true;
         swapStep_ = swapAt_ = swaps_ = pairs_ = spots_ = tried_ = toward_ = 0; swapShot_ = -1; modded_ = events_ = join_ = false; heldFor_ = 0; leave_.begin();
-        if (mode >= Mode::Swap) roster.begin(mode != Mode::Join, prefer);
+        if (mode >= Mode::Swap) { roster.begin(mode != Mode::Join, prefer); roster.only(way); }
         mode_ = mode; link_ = link; demo_ = Motion{}; roam_ = Roam{}; canPlace_ = facing_ = false; chain_ = short_ = false; previous_ = -1000; lastReport_ = 0; ownTag_ = TagHost;
         ready_ = havePending_ = wasLinked_ = wasBattle_ = placed_ = wasAway_ = false; last_ = Pose{}; beatAt_ = stalledAt_ = 0;
         seq_ = refresh_ = verified_ = commands_ = misses_ = demoStart_ = 0; stop_ = false;

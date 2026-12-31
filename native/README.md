@@ -34,7 +34,7 @@ To remove it, close the game and delete `dinput8.dll` and the `LucisTogether*` f
 - Party members nobody plays stay with each PC's own game AI. They can stand in different places on the two screens.
 - The desktop overlay needs the 1.9.1 mod. A player with the DLL and the 1.9.1 mod can link with one on 2.0, but cannot swap.
 
-The mod reports the party, the player and the companion in a status vector (tag 6817421), and the companion's rotation in another (tag 6917421). Five groups of inbox commands, each plus the game's player number, ask for a character (999900), change to one directly (999905), pick the companion (999910), send the game's own switch event (999915) or make the full change (999920). FFXV ignored the first in every live test, so the DLL uses it only with an older 2.0 script. "Changing character" below gives the order it tries them in.
+The mod reports the party, the player and the companion in a status vector (tag 6817421), and the companion's rotation in another (tag 6917421). Six groups of inbox commands, each plus the game's player number, ask for a character (999900), change to one directly (999905), pick the companion (999910), send the game's own switch event (999915), make the full change (999920) or the party change (999930, feature bit 128). FFXV ignored the first in every live test, so the DLL uses it only with an older 2.0 script. "Changing character" below gives the order it tries them in.
 
 ## Inside the game's own menus (needs the co-op menu mod)
 
@@ -75,7 +75,10 @@ Mod 2.0 has three ways to change character, and the DLL tries them in this order
 2. **Full change.** Makes the character the leader directly, then sends the same event.
 3. **Direct change.** Only hands over control, as 1.9.1 does. In a live test this character stopped answering outside Hammerhead when changed inside it. If a direction is held for 1.5 seconds and the character does not move, the DLL takes the same character again. Jumping and attacking did not work this way.
 
-If the game puts the old character back within a few seconds, the DLL tries the next way. The log names the way of every change. The lock, the full change and the repeat have not run in the real game yet.
+If the game puts the old character back within a few seconds, the DLL tries the next way.
+
+A fourth way, the **party change**, is there for a test and never used by itself. `Way=party` (or `LiveTest.ps1 -Way party`) turns it on. FFXV's multiplayer mode plays Gladiolus this way (`level/dlc/multi/template/change_player_character`): a new party with him in the first place, then `ChangePlayer`. That script has him alone. Chapter 13 plays him with Ignis, with the ordinary character files, so the mod names all four with the new character first. It needs the whole party present. The game has no script with four members and someone other than Noctis first, so keeping all four is not proven. It changes the party itself, so use a spare save and do not save. The multiplayer mode also picks multiplayer versions of the characters first (`PC1_GLADIO_MULTI`), which the mod leaves out.
+The log names the way of every change. The lock, the full change and the repeat have not run in the real game yet.
 
 ## Playing far apart
 
@@ -102,6 +105,7 @@ Menus=0               ; 1 links the co-op menu mod, still in testing
 Key=F10               ; the key that opens the co-op menu, F1 to F12. The game's defaults leave F2, F3 and F9 to F12 free, and Steam uses F12
 Jumps=1               ; 0 stops the companion from copying jumps
 Turns=1               ; 0 stops the companion from copying turns on the spot
+Way=                  ; tests only: change character only by switch, full, direct or party
 Trace=0               ; 1 logs every update, with the way the companion faces if the mod is 2.0
 ```
 

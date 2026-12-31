@@ -118,7 +118,8 @@ int main(int c, char** v) {
 
     // --mod2: the four-lane script of mod 2.0. Members in the game's order.
     const bool mod2 = option(c, v, "--mod2", 0) != 0, requests = option(c, v, "--requests", 1) != 0, directs = option(c, v, "--direct", 1) != 0, events = option(c, v, "--events", 1) != 0;
-    const int features = option(c, v, "--features", 59), stuck = option(c, v, "--stuck", 0), out = option(c, v, "--out", 0); // out: the second from which Gladio walks out
+    const int features = option(c, v, "--features", 187), stuck = option(c, v, "--stuck", 0), out = option(c, v, "--out", 0); // out: the second from which Gladio walks out
+    int away = 0; // a party change takes everyone away for a moment
     bool whole = true; int undo = option(c, v, "--undo", 0); // stuck: past this x, a character taken directly stops answering
     const int party = option(c, v, "--party", 15), menuAt = option(c, v, "--menu-at", 0), menuTo = option(c, v, "--menu-to", 0), deaf = option(c, v, "--deaf", 0); // deaf: the second from which every change is ignored
     int player = option(c, v, "--player", 0), stale = 0, lane = 1, changeAt = -1, changeTo = 0;
@@ -147,19 +148,19 @@ int main(int c, char** v) {
         side.put(2, {0, float(own.yaw), 0, 8439513.f + phase});
         side.put(3, {in.x, in.y, in.z, 7423721.f + phase});
         side.put(4, {0, -4567123, 0, 7543381.f + phase});
-        if (mod2) { side.put(5, {float(features), float(party), float(1 << player | 16 * (lane + 1)), 6817421.f + phase}); side.put(6, {0, float(puppet.yaw), 0, 6917421.f + phase}); }
+        if (mod2) { side.put(5, {float(features), n < away && n > away - 15 ? 0.f : float(party), float((n < away && n > away - 15 ? 0 : 1 << player) | 16 * (lane + 1)), 6817421.f + phase}); side.put(6, {0, float(puppet.yaw), 0, 6917421.f + phase}); }
         ticks++; fresh = false;
         moveX = moveY = moveZ = 0; bool push = false;
         if (lane != player) stale = 0;
-        const int code = mod2 && in.y >= 999900 && in.y < 999925 ? int(in.y) - 999900 : -1;
+        const int code = mod2 && in.y >= 999900 && (in.y < 999925 || (in.y >= 999930 && in.y < 999934)) ? int(in.y) - 999900 : -1;
         int nextLane = lane;
         if (code >= 10 && code < 15) { if (code < 14) nextLane = code - 10; else violation("lane", in); }
         else if (code >= 0) {
-            const int to = code % 5; const bool direct = code >= 5 && code < 15, event = code >= 15, full = code >= 20;
-            if (event && !(features & 32)) violation("event", in);
+            const int to = code % 5; const bool direct = code >= 5 && code < 15, event = code >= 15, full = code >= 20 && code < 25, group = code >= 30;
+            if ((event && !(features & 32)) || (group && !(features & 128))) violation("event", in);
             if (to > 3 || !(party >> to & 1)) violation("change", in);
-            else if (!fighting && !(deaf && n >= deaf * 10) && to != player && changeAt < 0 && (event ? events : direct ? directs : requests)) { changeTo = to; changeAt = n + (event ? 30 : direct ? 5 : 15); whole = !direct || cast[to].x >= stuck; if (full) changeAt = n + 5; }
-            printf("ASK %s %d\n", full ? "full" : event ? "switch" : direct ? "direct" : "request", to);
+            else if (!fighting && !(deaf && n >= deaf * 10) && to != player && changeAt < 0 && (event ? events : direct ? directs : requests)) { changeTo = to; changeAt = n + (event ? 30 : direct ? 5 : 15); whole = !direct || cast[to].x >= stuck; if (full) changeAt = n + 5; if (group) { changeAt = n + 25; away = n + 25; } }
+            printf("ASK %s %d\n", group ? "party" : full ? "full" : event ? "switch" : direct ? "direct" : "request", to);
         }
         if (menuAt && n == menuAt * 10) { changeTo = menuTo; changeAt = n; } // the game's own character menu
         if (code >= 0) {}

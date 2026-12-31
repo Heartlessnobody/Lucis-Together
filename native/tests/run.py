@@ -89,6 +89,8 @@ def short():
         'short-quest': Game('short-quest', 'Mode=short', '--seconds', 75, '--walk', 0, '--mod2', 1, '--out', 42, '--stall', 50, '--for', 9),
         'short-quest-new': Game('short-quest-new', 'Mode=short', '--seconds', 75, '--walk', 0, '--mod2', 1, '--out', 42, '--reload', 50),
         'short-quest-back': Game('short-quest-back', 'Mode=short', '--seconds', 85, '--walk', 0, '--mod2', 1, '--out', 42, '--stall', 50, '--for', 9, '--menu-at', 50, '--menu-to', 0),
+        'short-party': Game('short-party', 'Mode=short\nWay=party', '--seconds', 75, '--walk', 0, '--mod2', 1, '--out', 45),
+        'short-noparty': Game('short-noparty', 'Mode=short\nWay=party', '--seconds', 55, '--walk', 0, '--mod2', 1, '--features', 59, '--out', 42),
         'short-lost': Game('short-lost', 'Mode=short', '--seconds', 85, '--walk', 0, '--mod2', 1, '--menu-at', 54, '--menu-to', 0, '--deaf', 50)}
     for x in g.values(): x.done()
     x = g['short']; print('     ' + '\n     '.join(re.findall('(?:SWAPS DONE|SHORT|LEAVE.*(?:STANDS|WALKED|LOST)).*', x.log)))
@@ -100,6 +102,8 @@ def short():
     for n in ('short-quest', 'short-quest-new', 'short-quest-back'):
         x = g[n]; far = [float(v) for v in re.findall(r'walk-out: (\S+) from the start', x.log)]
         check('SHORT DONE: walked out' in x.log and x.log.count('SHORT: playing') == 1 and far == sorted(far) and ('is back by' in x.log) == (n == 'short-quest-back') and x.log.count('playing Gladiolus by') == 1, n + ': the walk goes on after the quest screen, without a new start')
+    x = g['short-party']; check('SHORT: playing Gladiolus by party change' in x.log and 'SHORT DONE: walked out' in x.log and x.text.count('ASK party') == 2 and x.text.count('ASK') == 2 and not x.end['violations'], 'short: Way=party uses only the party change')
+    x = g['short-noparty']; check('has no party change' in x.log and 'ASK party' not in x.text and 'by game switch' in x.log and not x.end['violations'], 'short: Way=party falls back with an older mod')
     x = g['short-lost']; check('Gladiolus was LOST, now playing Noctis' in x.log and 'SHORT DONE: NOT ALL' in x.log, 'short: says when Gladio cannot be taken back')
 
 def singles():
