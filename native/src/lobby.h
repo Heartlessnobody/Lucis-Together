@@ -174,7 +174,7 @@ class Lobby {
             char t[32]; const int q = int((now() - startedAt_) / 1000); snprintf(t, sizeof t, "%d:%02d:%02d", q / 3600, q / 60 % 60, q % 60);
             ui_.ring(73, 690, 6.5f, ui::White, 1); ui_.line(73, 690, 73, 686, ui::White); ui_.line(73, 690, 76, 690, ui::White); ui_.text(t, 86, 690, 100, ui::Menu, 12.5f, ui::White);
         }
-        float x = wide_ - 64; const bool p = pad_.present(); ui_.keycap(x, 690, p ? "B" : "F8", writing() ? "Done" : "Close", p); ui_.keycap(x, 690, p ? "A" : "Enter", "Select", p);
+        float x = wide_ - 64; const bool p = pad_.present(); ui_.keycap(x, 690, p ? "B" : menuKeyName(), writing() ? "Done" : "Close", p); ui_.keycap(x, 690, p ? "A" : "Enter", "Select", p);
         if (focus_ == NetB && !dialog()) ui_.keycap(x, 690, "< >", "Change", false);
         if (dialog()) paintDialog();
     }
@@ -221,7 +221,7 @@ class Lobby {
             if (esc) ui_.row(10, m - RowH / 2, RowW, RowH);
             if (here) ui_.glow(esc ? 14 : 30, m, esc ? RowW - 8 : 300);
             ui_.text(esc ? "Co-op" : "CO-OP", esc ? 36 : 54, m, 90, ui::Menu, esc ? 14 : 15.5f, ui::White);
-            float x = esc ? 412 : 310; ui_.keycap(x, m, "F8", "", false); ui_.text(note, esc ? 100 : 118, m, x - (esc ? 100 : 118), ui::Menu, 12.5f, view_.live ? ui::Teal : ui::Soft, ui::Right);
+            float x = esc ? 412 : 310; ui_.keycap(x, m, menuKeyName(), "", false); ui_.text(note, esc ? 100 : 118, m, x - (esc ? 100 : 118), ui::Menu, 12.5f, view_.live ? ui::Teal : ui::Soft, ui::Right);
             if (here) ui_.hand(esc ? 32 : 34, m);
         })) lined_ = key;
     }
@@ -381,7 +381,7 @@ class Lobby {
             if (!started_) listAdapters();
             box_[0] = 0; asking_ = false; focus_ = started_ ? (join_ || view_.live ? int(BackB) : int(CopyB)) : usable(HostB) ? int(HostB) : int(JoinB); if (blocked_[0]) focus_ = BackB;
             shown_.clear(); draw(); SetWindowPos(window_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW); ClipCursor(nullptr);
-            // Allowed only while this process owns the foreground, which F8, the controller and the tray all ensure.
+            // Allowed only while this process owns the foreground, which the key, the controller and the tray all ensure.
             SetForegroundWindow(window_); SetFocus(window_); SetTimer(window_, PadTick, 33, nullptr);
         } else { KillTimer(window_, PadTick); ShowWindow(window_, SW_HIDE); page_.free(); if (game_) SetForegroundWindow(game_); }
     }
@@ -421,9 +421,9 @@ class Lobby {
         if (entry) { paintEntry(menus.top()); SetWindowPos(entry_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE); }
         if (entry != (IsWindowVisible(entry_) != 0)) ShowWindow(entry_, entry ? SW_SHOWNOACTIVATE : SW_HIDE);
     }
-    void key(bool on) { // F8 belongs to us only while the game is in front
+    void key(bool on) { // the key belongs to us only while the game is in front
         if (on == hotkey_) return;
-        if (on) hotkey_ = RegisterHotKey(window_, Hotkey, MOD_NOREPEAT, VK_F8) != 0; else { UnregisterHotKey(window_, Hotkey); hotkey_ = false; }
+        if (on) hotkey_ = RegisterHotKey(window_, Hotkey, MOD_NOREPEAT, UINT(VK_F1 + menuKey - 1)) != 0; else { UnregisterHotKey(window_, Hotkey); hotkey_ = false; }
     }
     void addTray() {
         tray_ = {}; tray_.cbSize = sizeof tray_; tray_.hWnd = window_; tray_.uID = 1; tray_.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;

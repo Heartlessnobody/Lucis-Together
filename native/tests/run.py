@@ -125,6 +125,7 @@ def linked(): # one at a time, and before lobby(): they share UDP port 41771
     peak = max(r[7] for r in x.rows); held = [round(r[9]) % 360 for r in x.rows]; yaws = {a for a, b in zip(held, held[8:]) if a == b} # headings kept for 0.8 s
     check('PEER DONE' in t and peak > 73.9 and len({0, 90, 180, 270} & {round(y / 10) * 10 % 360 for y in yaws}) >= 3, 'live check script: jump +%.2f, headings %s' % (peak - 73, sorted(yaws)))
 
+KEY = 'F10' # opens the co-op menu
 def lobby():
     """Two games on two virtual screens, played with a mouse and keyboard only. No ini settings beyond the test flags."""
     screens = [subprocess.Popen(['Xvfb', d, '-screen', '0', '1400x800x24'], stderr=subprocess.DEVNULL) for d in (':71', ':72')]
@@ -141,7 +142,7 @@ def lobby():
         # A Wine prefix has one desktop, so each screen needs its own.
         for d in ('71', '72'): subprocess.run(['cp', '-a', os.environ['HOME'] + '/.wine', tmp + '/wine' + d], check=True)
         time.sleep(1); screens += [subprocess.Popen(['openbox', '--sm-disable'], env=dict(env, DISPLAY=d), stderr=subprocess.DEVNULL) for d in (':71', ':72')] # focus needs a window manager
-        h, j = (Game('lobby-' + n, '', '--seconds', 52, '--window', 720, '--seed', s, '--walk', 0, '--menus', 0, display=d) for n, d, s in (('host', ':71', 0), ('join', ':72', 2)))
+        h, j = (Game('lobby-' + n, 'Menus=1', '--seconds', 52, '--window', 720, '--seed', s, '--walk', 0, '--menus', 0, display=d) for n, d, s in (('host', ':71', 0), ('join', ':72', 2)))
         time.sleep(6)
         for d in (':71', ':72'): x(d, 'mousemove', 60, 650, 'click', 1) # the virtual desktop does not focus a new window by itself
         check(until(h, 'LOBBY open') and until(j, 'LOBBY open'), 'lobby opens by itself once the game has focus'); time.sleep(.5); shot(':71', 'lobby-start')
@@ -153,8 +154,8 @@ def lobby():
         x(':71', 'key', 'Return'); time.sleep(.3); shot(':71', 'lobby-hosting') # Copy invite has the focus
         click(':72', 200, 172); x(':72', 'type', 'Join me: ' + code + ' bye'); time.sleep(.3); click(':72', 200, 141)
         check(until(j, 'SWITCHED'), 'an invite with other words around it joins as Gladio'); time.sleep(6); shot(':71', 'lobby-linked')
-        x(':72', 'key', 'F8'); time.sleep(.6); shot(':72', 'panel-linked'); x(':72', 'key', 'F8'); time.sleep(.6)
-        check(j.sofar().count('LOBBY open') == 2, 'F8 opens and closes the lobby')
+        x(':72', 'key', KEY); time.sleep(.6); shot(':72', 'panel-linked'); x(':72', 'key', KEY); time.sleep(.6)
+        check(j.sofar().count('LOBBY open') == 2, KEY + ' opens and closes the lobby')
         click(':71', 200, 172); time.sleep(.5); shot(':71', 'lobby-leave'); check('Disconnected' not in open(h.dir + '/LucisTogether.log').read(), 'leaving asks for a second press')
         click(':71', 550, 402); time.sleep(1.5); shot(':71', 'lobby-disconnected'); shot(':72', 'panel-lost')
         saved = open(h.dir + '/LucisTogether.ini', 'rb').read(); check(b'Name=Nyx' in saved.replace(b'\0', b''), 'name is remembered')
@@ -181,8 +182,8 @@ def menus():
     try:
         subprocess.run(['cp', '-a', os.environ['HOME'] + '/.wine', tmp + '/wine75'], check=True)
         time.sleep(1); screens.append(subprocess.Popen(['openbox', '--sm-disable'], env=dict(env, DISPLAY=d), stderr=subprocess.DEVNULL))
-        g = Game('menus', '', '--seconds', 40, '--window', 720, '--walk', 0, '--menus', 18, display=d)
-        time.sleep(6); x('mousemove', 60, 650, 'click', 1); check(until('LOBBY open'), 'menus: lobby opens'); x('key', 'F8'); check(until('LOBBY closed'), 'menus: lobby closed')
+        g = Game('menus', 'Menus=1', '--seconds', 40, '--window', 720, '--walk', 0, '--menus', 18, display=d)
+        time.sleep(6); x('mousemove', 60, 650, 'click', 1); check(until('LOBBY open'), 'menus: lobby opens'); x('key', KEY); check(until('LOBBY closed'), 'menus: lobby closed')
         check(until('ENTRY shown'), 'menus: entry shows in the main menu'); shown = g.sofar(); check(shown.index('MENU open 1') < shown.index('ENTRY shown'), 'menus: not before the menu opens')
         subprocess.run(['import', '-display', d, '-window', 'root', out + '/entry-main.png'], check=False)
         check(until('ENTRY hidden', 1, 6) and until('ENTRY shown', 2, 6), 'menus: hidden on a sub page, back on the first page'); check(until('ENTRY hidden', 2, 6), 'menus: hidden when the menu closes')

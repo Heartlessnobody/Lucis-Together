@@ -8,7 +8,7 @@ Tested in the real game (Steam build 6575095) with a scripted second player on t
 
 1. Close FFXV. Keep the 1.9.1 mod enabled in Flagrum. Do not run `LucisTogether.exe`.
 2. Copy `dinput8.dll` into the folder that holds `ffxv_s.exe`. If another `dinput8.dll` is already there, stop: it belongs to a different mod.
-3. Launch the game as usual, in windowed or borderless mode, and load a spare save with Noctis and Gladio. The co-op menu opens over the game. **F8** or the tray icon opens it again.
+3. Launch the game as usual, in windowed or borderless mode, and load a spare save with Noctis and Gladio. The co-op menu opens over the game. **F10** or the tray icon opens it again.
 4. Enter your name if you like. One player chooses **Host a session**, then **Copy invite**, and sends it privately. The other copies it and chooses **Join a friend**. If Windows Firewall asks about FFXV on the host, allow it on private networks only.
 
 To remove it, close the game and delete `dinput8.dll` and the `LucisTogether*` files beside it. The file has that name because Windows looks in the game folder first when FFXV asks for DirectInput. The DLL passes the game's request on to Windows' own copy.
@@ -28,10 +28,10 @@ To remove it, close the game and delete `dinput8.dll` and the `LucisTogether*` f
 
 A second Flagrum mod, still in testing, changes the scripts of the main menu, map, quest list, map photos and Esc menu. With it:
 
-- A **Co-op** entry appears under the last entry of the main menu and the Esc menu while their first page shows. Click it or press **F8**. The game's own cursor cannot reach it, because the DLL draws it over the menu.
+- A **Co-op** entry appears under the last entry of the main menu and the Esc menu while their first page shows. Click it or press **F10**. The game's own cursor cannot reach it, because the DLL draws it over the menu.
 - The game keeps running behind those menus from the first contact with the friend until the session ends. Otherwise they pause it as usual.
 
-The scripts write a tagged vector while a menu is open and only read a second one that says whether a session runs. `src/menus.h` finds both with the same kind of scan as below. It scans up to six times in the first five minutes, again when a session starts, and stops once it has seen a menu open. The only thing it writes is the x of that second vector, 0 or 1. Without the mod it finds nothing and writes nothing. `Menus=0` turns it off.
+The scripts write a tagged vector while a menu is open and only read a second one that says whether a session runs. `src/menus.h` finds both with the same kind of scan as below. It scans up to six times in the first five minutes, again when a session starts, and stops once it has seen a menu open. The only thing it writes is the x of that second vector, 0 or 1. Without the mod it finds nothing and writes nothing. It is off unless `Menus=1`.
 
 ## How it reaches the script
 
@@ -41,7 +41,7 @@ The desktop overlay already proved, in game, that the 1.9.1 graph's tagged vecto
 - The only thing it writes here is the inbox vector, with a 16-byte compare-and-swap that fails if the game touched the slot first. An unaligned slot falls back to check-then-write.
 - Memory the game frees mid-read is reported as a miss instead of crashing.
 - It opens no process handles, hooks no functions and patches no code.
-- F8 is a normal Windows hotkey, registered only while the game is in front. The DLL reads no other keys outside its own lobby. It reads the controller while the game is in front.
+- F10 is a normal Windows hotkey, registered only while the game is in front. The DLL reads no other keys outside its own lobby. It reads the controller while the game is in front.
 - It speaks LT19, so a DLL player and an overlay player can link. Movement and connection rules match `src/PartyLink.cs`, including the fixes from pull request 1.
 
 ## Routes compared
@@ -67,7 +67,8 @@ Invite=               ; join mode: the host's LT9 code
 SecondCopy=0          ; 1 allows two games on one PC and offers 127.0.0.1
 Name=                 ; the name your friend sees, saved by the lobby
 Controller=1          ; 0 ignores the controller
-Menus=1               ; 0 leaves the game's own menus alone
+Menus=0               ; 1 links the co-op menu mod, still in testing
+Key=F10               ; the key that opens the co-op menu, F1 to F12. The game's defaults leave F2, F3 and F9 to F12 free, and Steam uses F12
 Jumps=1               ; 0 stops the companion from copying jumps
 Turns=1               ; 0 stops the companion from copying turns on the spot
 Trace=0               ; 1 logs every update and tries to read which way the companion faces

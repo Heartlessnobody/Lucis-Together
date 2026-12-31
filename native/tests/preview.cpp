@@ -25,7 +25,7 @@ static void click(int x, int y) {
     const HWND w = window(); RECT r; GetClientRect(w, &r); const float s = float(r.right) / float(r.right) * float(r.bottom) / 720; // menu units
     SendMessageW(w, WM_LBUTTONUP, 0, MAKELPARAM(int(float(x) * s), int(float(y) * s)));
 }
-static void f8() { PostMessageW(window(), WM_HOTKEY, 1, 0); }
+static void toggle() { PostMessageW(window(), WM_HOTKEY, 1, 0); }
 int wmain(int c, wchar_t** v) {
     if (c < 3) return 2;
     SetProcessDPIAware(); const int h = c > 3 ? _wtoi(v[3]) : 720; out = v[2];
@@ -42,12 +42,12 @@ int wmain(int c, wchar_t** v) {
     View a; a.state = State::Waiting; status.set(a); click(200, 110); shot(L"3-host-waiting");
     a.live = true; a.state = State::Linked; a.metres = 6; a.bearing = -50; a.ack = 215; a.friendCharacter = 1; strcpy(a.friendName, "Sam"); status.set(a); shot(L"4-host-together");
     a.state = State::Apart; a.metres = 134; a.bearing = 65; a.climb = 9; status.set(a); shot(L"5-lobby-apart");
-    f8(); shot(L"6-panel-apart");
+    toggle(); shot(L"6-panel-apart");
     a.state = State::Linked; a.metres = 6; a.climb = 0; a.bearing = -50; status.set(a); shot(L"7-panel-together"); pump(6500); shot(L"8-panel-settled");
     a.state = State::Holding; a.ack = 800; status.set(a); shot(L"9-panel-weak");
     a.state = State::Lost; a.live = false; status.set(a); shot(L"10-panel-lost");
-    a.state = State::NoScript; status.set(a); f8(); shot(L"11-no-mod");
-    f8(); a.state = State::Off; status.set(a); menus.pretend(Menus::Main); shot(L"12-main-menu-entry");
+    a.state = State::NoScript; status.set(a); toggle(); shot(L"11-no-mod");
+    toggle(); a.state = State::Off; status.set(a); menus.pretend(Menus::Main); shot(L"12-main-menu-entry");
     a.state = State::Linked; a.live = true; status.set(a); SetCursorPos(h * 200 / 720, h * 346 / 720); menus.pretend(Menus::Esc); shot(L"13-esc-menu-entry");
     return 0;
 }
