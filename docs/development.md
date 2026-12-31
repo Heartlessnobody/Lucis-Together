@@ -38,15 +38,15 @@ You need Windows x64, PowerShell 7, the .NET Framework 4.x C# compiler, the game
 ./Build.ps1 -GameDir 'D:\SteamLibrary\steamapps\common\FINAL FANTASY XV' -FlagrumDir 'D:\Flagrum\app' -WriterPath 'D:\FlagrumSource\XmlBinary2Writer.cs'
 ```
 
-The mod goes to `dist/LucisTogether-1.9.1.fmod`. The script also builds the retired overlay and a ZIP of it. Don't give that ZIP to players.
+The mod goes to `dist/LucisTogether-2.0.fmod`. The script also builds the retired overlay and a ZIP of it. Don't give that ZIP to players.
 
 ## Pack the players' ZIP
 
 ```sh
-python3 native/package.py LucisTogether-1.9.1.fmod LucisTogether.zip
+python3 native/package.py LucisTogether-2.0.fmod LucisTogether.zip
 ```
 
-This needs the DLL from `native/out/` and the exact mod file that was released as 1.9.1. It refuses any other file.
+This needs the DLL from `native/out/` and the exact mod file named by its hash in `package.py`. It refuses any other file. If you rebuilt the mod, update that hash.
 
 ## Test without the game
 
@@ -54,6 +54,7 @@ This needs the DLL from `native/out/` and the exact mod file that was released a
 | --- | --- | --- |
 | `sh tests/sim.sh` | Two simulated players on 10 good and bad networks | `mono-mcs` and `mono-runtime` |
 | `python3 native/tests/run.py` | The DLL in a stand-in game: script, network, menu and movement | The DLL built, plus the packages below |
+| `sudo python3 native/tests/network.py` | The DLL between two stand-in games on eight kinds of network | The same as `run.py`, and root |
 | `./BuildUI.ps1` | Compiles the retired overlay and runs its offline tests | Windows |
 | `./tests/NetSim.ps1` | The same simulator as `sim.sh` | Windows |
 
@@ -61,7 +62,7 @@ This needs the DLL from `native/out/` and the exact mod file that was released a
 sudo apt-get install mono-mcs mono-runtime libmono-system-core4.0-cil wine wine64 xvfb openbox xdotool imagemagick
 ```
 
-`run.py` can run one part at a time: `linked`, `lobby` or `menus`. Don't run two copies at once, because they share a network port.
+`run.py` can run chosen parts, such as `unit`, `linked`, `lobby` or `menus`. Don't run two copies at once, because they share a network port.
 
 GitHub runs these on every pull request:
 
@@ -89,6 +90,7 @@ Use a spare save, back up your saves, and never save during a test. Keep `LiveTe
 | `moves` | Turns, walks and jumps, with a result for each step |
 | `smooth` | Checks for even walking at several speeds |
 | `ground` | Measures how far from the player the game keeps solid ground. Needs a file of points |
+| `short` | Changes character three times and walks out of the outpost as Gladiolus |
 | `lobby` | The normal co-op menu |
 
 None of these needs a second player. The script never replaces a `dinput8.dll` it didn't install.
