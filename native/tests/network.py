@@ -6,16 +6,16 @@ tmp = tempfile.mkdtemp(prefix='lt-net-'); KEY = 'AAECAwQFBgcICQoLDA0ODw=='; SECO
 MOD = [] if os.environ.get('MOD') == '1.9.1' else ['--mod2', 1]
 env = {'HOME': os.environ['HOME'], 'PATH': os.environ['PATH'], 'WINEDEBUG': '-all', 'WINEDLLOVERRIDES': 'dinput8=n,b'}
 # One-way delay and jitter in ms, loss, chance that a loss starts a burst of 5, chance of a duplicate,
-# seconds without any traffic, second at which the joining side's port changes (a router forgetting it).
+# (start, length) of an outage in seconds, second at which the joining side's port changes (a router forgetting it).
 PROFILES = {
     'lan':              (1, 1, 0, 0, 0, None, None),
     'zerotier-direct':  (20, 8, .01, 0, .01, None, None),
     'zerotier-relayed': (90, 35, .02, .1, .01, None, None),
     'wifi':             (25, 60, .05, .2, .02, None, None),
     'far-and-lossy':    (160, 60, .10, .1, .02, None, None),
-    'short-outage':     (20, 8, .01, 0, 0, (28, 1), None),
-    'long-outage':      (20, 8, .01, 0, 0, (28, 8), None),
-    'port-change':      (20, 8, .01, 0, 0, None, 28),
+    'short-outage':     (20, 8, .01, 0, 0, (18, 1), None),
+    'long-outage':      (20, 8, .01, 0, 0, (16, 8), None),
+    'port-change':      (20, 8, .01, 0, 0, None, 20),
 }
 class Proxy(threading.Thread):
     def __init__(self, at, host, profile, seed):
