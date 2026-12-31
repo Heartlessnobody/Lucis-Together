@@ -96,7 +96,7 @@ static class Tests {
                 Check(air==1 && push>0.18f && push<0.3f,"one push per jump, "+air+" of "+push);
                 q=host.other;q.a[0]+=4;
                 Check(Math.Abs(host.Move(h,gladio,335,null)[0]-0.9)<0.001,"sprint cap");
-                q.a[0]=h.a[0];q.a[2]=h.a[2]+30;h.a[4]=0;
+                q.a[0]=h.a[0];q.a[2]=h.a[2]+30;h.a[4]=0;gladio.a[0]=h.a[0];gladio.a[2]=h.a[2];
                 Check(host.Move(h,gladio,336,null)[1]>10 && host.follow==PartyLink.State.CatchingUp,"no place command: walk back to a far friend");
                 q.a[2]=h.a[2]+200;
                 Check(host.Move(h,gladio,337,null)==null && host.follow==PartyLink.State.Apart && host.away=="Friend 200 units ahead",host.away);
@@ -108,6 +108,7 @@ static class Tests {
                 var put=host.Move(h,gladio,338,null);
                 Check(put[0]==q.a[0] && put[1]==PartyLink.PlaceBase+8 && put[2]==q.a[2],"placed beside the friend");
                 Check(host.Move(h,gladio,338,put)[1]==PartyLink.Hold,"settling after a placement");
+                q.a[2]=h.a[2]+200;Check(host.Move(h,gladio,338,null)==null,"released when apart");
                 Thread.Sleep(450);
                 Check(host.Move(h,gladio,339,null)==null,"released companion grabbed again");
                 CheckLogs();
