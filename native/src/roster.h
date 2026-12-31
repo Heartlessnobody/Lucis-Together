@@ -3,7 +3,7 @@
 // Needs mod 2.0, whose script reports the party and accepts character commands.
 // Time is passed in so tests can replay it exactly.
 #pragma once
-#include <windows.h>
+#include "ui_status.h"
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -16,7 +16,7 @@ public:
     // see character() below.
     enum { Noctis, Gladio, Prompto, Ignis, Unknown = -1 };
     static constexpr float Ask = 999900, Force = 999905, Lane = 999910; // inbox commands, plus a player number
-    static const char* name(int c) { static const char* n[] = {"Noctis", "Gladio", "Prompto", "Ignis"}; return c >= 0 && c < 4 ? n[c] : "nobody"; }
+    static const char* name(int c) { static const char* n[] = {"Noctis", "Gladiolus", "Prompto", "Ignis"}; return c >= 0 && c < 4 ? n[c] : "nobody"; }
     static bool control(float y) { return y >= Ask && y < 999920; }
 private:
     static constexpr int Patience = 4000, Tries = 4;

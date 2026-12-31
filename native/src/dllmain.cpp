@@ -72,17 +72,17 @@ DWORD WINAPI work(void*) {
     jumps = GetPrivateProfileIntW(L"LucisTogether", L"Jumps", 1, ini) != 0; turns = GetPrivateProfileIntW(L"LucisTogether", L"Turns", 1, ini) != 0;
     trace = GetPrivateProfileIntW(L"LucisTogether", L"Trace", 0, ini) != 0;
     const bool second = GetPrivateProfileIntW(L"LucisTogether", L"SecondCopy", 0, ini) != 0;
-    if (GetPrivateProfileIntW(L"LucisTogether", L"CheckGame", 1, ini) && !supportedGame()) problem = "Unsupported game build. Lucis Together is off.";
+    if (GetPrivateProfileIntW(L"LucisTogether", L"CheckGame", 1, ini) && !supportedGame()) problem = "This version of FFXV isn't supported, so co-op is off.";
     // The desktop overlay takes the same lock, so only one of them can drive the script.
     else if (!second) {
         const HANDLE lock = CreateMutexW(nullptr, FALSE, L"Local\\LucisTogetherPose09");
         const DWORD got = lock ? WaitForSingleObject(lock, 0) : WAIT_FAILED;
-        if (got != WAIT_OBJECT_0 && got != WAIT_ABANDONED) problem = "The old overlay is running. Close it and restart.";
+        if (got != WAIT_OBJECT_0 && got != WAIT_ABANDONED) problem = "The old overlay is running. Close it and restart FFXV.";
     }
     const bool window = !_stricmp(mode, "lobby");
     if (problem[0]) { log("STOP: %s", problem); if (!window) return 0; }
     else { AddVectoredExceptionHandler(1, onFault); timeBeginPeriod(1); }
-    if (window) { allowed = !problem[0]; lobby.run(self, problem, second); return 0; }
+    if (window) { allowed = !problem[0]; lobby.run(self, problem, second, ini); return 0; }
 
     if (!_stricmp(mode, "probe") || !_stricmp(mode, "demo") || !_stricmp(mode, "moves") || !_stricmp(mode, "swap")) {
         bridge.start(!_stricmp(mode, "demo") ? Mode::Demo : !_stricmp(mode, "moves") ? Mode::Moves : !_stricmp(mode, "swap") ? Mode::Swap : Mode::Probe, nullptr, trace); bridge.run(); return 0;
@@ -126,14 +126,15 @@ extern "C" HRESULT WINAPI DirectInput8Create(HINSTANCE instance, DWORD version, 
 }
 
 // Both run on the lobby's thread.
-bool lt::beginSession(bool join, const char* invite, char* error, int size) {
+bool lt::beginSession(bool join, const char* invite, const char* name, char* error, int size) {
     uint32_t ip; uint8_t key[16];
     if (!allowed || session || !decodeInvite(invite, ip, key)) return false;
     if (!link_.open(join, ip, key)) {
         const int e = WSAGetLastError(); log("Socket failed (%d)", e);
-        snprintf(error, size_t(size), e == WSAEADDRINUSE || e == WSAEACCES ? "UDP port 41771 is in use. Close the other host." : "Could not open the network (%d).", e);
+        snprintf(error, size_t(size), e == WSAEADDRINUSE || e == WSAEACCES ? "Another host is already running on this PC. Close it first." : "Windows would not open the network (%d). Try another network.", e);
         return false;
     }
+    cleanName(name, 48, link_.me.name);
     log(join ? "Joining" : "Hosting");
     startLink(join);
     session = CreateThread(nullptr, 0, bridgeThread, nullptr, 0, nullptr);

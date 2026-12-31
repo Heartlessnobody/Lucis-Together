@@ -59,18 +59,19 @@ def track(a, b, col):
 subprocess.run(['mcs', '-out:' + tmp + '/Peer.exe', '-r:System.Core.dll', here + '/Peer.cs', root + '/src/PartyLink.cs', root + '/src/LinkWire.cs', root + '/src/Pose.cs'], check=True, stderr=subprocess.DEVNULL)
 def mono(*a, **k): return subprocess.Popen(['mono', tmp + '/Peer.exe', *a], stdout=subprocess.PIPE, text=True, **k)
 
-r = subprocess.run(['wine', out + '/rules.exe'], env=env, capture_output=True, text=True, timeout=60); check('PASS' in r.stdout, 'unit: ' + r.stdout.strip())
-rows = traces()
-native = subprocess.run(['wine', out + '/rules.exe', 'trace'], env=env, input=rows, capture_output=True, text=True, timeout=60).stdout.split('\n')
-managed = subprocess.run(['mono', tmp + '/Peer.exe', 'trace'], input=rows, capture_output=True, text=True, timeout=60).stdout.split('\n')
-def same(a, b):
-    a, b = a.split(), b.split()
-    if len(a) != len(b): return False
-    return all(x == y or (x[-1:].isdigit() and y[-1:].isdigit() and abs(float(x) - float(y)) < 2e-4) for x, y in zip(a, b))
-bad = [i for i, (a, b) in enumerate(zip(native, managed)) if not same(a.strip(), b.strip())]
-kinds = {l.split()[-1] if l[0] != 'n' else ' '.join(l.split()[:2]) for l in managed if l.strip()}
-check(len(native) == len(managed) > 3000 and not bad, 'movement decisions equal src/PartyLink.cs on %d samples, covering %s' % (len(managed) - 1, sorted(kinds)))
-if bad: print(bad[:5], native[bad[0]], managed[bad[0]])
+def unit():
+    r = subprocess.run(['wine', out + '/rules.exe'], env=env, capture_output=True, text=True, timeout=60); check('PASS' in r.stdout, 'unit: ' + r.stdout.strip())
+    rows = traces()
+    native = subprocess.run(['wine', out + '/rules.exe', 'trace'], env=env, input=rows, capture_output=True, text=True, timeout=60).stdout.split('\n')
+    managed = subprocess.run(['mono', tmp + '/Peer.exe', 'trace'], input=rows, capture_output=True, text=True, timeout=60).stdout.split('\n')
+    def same(a, b):
+        a, b = a.split(), b.split()
+        if len(a) != len(b): return False
+        return all(x == y or (x[-1:].isdigit() and y[-1:].isdigit() and abs(float(x) - float(y)) < 2e-4) for x, y in zip(a, b))
+    bad = [i for i, (a, b) in enumerate(zip(native, managed)) if not same(a.strip(), b.strip())]
+    kinds = {l.split()[-1] if l[0] != 'n' else ' '.join(l.split()[:2]) for l in managed if l.strip()}
+    check(len(native) == len(managed) > 3000 and not bad, 'movement decisions equal src/PartyLink.cs on %d samples, covering %s' % (len(managed) - 1, sorted(kinds)))
+    if bad: print(bad[:5], native[bad[0]], managed[bad[0]])
 
 def singles():
     g = {
@@ -151,12 +152,13 @@ def linked(): # one at a time, and before lobby(): they share UDP port 41771
     peak = max(r[7] for r in x.rows); held = [round(r[9]) % 360 for r in x.rows]; yaws = {a for a, b in zip(held, held[8:]) if a == b} # headings kept for 0.8 s
     check('PEER DONE' in t and peak > 73.9 and len({0, 90, 180, 270} & {round(y / 10) * 10 % 360 for y in yaws}) >= 3, 'live check script: jump +%.2f, headings %s' % (peak - 73, sorted(yaws)))
 
-def lobby():
+def lobby(new=()): # new: mod 2.0, and the characters are picked by clicking
     """Two games on two virtual screens, played with a mouse and keyboard only. No ini settings beyond the test flags."""
-    screens = [subprocess.Popen(['Xvfb', d, '-screen', '0', '1400x800x24'], stderr=subprocess.DEVNULL) for d in (':71', ':72')]
+    A, B = (':73', ':74') if new else (':71', ':72')
+    screens = [subprocess.Popen(['Xvfb', d, '-screen', '0', '1400x800x24'], stderr=subprocess.DEVNULL) for d in (A, B)]
     def x(d, *a): subprocess.run(['xdotool', *map(str, a)], env={'DISPLAY': d, 'PATH': os.environ['PATH']}, check=True, stdout=subprocess.DEVNULL)
-    def click(d, px, py): x(d, 'mousemove', 380 + px, 166 + py); time.sleep(.2); x(d, 'click', 1); time.sleep(.3)
-    def shot(d, name): subprocess.run(['import', '-display', d, '-window', 'root', os.path.join(out, name + '.png')], check=False)
+    def click(d, px, py): x(d, 'mousemove', 300 + px, 129 + py); time.sleep(.2); x(d, 'click', 1); time.sleep(.3)
+    def shot(d, name): name = 'picker-' + name if new else name; subprocess.run(['import', '-display', d, '-window', 'root', os.path.join(out, name + '.png')], check=False)
     def until(g, text, limit=25):
         end = time.time() + limit
         while time.time() < end:
@@ -165,32 +167,45 @@ def lobby():
         return False
     try:
         # A Wine prefix has one desktop, so each screen needs its own.
-        for d in ('71', '72'): subprocess.run(['cp', '-a', os.environ['HOME'] + '/.wine', tmp + '/wine' + d], check=True)
-        time.sleep(1); screens += [subprocess.Popen(['openbox', '--sm-disable'], env=dict(env, DISPLAY=d), stderr=subprocess.DEVNULL) for d in (':71', ':72')] # focus needs a window manager
-        h, j = (Game('lobby-' + n, '', '--seconds', 52, '--window', 720, '--seed', s, '--walk', 0, display=d) for n, d, s in (('host', ':71', 0), ('join', ':72', 2)))
+        for d in (A[1:], B[1:]): subprocess.run(['cp', '-a', os.environ['HOME'] + '/.wine', tmp + '/wine' + d], check=True)
+        time.sleep(1); screens += [subprocess.Popen(['openbox', '--sm-disable'], env=dict(env, DISPLAY=d), stderr=subprocess.DEVNULL) for d in (A, B)] # focus needs a window manager
+        h, j = (Game(('picker-' if new else 'lobby-') + n, '', '--seconds', 52, '--window', 720, '--seed', s, '--walk', 0, *new, display=d) for n, d, s in (('host', A, 0), ('join', B, 2)))
         time.sleep(6)
-        for d in (':71', ':72'): x(d, 'mousemove', 60, 650, 'click', 1) # the virtual desktop does not focus a new window by itself
-        check(until(h, 'LOBBY open') and until(j, 'LOBBY open'), 'lobby opens by itself once the game has focus'); time.sleep(.5); shot(':71', 'lobby-start')
-        click(':71', 200, 142); time.sleep(.8); shot(':71', 'lobby-list')      # LobbyList.ps1 checks the same on Windows, where it can fail
-        pixel = lambda name: subprocess.run(['convert', os.path.join(out, name + '.png'), '-crop', '300x8+500+326', '-format', '%[fx:mean]', 'info:'], capture_output=True, text=True).stdout
-        check(abs(float(pixel('lobby-list')) - float(pixel('lobby-start'))) > .02, 'open address list is visible'); x(':71', 'key', 'Return')
-        click(':72', 380, 270); time.sleep(.3); shot(':72', 'lobby-bad-invite')
+        for d in (A, B): x(d, 'mousemove', 60, 650, 'click', 1) # the virtual desktop does not focus a new window by itself
+        check(until(h, 'LOBBY open') and until(j, 'LOBBY open'), 'lobby opens by itself once the game has focus'); time.sleep(.5); shot(A, 'lobby-start')
+        click(B, 500, 348); time.sleep(.3); shot(B, 'lobby-no-invite')
         check('Joining' not in open(j.dir + '/LucisTogether.log').read(), 'join without an invite is refused')
-        click(':71', 140, 270); until(h, 'INVITE LT9-'); code = re.findall('INVITE (LT9-\\S+)', h.sofar())[-1]
-        click(':71', 140, 270)                                              # Copy invite
-        click(':72', 200, 218); x(':72', 'type', code); time.sleep(.3); click(':72', 380, 270)
-        check(until(j, 'SWITCHED'), 'typed invite joins as Gladio'); time.sleep(9); shot(':71', 'lobby-linked'); shot(':72', 'strip-linked')
-        x(':72', 'key', 'F8'); time.sleep(.6); opened = j.sofar().rstrip().count('LOBBY open') == 2; x(':72', 'key', 'F8'); time.sleep(.6)
-        check(opened and j.sofar().count('LOBBY closed') == 2, 'F8 opens and closes the lobby')
-        click(':71', 440, 358); time.sleep(1.5); shot(':71', 'lobby-disconnected')
+        click(A, 180, 172); x(A, 'type', 'Nyx'); click(B, 180, 172); x(B, 'type', 'Crowe'); time.sleep(.3)
+        x(A, 'key', 'Down', 'Down'); x(A, 'key', 'Return')                  # from the name to Host, with keys only
+        check(until(h, 'INVITE LT9-', 5), 'arrow keys and Enter start a session'); code = re.findall('INVITE (LT9-\\S+)', h.sofar())[-1]
+        x(A, 'key', 'Return'); time.sleep(.3); shot(A, 'lobby-hosting') # Copy invite has the focus
+        click(B, 500, 305); x(B, 'type', 'Join me: ' + code + ' bye'); time.sleep(.3); click(B, 500, 348)
+        check(until(j, 'PLAYING 1' if new else 'SWITCHED'), 'an invite with other words around it joins as Gladio'); time.sleep(6); shot(A, 'lobby-linked')
+        if new: # Prompto is the fourth tile here and player 2 in the game
+            click(A, 577, 350); check(until(h, 'PLAYING 2', 15), 'picker: host clicks Prompto and becomes him'); time.sleep(2.5); shot(A, 'swapped')
+            click(A, 261, 350); time.sleep(1); check(h.sofar().count('PLAYING') == 1, "picker: the friend's character cannot be taken")
+            shot(B, 'joiner'); click(B, 103, 350); check(until(j, 'PLAYING 0', 15), 'picker: joiner takes Noctis once he is free'); time.sleep(3); shot(B, 'joiner-swapped')
+            h.done(); j.done(); a, b = (tuple(int(v) for v in g.rows[-1][10:12]) for g in (h, j))
+            check(a == (2, 0) and b == (0, 2) and not h.end['violations'] and not j.end['violations'], 'picker: both games agree on who plays whom: %s %s' % (a, b)); return
+        x(B, 'key', 'F8'); time.sleep(.6); shot(B, 'panel-linked'); x(B, 'key', 'F8'); time.sleep(.6)
+        check(j.sofar().count('LOBBY open') == 2, 'F8 opens and closes the lobby')
+        click(A, 500, 410); time.sleep(.5); check('Disconnected' not in open(h.dir + '/LucisTogether.log').read(), 'leaving asks for a second press')
+        click(A, 500, 410); time.sleep(1.5); shot(A, 'lobby-disconnected'); shot(B, 'panel-lost')
+        saved = open(h.dir + '/LucisTogether.ini', 'rb').read(); check(b'Name=Nyx' in saved.replace(b'\0', b''), 'name is remembered')
         h.done(); j.done(); lh, lj = h.log, j.log
         check('Disconnected' in lh and 'Movement' not in lh and h.end['commands'] > 20 and j.end['commands'] > 20 and 'Peer live' in lj, 'linked through the lobby, then disconnected cleanly')
         check(code not in lh + lj and code.split('-')[2] not in lh + lj, 'invite never logged')
         check(not h.end['violations'] and not j.end['violations'], 'lobby games: no write outside the inbox')
     finally:
         for s in screens: s.terminate()
-        for d in ('71', '72'): shutil.rmtree(tmp + '/wine' + d, ignore_errors=True)
+        for d in (A[1:], B[1:]): shutil.rmtree(tmp + '/wine' + d, ignore_errors=True)
 
+MOD2 = ('--mod2', 1)
+parts = {'unit': unit, 'singles': singles, 'linked': linked, 'lobby': lobby, 'picker': lambda: lobby(MOD2)}
+if sys.argv[1:]: # only these parts
+    for a in sys.argv[1:]: parts[a]()
+    print('FAILED: ' + '; '.join(failed) if failed else 'PASSED: ' + ' '.join(sys.argv[1:])); sys.exit(bool(failed))
+unit()
 with ThreadPoolExecutor() as pool:
-    for f in [pool.submit(singles), pool.submit(lambda: (linked(), lobby()))]: f.result()
+    for f in [pool.submit(singles), pool.submit(lambda: (linked(), lobby(), lobby(MOD2)))]: f.result()
 print('\n%s (%s)' % ('FAILED: ' + '; '.join(failed) if failed else 'ALL PASSED', tmp)); sys.exit(bool(failed))

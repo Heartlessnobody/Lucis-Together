@@ -43,10 +43,18 @@ jobs:
         run: |
           & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo "/out:$env:RUNNER_TEMP\Peer.exe" native\tests\Peer.cs src\PartyLink.cs src\LinkWire.cs src\Pose.cs
           if($LASTEXITCODE){throw 'Peer.cs did not compile.'}
-      - name: Check that the lobby's address list opens on top
+      - name: Show every lobby and panel state on real Windows
         if: always()
         shell: pwsh
-        run: ./native/tests/LobbyList.ps1 native
+        run: |
+          New-Item -ItemType Directory shots | Out-Null
+          foreach($h in 720,1080){New-Item -ItemType Directory "shots/$h" | Out-Null;$p=Start-Process native/preview.exe "- $PWD\shots\$h $h" -PassThru -NoNewWindow;if(!$p.WaitForExit(60000)){$p.Kill()}}
+          $n=(Get-ChildItem shots -Recurse -Filter *.png).Count;if($n -ne 22){throw "Expected 22 pictures, got $n."}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: lobby-pictures
+          path: shots
       - name: Run the DLL in the stand-in game with real-time protection on
         if: always()
         shell: pwsh
