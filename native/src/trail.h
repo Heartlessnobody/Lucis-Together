@@ -12,7 +12,7 @@
 namespace lt {
 class Trail {
     static constexpr int Size = 8;
-    static constexpr double MaxStep = 0.9, Rest = 0.35, Near = 0.12;
+    static constexpr double MaxStep = 0.9, Rest = 0.6, Behind = 0.2;
     struct Point { int64_t ms; double x, z; } path[Size]; int count{};
     double render{}, delay = 60, period = 100, last{}; int64_t tickAt = -1; bool playing{}, moving{};
 
@@ -61,19 +61,24 @@ public:
         const double walkX = toX - fromX, walkZ = toZ - fromZ, walk = length(walkX, walkZ), errorX = toX - x, errorZ = toZ - z, error = length(errorX, errorZ);
         const double left = length(n.x - x, n.z - z);
         const bool quiet = count < 2 || length(n.x - path[count - 2].x, n.z - path[count - 2].z) < 0.0003 * double(n.ms - path[count - 2].ms);
-        // After a walk FFXV glides on for about 1.2 more steps. Let that finish the
-        // move. A small error at rest is not worth a step backwards.
-        if (quiet && left <= (!moving ? Rest : last < 0.25 ? std::fmax(Near, 1.2 * last) : Near)) { moving = false; last = 0; return false; }
+        // FFXV ends every move with a stopping animation, which carries the companion
+        // on by 0.41 (slow walk) to 0.58 units (run). Stop that far short. Correcting
+        // a smaller error at rest would overshoot again, and he would walk to and fro.
+        if (quiet && left <= (moving ? 0.4 + 0.35 * last : Rest)) { moving = false; last = 0; return false; }
         if (!quiet && !moving && walk < 0.02 && error < Rest) return false;
         double sx, sz;
         if (quiet && walk < 0.02) { // the peer stands. Close the gap without a long tail
             const double size = std::fmin(left, std::fmax(0.1, 0.4 * left));
             sx = (n.x - x) * size / left; sz = (n.z - z) * size / left;
         } else {
-            sx = walkX + 0.4 * (errorX - walkX); sz = walkZ + 0.4 * (errorZ - walkZ);
+            // Walk a little behind the peer, so the glide at the end lands on the spot
+            // instead of past it: a stop is only known one or two updates late.
+            const double back = walk < 0.02 ? 0 : Behind / walk;
+            sx = walkX + 0.4 * (errorX - walkX * (1 + back)); sz = walkZ + 0.4 * (errorZ - walkZ * (1 + back));
             if (sx * walkX + sz * walkZ < 0 && error < 0.6) sx = sz = 0; // ahead of the peer: wait, do not turn back
         }
         double size = length(sx, sz);
+        if (!quiet && !moving && size < 0.5 * walk) return false; // still ahead: start late, but at a walk
         if (size > MaxStep) { sx *= MaxStep / size; sz *= MaxStep / size; size = MaxStep; }
         moving = true; last = size;
         if (size < 0.012) return false; // below the script's smallest move

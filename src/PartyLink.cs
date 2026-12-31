@@ -267,7 +267,7 @@ sealed class PartyLink : IDisposable {
 // rules, with their reasons, are in native/src/trail.h. Change both together.
 sealed class Trail {
     const int Size=8;
-    const double MaxStep=0.9,Rest=0.35,Near=0.12;
+    const double MaxStep=0.9,Rest=0.6,Behind=0.2;
     readonly long[] at=new long[Size];
     readonly double[] px=new double[Size],pz=new double[Size];
     int count;
@@ -314,17 +314,19 @@ sealed class Trail {
         double walkX=toX-fromX,walkZ=toZ-fromZ,walk=Length(walkX,walkZ),errorX=toX-x,errorZ=toZ-z,error=Length(errorX,errorZ);
         double left=Length(px[n]-x,pz[n]-z);
         bool quiet=count<2 || Length(px[n]-px[n-1],pz[n]-pz[n-1])<0.0003*(at[n]-at[n-1]);
-        if(quiet && left<=(!moving?Rest:last<0.25?Math.Max(Near,1.2*last):Near)){moving=false;last=0;return false;}
+        if(quiet && left<=(moving?0.4+0.35*last:Rest)){moving=false;last=0;return false;}
         if(!quiet && !moving && walk<0.02 && error<Rest)return false;
         double sx,sz,size;
         if(quiet && walk<0.02){
             size=Math.Min(left,Math.Max(0.1,0.4*left));
             sx=(px[n]-x)*size/left;sz=(pz[n]-z)*size/left;
         }else{
-            sx=walkX+0.4*(errorX-walkX);sz=walkZ+0.4*(errorZ-walkZ);
+            double back=walk<0.02?0:Behind/walk;
+            sx=walkX+0.4*(errorX-walkX*(1+back));sz=walkZ+0.4*(errorZ-walkZ*(1+back));
             if(sx*walkX+sz*walkZ<0 && error<0.6)sx=sz=0;
         }
         size=Length(sx,sz);
+        if(!quiet && !moving && size<0.5*walk)return false;
         if(size>MaxStep){sx*=MaxStep/size;sz*=MaxStep/size;size=MaxStep;}
         moving=true;last=size;
         if(size<0.012)return false;

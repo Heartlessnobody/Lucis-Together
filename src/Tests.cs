@@ -59,7 +59,7 @@ static class Tests {
                     Thread.Sleep((int)Math.Max(1,(i+1)*100-clock.ElapsedMilliseconds));
                 }
                 Check(holds>30 && moves>40 && host.connected && client.connected,"movement or idle");
-                Check(Math.Abs(noctis.a[2]-h.a[2])<0.4 && Math.Abs(gladio.a[2]-c.a[2])<0.4,"positions"); // he may rest up to 0.35 off
+                Check(Math.Abs(noctis.a[2]-h.a[2])<0.65 && Math.Abs(gladio.a[2]-c.a[2])<0.65,"positions"); // he may rest up to 0.6 off
                 // The peer runs at 11 units a second. No single step may exceed 0.9. Towards the host, to stay in range.
                 double longest=0;
                 long began=clock.ElapsedMilliseconds,sentAt=c.ms+100;float startX=c.a[0];
