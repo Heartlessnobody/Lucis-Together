@@ -147,7 +147,7 @@ class Bridge {
                 modded_ = s != nullptr; if (s) state_ = *s;
                 facing_ = f && (features & 8); if (facing_) face_ = *f;
                 pos_ = *p; rot_ = *r; own_ = *o; echo_ = *e; inbox_ = *c; ownTag_ = own_.tag;
-                events_ = features & 32; canPlace_ = features & 1; canGo_ = features & 1024; canParty_ = features & 512 && features & 2048; where_ = Where::Unknown; demo_.canPlace = canPlace_; if (link_) link_->motion.canPlace = canPlace_;
+                events_ = features & 32; canPlace_ = features & 1; canGo_ = features & 1024; canParty_ = features & 512; where_ = Where::Unknown; demo_.canPlace = canPlace_; if (link_) link_->motion.canPlace = canPlace_;
                 log("Script features: %d", features);
                 return true;
             }

@@ -234,8 +234,8 @@ $echo=New-VectorSlot
 # Status vector, tag 6817421. X: feature bits. Y: characters standing in the world, one bit
 # each, plus 16 times the same bits for the game's party list. Z: the controlled member's bit, plus 16 * (1 + the companion's number).
 # Feature bits: 1 = place command, 2 = character swap, 8 = the companion's rotation, tag 6917421,
-# 64 = the save block, 512 = the party commands, 1024 = the two go commands, 2048 = the party list. 256 is added at run time on the main map (Leide, Duscae and Cleigne).
-$features=3707
+# 64 = the save block, 512 = the party commands and the party list, 1024 = the two go commands. 256 is added at run time on the main map (Leide, Duscae and Cleigne). The sum must stay under 3600: every DLL so far drops larger ones.
+$features=1659
 $status=New-VectorSlot
 $world=New-VectorSlot
 $map=New-TestNode 'Black.Sequence.Action.WorldMap.SequenceActionGetWorldMapType' $isolated

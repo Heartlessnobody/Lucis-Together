@@ -118,10 +118,9 @@ def singles():
         'leave1': Game('leave1', 'Mode=leave', '--seconds', 45, '--walk', 0, '--leave', 60, '--stuck', 130),
         'go': Game('go', 'Mode=go', '--seconds', 260, '--walk', 0, '--mod2', 1, '--features', 1403),
         'go-stuck': Game('go-stuck', 'Mode=go', '--seconds', 350, '--walk', 0, '--mod2', 1, '--features', 1403, '--refuse', 2),
-        'party': Game('party', 'Mode=party', '--seconds', 95, '--walk', 0, '--mod2', 1, '--features', 3707),
-        'party1': Game('party1', 'Mode=party', '--seconds', 55, '--walk', 0, '--mod2', 1, '--features', 3707, '--party', 1),
-        'picky': Game('picky', 'Mode=party', '--seconds', 135, '--walk', 0, '--mod2', 1, '--features', 3707, '--picky', 1),
-        'partyold': Game('partyold', 'Mode=party', '--seconds', 14, '--walk', 0, '--mod2', 1, '--features', 635),
+        'party': Game('party', 'Mode=party', '--seconds', 95, '--walk', 0, '--mod2', 1, '--features', 1659),
+        'party1': Game('party1', 'Mode=party', '--seconds', 55, '--walk', 0, '--mod2', 1, '--features', 1659, '--party', 1),
+        'picky': Game('picky', 'Mode=party', '--seconds', 135, '--walk', 0, '--mod2', 1, '--features', 1659, '--picky', 1),
         'party0': Game('party0', 'Mode=party', '--seconds', 14, '--walk', 0, '--mod2', 1),
         'absent': Game('absent', 'Mode=swap', '--seconds', 80, '--walk', 0, '--mod2', 1, '--party', 11),
         'oldmod': Game('oldmod', 'Mode=swap', '--seconds', 14, '--walk', 0),
@@ -155,7 +154,7 @@ def singles():
     for name, end in (('party', 15), ('party1', 1), ('picky', 15)):
         x = g[name]; print('     ' + '\n     '.join(re.findall(r'PARTY.*', x.log))); check('PASS' in x.log and x.end['party'] == x.end['here'] == end and x.end['saving'] and not x.end['violations'], '%s: members go and come back, and the first party is there at the end' % name)
     check(g['picky'].log.count('the other way, ok') == 2 and 'the other way' not in g['party'].log, 'party: the second way brings back whoever the first did not')
-    check(all('STOP: this mod cannot change the party' in g[x].log and 'SET' not in g[x].text for x in ('party0', 'partyold')), 'party: refuses a mod without the commands')
+    check('STOP: this mod cannot change the party' in g['party0'].log and 'SET' not in g['party0'].text, 'party: refuses a mod without the commands')
     x = g['go']; print('     ' + '\n     '.join(re.findall(r'GO.*', x.log))); check(x.end['trips'] == 3 and x.log.count(', ok') == 3 and 'playing Gladiolus' in x.log and 'GO DONE' in x.log and not x.end['violations'], 'go: three trips on one PC, then a change of character')
     x = g['go-stuck']; check('TRAVEL FAILED' in x.log and 'STOP: trip 1 found no ground' in x.log and 'GO 2' not in x.log and x.end['saving'] == 1, 'go: stops after a trip that fails')
     x = g['absent']; check('SWAP Prompto refused: Prompto is not in your party' in x.log and 'SWAPS DONE: 3 of 4 changes' in x.log, 'swap: a missing party member is refused')
@@ -248,7 +247,7 @@ def interop():
     x = Game('live-script', 'Mode=join\nInvite=' + INVITE, '--seconds', 58, '--walk', 0).done(); t = c.communicate(timeout=60)[0]
     peak = max(r[7] for r in x.rows); held = [round(r[9]) % 360 for r in x.rows]; yaws = {a for a, b in zip(held, held[8:]) if a == b} # headings kept for 0.8 s
     check('PEER DONE' in t and peak > 73.9 and len({0, 90, 180, 270} & {round(y / 10) * 10 % 360 for y in yaws}) >= 3, 'live check script: jump +%.2f, headings %s' % (peak - 73, sorted(yaws)))
-still = [*new, '--walk', 0]; keeps = ['--features', 3707]
+still = [*new, '--walk', 0]; keeps = ['--features', 1659]
 def pact(name, seconds, hostIni, joinIni, hostArgs, joinArgs, mod=keeps):
     h = Game(name + '-host', 'Mode=host\n' + hostIni + '\nInvite=' + INVITE, '--seconds', seconds, *still, *mod, *hostArgs); j = Game(name + '-join', 'Mode=join\n' + joinIni + '\nInvite=' + INVITE, '--seconds', seconds, '--seed', 2, *still, *mod, *joinArgs)
     h.done(); j.done(); print('     ' + '\n     '.join('%s %s' % (who, l) for who, g in (('host:', h), ('join:', j)) for l in re.findall(r'PARTY.*|Playing.*', g.log))); return h, j

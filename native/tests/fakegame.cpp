@@ -185,7 +185,7 @@ int main(int c, char** v) {
         side.put(2, {0, float(own.yaw), 0, 8439513.f + phase});
         side.put(3, {in.x, in.y, in.z, 7423721.f + phase});
         side.put(4, {0, -4567123, 0, 7543381.f + phase});
-        if (mod2) { side.put(5, {float(features), float(features & 2048 ? here + 16 * party : here), float(1 << player | 16 * (lane + 1)), 6817421.f + phase}); side.put(6, {0, float(puppet.yaw), 0, 6917421.f + phase}); }
+        if (mod2) { side.put(5, {float(features), float(features & 512 ? here + 16 * party : here), float(1 << player | 16 * (lane + 1)), 6817421.f + phase}); side.put(6, {0, float(puppet.yaw), 0, 6917421.f + phase}); }
         ticks++; fresh = false;
         moveX = moveY = moveZ = 0; bool push = false;
         if (lane != player) stale = 0;
@@ -195,7 +195,7 @@ int main(int c, char** v) {
         if (go) { if (fighting || changeAt >= 0) violation("go", in); if (goBack >= 0) violation("too soon", in); else { goTo = in; goAt = n + 12; goBack = n + 900; saving = false; blocks++; printf("GOING %.2f %.2f %.2f\n", in.x, in.y, in.z); } }
         else if (code >= 40) { // set the party
             const int to = code - 40;
-            if (!(features & 2048) || code == 56) violation("party", in);
+            if (!(features & 512) || code == 56) violation("party", in);
             else if (code > 56) { printf("LEAVE %d\n", code - 56); if (!fighting && code - 56 != player && !(party >> (code - 56) & 1)) here &= ~(1 << (code - 56)); }
             else if (!fighting && changeAt < 0 && ((to | 1) >> player & 1)) { bring = !picky || !(to & 1); partyTo = to | 1; partyAt = n + 8; }
             if (code < 56) printf("SET %d\n", to);
