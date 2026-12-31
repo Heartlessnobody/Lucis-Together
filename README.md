@@ -31,7 +31,7 @@ Lucis Together is a two-player co-op mod for **Final Fantasy XV Windows Edition*
 
 These are not in a finished build:
 
-- **Swapping characters** and **up to 100 units of distance** ([pull request 11](https://github.com/Heartlessnobody/Lucis-Together/pull/11))
+- **Swapping characters** and **playing far apart** ([pull request 11](https://github.com/Heartlessnobody/Lucis-Together/pull/11))
 - **Fighting one enemy together** ([pull request 7](https://github.com/Heartlessnobody/Lucis-Together/pull/7))
 - **Keeping co-op running while one of you is in the game's menus**
 

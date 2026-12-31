@@ -83,7 +83,11 @@ The old 15-unit limit came from this mod, not from the game. The companion now f
 
 A companion that is stuck for two seconds, or more than 12 units behind, is placed beside the other player with the game's own party placement action. The script reports that it has this command, so an older mod never receives it and the companion walks instead. After three failed placements the game's AI keeps the companion for 10 seconds, and then the DLL tries again.
 
-`reach` is 100. In the real game Gladio stood on solid ground and was placed correctly up to there. From about 170 the ground was not loaded and he fell. `Mode=roam` repeats that measurement.
+**Whose ground is loaded.** Each PC runs its own game, which loads the world around its own player. So the ground around your friend is always there on your friend's PC. On your PC it is only needed for the companion, and FFXV keeps some of it loaded beyond you.
+
+An earlier version stopped at 100 units because Gladio fell through the ground at about 170 in a live run. That reading was wrong. The game's height data puts the ground there at 92.6, and Gladio was at 84.9, inside a hill: the test's made-up friend had copied Gladio's own height instead of the real one. At 150 units he stood within 0.04 of the game's most detailed ground.
+
+`reach` is now 1000. If the ground ends sooner, the companion falls or cannot be placed. After three failed placements the DLL gives him back to the game, stays 10% inside that distance, and tries farther out again after two minutes. How far the ground really goes has not been measured in the real game yet. `Mode=ground` measures it, as Noctis and as Gladiolus. It needs `LucisTogether-points.txt` beside the DLL: `x y z` of each point and the height eight units further along x, nearest first.
 
 ## Settings
 

@@ -12,8 +12,9 @@ failed = []
 def check(ok, what):
     print(('ok   ' if ok else 'FAIL ') + what); ok or failed.append(what)
 class Game:
-    def __init__(self, name, ini, *args, display=None):
+    def __init__(self, name, ini, *args, display=None, points=None):
         self.dir = os.path.join(tmp, name); os.makedirs(self.dir)
+        if points: open(self.dir + '/LucisTogether-points.txt', 'w').write(points)
         for f in ('ffxv_s.exe', 'dinput8.dll'): shutil.copy(os.path.join(out, f), self.dir)
         if ini is not None: open(os.path.join(self.dir, 'LucisTogether.ini'), 'w').write('[LucisTogether]\nCheckGame=0\n' + ini.replace('LOCK', 'SecondCopy=0') + ('' if 'LOCK' in ini else '\nSecondCopy=1') + '\n')
         self.p = subprocess.Popen(['wine', './ffxv_s.exe'] + [str(a) for a in args], cwd=self.dir, env=dict(env, **({'DISPLAY': display, 'WINEPREFIX': tmp + '/wine' + display[1:]} if display else {})), stdout=open(self.dir + '/out.txt', 'w'), stderr=subprocess.DEVNULL)
@@ -45,12 +46,14 @@ def traces():
             elif rng.random() < .02: quiet = rng.choice([4, 8, 15])   # outages around the 400 and 1200 ms limits
             got = 0 if quiet or rng.random() < loss else 1
             if rng.random() < .004: got = 2                             # socket error
-            if case % 10 == 9 and i > 55: ox = px + 92                  # inside the reach, but not yet rejoined
+            if case % 10 == 9 and i > 55: ox = px + 900                 # inside the reach, but not yet rejoined
             if case % 10 == 8 and i == 5: rx += 30                       # left far behind
+            if case % 20 in (7, 13): ox = px + 150                      # far enough out for the ground to end
             frozen = case % 5 == 3 and 10 < i < 60                      # stuck behind something
             if not frozen: rx += max(-.9, min(.9, px - rx)); rz += max(-.9, min(.9, pz - rz)); ry += max(-.5, min(.5, (py - ry) * .8))
+            if case % 20 == 7 and i > 20: ry -= 3                       # falling, but still keeping up
             rows.append('%d %d %d %d %d %.4f %.4f %.4f 0 %.4f 0 %.4f %.4f %.4f %.1f %d %.4f %.4f %.4f' % (now, got, now - skew - rng.randint(20, 90) + 9000, i + 1, rng.random() < .01, px, py, pz, yaw, ox, 73, oz, i * 7 % 360 - 180, rng.random() < .01, rx, ry, rz))
-            if mode != 4 and abs(ox - px) > 6 and case % 10 != 9: ox = px + 2
+            if mode != 4 and abs(ox - px) > 6 and case % 10 != 9 and case % 20 not in (7, 13): ox = px + 2
     return '\n'.join(rows) + '\n'
 def track(a, b, col):
     """Distance between a's companion and b's own character at matching wall-clock times."""
@@ -101,6 +104,16 @@ def short():
         x = g[n]; far = [float(v) for v in re.findall(r'walk-out: (\S+) from the start', x.log)]
         check('SHORT DONE: walked out' in x.log and x.log.count('SHORT: playing') == 1 and far == sorted(far) and ('is back by' in x.log) == (n == 'short-quest-back') and x.log.count('playing Gladiolus by') == 1, n + ': the walk goes on after the quest screen, without a new start')
     x = g['short-lost']; check('Gladiolus was LOST, now playing Noctis' in x.log and 'SHORT DONE: NOT ALL' in x.log, 'short: says when Gladio cannot be taken back')
+
+def ground():
+    """Mode=ground: how far out the game keeps solid ground."""
+    g = {
+        'ground': Game('ground', 'Mode=ground', '--seconds', 130, '--walk', 0, '--loaded', 500, '--mod2', 1, points='250 73 200 73\n100 73 550 73\n900 73 200 73\n'),
+        'nopoints': Game('nopoints', 'Mode=ground', '--seconds', 8, '--walk', 0, '--mod2', 1)}
+    for x in g.values(): x.done()
+    x = g['ground']; print('     ' + '\n     '.join(re.findall('(?:GROUND|POINT|PLAYER).*', x.log)))
+    check('as Noctis solid at 2 of 3 points, farthest 350; as Gladiolus solid at 2 of 3, farthest 350; walked 2 and 2, player slipped 0, 0 missed' in x.log and not x.end['violations'], 'ground: finds how far the ground goes, as Noctis and as Gladiolus')
+    check('STOP: LucisTogether-points.txt is missing' in g['nopoints'].log, 'ground: says when it has no points')
 
 def singles():
     g = {
@@ -185,8 +198,12 @@ def basics():
     check(back.count('peer=live') > 1 and not h.end['violations'], 'the host carries on after the menu')
 def apart():
     h, j = pair('apart', ['--trek', 130, '--walk', 0, *new], ['--walk', 0, *new], 96)
-    end = math.hypot(j.rows[-1][6] - h.rows[-1][2], j.rows[-1][8] - h.rows[-1][4]); far = max(r[2] for r in h.rows) - 100; follow = max(r[6] for r in j.rows) - 102
-    check(far > 125 and 85 < follow < 110 and end < .65, 'friend went %.0f units away and came back: companion went along for %.0f, stayed with the player, then rejoined to %.2f' % (far, follow, end))
+    end = math.hypot(j.rows[-1][6] - h.rows[-1][2], j.rows[-1][8] - h.rows[-1][4]); follow = max(r[6] for r in j.rows) - 102
+    check(120 < follow and end < .65, 'friend went 130 units away and the companion went along for %.0f, back to %.2f' % (follow, end))
+    h, j = pair('ground-ends', ['--trek', 230, '--walk', 0, *new], ['--walk', 0, '--loaded', 105, *new], 120)
+    end = math.hypot(j.rows[-1][6] - h.rows[-1][2], j.rows[-1][8] - h.rows[-1][4]); top = max(h.rows, key=lambda r: r[2])[0]
+    follow = max(r[6] for r in j.rows) - 102; home = [r[6] - r[2] for r in j.rows if abs(r[0] - top) < 3000]
+    check(100 < follow < 150 and home and max(map(abs, home)) < 12 and j.text.count('PLACE') < 6 and end < .65, 'friend went 230 units away and the ground ended at 105: companion went to %.0f, was back with the player (%.0f away), then rejoined to %.2f' % (follow, max(map(abs, home)), end))
 def walls():
     h, j = pair('behind-wall', ['--trek', 25, '--walk', 0, *new], ['--walk', 0, '--wall', 110, *new], 48)
     check(j.end['placed'] >= 1 and max(r[6] for r in j.rows) > 120, 'companion stuck behind a wall was placed beside the friend')
@@ -311,12 +328,12 @@ def menus():
         shutil.rmtree(tmp + '/wine75', ignore_errors=True)
 
 MOD2 = ('--mod2', 1)
-parts = {'unit': unit, 'singles': singles, 'short': short, 'linked': linked, 'lobby': lobby, 'picker': lambda: lobby(MOD2), 'menus': menus, **LINKED}
+parts = {'unit': unit, 'ground': ground, 'singles': singles, 'short': short, 'linked': linked, 'lobby': lobby, 'picker': lambda: lobby(MOD2), 'menus': menus, **LINKED}
 if sys.argv[1:]: # only these parts
     if 'WINEPREFIX' in os.environ: loopback()
     for a in sys.argv[1:]: parts[a]()
     print('FAILED: ' + '; '.join(failed) if failed else 'PASSED: ' + ' '.join(sys.argv[1:])); sys.exit(bool(failed))
 unit()
 with ThreadPoolExecutor() as pool:
-    for f in [pool.submit(singles), pool.submit(short), pool.submit(lambda: (linked(), lobby(), lobby(MOD2), menus()))]: f.result()
+    for f in [pool.submit(singles), pool.submit(short), pool.submit(ground), pool.submit(lambda: (linked(), lobby(), lobby(MOD2), menus()))]: f.result()
 print('\n%s (%s)' % ('FAILED: ' + '; '.join(failed) if failed else 'ALL PASSED', tmp)); sys.exit(bool(failed))

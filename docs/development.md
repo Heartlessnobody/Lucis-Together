@@ -88,6 +88,7 @@ Use a spare save, back up your saves, and never save during a test. Keep `LiveTe
 | `demo` | Gladiolus walks a small circle |
 | `moves` | Turns, walks and jumps, with a result for each step |
 | `smooth` | Checks for even walking at several speeds |
+| `ground` | Measures how far from the player the game keeps solid ground. Needs a file of points |
 | `lobby` | The normal co-op menu |
 
 None of these needs a second player. The script never replaces a `dinput8.dll` it didn't install.
