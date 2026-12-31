@@ -128,7 +128,7 @@ def singles():
         'olddirect': Game('olddirect', 'Mode=swap', '--seconds', 125, '--walk', 0, '--mod2', 1, '--features', 11),
         'leave': Game('leave', 'Mode=leave\nHeldKey=1', '--seconds', 250, '--walk', 0, '--mod2', 1, '--leave', 80, '--stuck', 130, '--undo', 1),
         'leave1': Game('leave1', 'Mode=leave', '--seconds', 45, '--walk', 0, '--leave', 60, '--stuck', 130),
-        'go': Game('go', 'Mode=go', '--seconds', 290, '--walk', 0, '--mod2', 1, '--features', 2555),
+        'go': Game('go', 'Mode=go', '--seconds', 420, '--walk', 0, '--mod2', 1, '--features', 2555),
         'go-stuck': Game('go-stuck', 'Mode=go', '--seconds', 390, '--walk', 0, '--mod2', 1, '--features', 2555, '--refuse', 2),
         'absent': Game('absent', 'Mode=swap', '--seconds', 80, '--walk', 0, '--mod2', 1, '--party', 11),
         'oldmod': Game('oldmod', 'Mode=swap', '--seconds', 14, '--walk', 0),
@@ -159,7 +159,7 @@ def singles():
     x = g['leave']; print('     ' + '\n     '.join(re.findall('LEAVE.*(?:playing|STANDS|WALKED|NO CHANGE|PUT BACK|paused|DONE).*|.*again', x.log)))
     check(all(a in x.log for a in ('LEAVE: the game was paused', 'LEAVE 1 locked-switch: WALKED', 'LEAVE 2 full-change: WALKED', 'Gladiolus does not answer. Taking him again', 'LEAVE 3 direct-change: WALKED', 'LEAVE DONE')), 'leave: tries one way after each load, survives the tips, and takes a stuck character again')
     x = g['leave1']; check('LEAVE 1 1.9.1-join: WALKED' in x.log and 'LEAVE DONE' in x.log, 'leave: follows the 1.9.1 join')
-    x = g['go']; print('     ' + '\n     '.join(re.findall(r'GO.*', x.log))); check(x.end['trips'] == 3 and x.log.count(', ok') == 3 and 'playing Gladiolus' in x.log and 'GO DONE' in x.log and not x.end['violations'], 'go: three trips on one PC, then a change of character')
+    x = g['go']; print('     ' + '\n     '.join(re.findall(r'GO.*', x.log))); check(x.end['trips'] == 4 and 'that is a stop' in x.log and x.log.count(', ok') == 3 and 'playing Gladiolus' in x.log and 'GO DONE' in x.log and not x.end['violations'], 'go: three trips on one PC, the last with a stop, then a change of character')
     x = g['go-stuck']; check('TRAVEL FAILED' in x.log and 'STOP: trip 1 found no ground' in x.log and 'GO 2' not in x.log and x.end['saving'] == 1, 'go: stops after a trip that fails')
     x = g['absent']; check('SWAP Prompto refused: Prompto is not in your party' in x.log and 'SWAPS DONE: 3 of 4 changes' in x.log, 'swap: a missing party member is refused')
     check('STOP: the 2.0 mod is not loaded' in g['oldmod'].log and g['oldmod'].end['commands'] == 0, 'swap: says when the old mod is loaded')

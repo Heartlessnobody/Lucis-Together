@@ -135,10 +135,11 @@ static int words() {
 }
 // When a joining player is taken to the friend, and when not.
 static int trips() {
-    float me[3] = {21930, 73, 13750}, peer[3] = {12210, 289.77f, 14667}, d[3]; int64_t t = 1000; Travel v;
+    float me[3] = {20000, 73, 13750}, peer[3] = {12210, 289.77f, 14667}, d[3]; int64_t t = 1000; Travel v;
     Travel::Seen s{me, peer, true, true, false, false, Where::Map, Where::Map};
     const auto wait = [&](int n) { for (int i = 0; i < n; i++) { t += 100; if (v.tick(s, t, d)) return true; } return false; };
     CHECK(!wait(100) && v.offered(s) && !v.pending());        // never by itself
+    CHECK(!Travel::stop(me, peer) && !Travel::stop(peer, me)); peer[0] = 9000; { const float* p = Travel::stop(me, peer); CHECK(p && p[0] < 15000); } peer[0] = 12210;
     v.ask(); s.friendBusy = true; CHECK(!wait(300) && v.note(t)); s.friendBusy = false; s.live = false; CHECK(!wait(300)); s.live = true; CHECK(wait(200));
     CHECK(d[0] == peer[0] && d[2] == peer[2] && std::fabs(d[1] - 1100000 - 290) < .2f && Travel::onMap(d[0], d[2]));
     v.sent(d[1], t); CHECK(v.going() && v.moved() && !wait(20)); std::memcpy(me, peer, 12); me[1] = 290; CHECK(!wait(300) && v.going()); // hangs in the air: no ground yet
@@ -152,6 +153,13 @@ static int trips() {
     v = Travel{}; me[0] = 21930; v.ask(); CHECK(wait(200)); const float x = d[0]; v.sent(d[1], t); CHECK(!wait(2390) && wait(60) && d[0] == x && std::fabs(d[1] - 1060000 - peer[1] - .25f) < .2f); v.sent(d[1], t); // not moved: the other way
     CHECK(!wait(990) && wait(20) && d[1] == Travel::Shown && !v.moved() && !v.pending()); v.sent(d[1], t); CHECK(wait(1) && d[1] == Travel::Allow); // never left: saving is allowed again
     v = Travel{}; me[0] = 21930; v.ask(); CHECK(wait(200)); v.sent(d[1], t); std::memcpy(me, peer, 12); me[1] = -500; for (int i = 0; i < 300; i++) { me[1] -= 3; CHECK(!wait(1)); } CHECK(!wait(2000) && wait(150) && d[1] < 1080000); // fell: the other way
+    { // a friend too far for one trip: a stop on the way, saving stays blocked, and then on to them
+        float a[3] = {12210, 289.77f, 14667}, b[3] = {23293, 30, 14301}; s.me = a; s.friend_ = b; v = Travel{}; v.ask(); CHECK(wait(200) && d[0] == 20118.16f && d[1] > 1080000); v.sent(d[1], t);
+        a[0] = d[0]; a[1] = 79.75f; a[2] = d[2]; CHECK(!wait(100)); a[1] = 79.43f; CHECK(!v.lost(t) && wait(30) && d[1] == Travel::Shown && v.pending() && !v.landed() && !v.trips()); v.sent(d[1], t); CHECK(wait(1) && d[1] == Travel::Guard);
+        while (v.guarding()) v.sent(Travel::Guard, t);
+        CHECK(!wait(700) && v.note(t) && wait(400) && d[0] == b[0] && d[1] > 1080000); v.sent(d[1], t); a[0] = b[0]; a[1] = 30.25f; a[2] = b[2]; CHECK(!wait(50)); a[1] = 30; CHECK(wait(30) && v.landed() && v.trips() == 1 && !v.pending());
+        v = Travel{}; a[0] = 21930; v.ask(); CHECK(wait(200)); v.sent(d[1], t); CHECK(!v.lost(t + 299000) && v.lost(t + 300000) && !v.lost(t + 400000)); s.me = me; s.friend_ = peer; // the script never came back
+    }
     s.able = false; v = Travel{}; v.ask(); CHECK(!wait(40) && !v.pending());
     return 0;
 }

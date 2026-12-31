@@ -281,7 +281,9 @@ class Bridge {
         previous_ = beatAt_ = last_.ms = t; // the next update continues instead of restarting the link
         ready_ = havePending_ = false; link_->me.wants = Info::Away; link_->exchange(last_);
         if (t - stalledAt_ < 1200) return;
-        View v = status.get(); v.state = travel_.going() ? State::Travelling : State::Stopped; v.live = link_->connected(); status.set(v);
+        View v = status.get(); v.state = travel_.going() ? State::Travelling : State::Stopped; v.live = link_->connected();
+        if (travel_.lost(t)) snprintf(v.note, sizeof v.note, "FFXV does not finish loading. Close it and start again");
+        status.set(v);
     }
     // No save is loaded yet, or the mod was not found. The friend already sees that this player is there.
     void hello(int64_t t) {
@@ -557,7 +559,7 @@ public:
             } else {
                 if (early_) { early_ = false; fresh_ = true; log("Joined before a save was loaded"); travel_.ask(); }
                 if (!found && now() - began > 30000 && !(link_ && link_->connected())) wait(State::NoScript);
-                pause(3000);
+                travel_.lost(now()); pause(3000);
             }
         }
         smooth_.stop();
