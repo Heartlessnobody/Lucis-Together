@@ -83,7 +83,7 @@ The old 15-unit limit came from this mod, not from the game. The companion now f
 
 A companion that is stuck for two seconds, or more than 12 units behind, is placed beside the other player with the game's own party placement action. The script reports that it has this command, so an older mod never receives it and the companion walks instead. After three failed placements the game's AI keeps the companion for 10 seconds, and then the DLL tries again.
 
-`reach` is 100. In the real game Gladio stood on solid ground and was placed correctly up to there. From about 170 the ground was not loaded and he fell. `Mode=roam` repeats that measurement.
+`reach` is 100. In the real game Gladio stood on solid ground and was placed correctly up to there. He fell at about 170, but that was the test's fault: it gave its made-up friend a wrong height, inside a hill. So 100 is a tested distance, not the limit of the loaded ground. `Mode=roam` repeats that measurement.
 
 ## Settings
 
