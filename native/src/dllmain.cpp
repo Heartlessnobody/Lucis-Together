@@ -81,8 +81,8 @@ DWORD WINAPI work(void*) {
     else { AddVectoredExceptionHandler(1, onFault); timeBeginPeriod(1); }
     if (window) { allowed = !problem[0]; lobby.run(self, problem, second, ini); return 0; }
 
-    if (!_stricmp(mode, "probe") || !_stricmp(mode, "demo") || !_stricmp(mode, "moves")) {
-        bridge.start(!_stricmp(mode, "demo") ? Mode::Demo : !_stricmp(mode, "moves") ? Mode::Moves : Mode::Probe, nullptr, trace); bridge.run(); return 0;
+    if (!_stricmp(mode, "probe") || !_stricmp(mode, "demo") || !_stricmp(mode, "moves") || !_stricmp(mode, "roam")) {
+        bridge.start(!_stricmp(mode, "demo") ? Mode::Demo : !_stricmp(mode, "moves") ? Mode::Moves : !_stricmp(mode, "roam") ? Mode::Roam : Mode::Probe, nullptr, trace); bridge.run(); return 0;
     }
     const bool join = !_stricmp(mode, "join");
     if (!join && _stricmp(mode, "host")) { log("STOP: Mode must be lobby, probe, demo, moves, host, join or off"); return 0; }

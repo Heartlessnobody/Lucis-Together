@@ -1,12 +1,12 @@
 # Installs or removes the native test DLL and reads its result. It never starts,
 # stops or controls the game, and never replaces a dinput8.dll it did not install.
-#   ./LiveTest.ps1 -GameDir <folder with ffxv_s.exe> -Mode probe     install (or demo, moves, lobby)
+#   ./LiveTest.ps1 -GameDir <folder with ffxv_s.exe> -Mode probe     install (or demo, moves, roam, lobby)
 #   ./LiveTest.ps1 -GameDir <folder> -Wait 300                       wait for a result
 #   ./LiveTest.ps1 -GameDir <folder> -Remove                         undo
 # While it waits, it saves a picture of the game window at each SHOT mark in the log.
 # -Trace logs every update, with the companion's facing if it can be read.
 # -Loopback adds 127.0.0.1 to the lobby, for a scripted player on the same PC.
-param([Parameter(Mandatory)][string]$GameDir,[ValidateSet('probe','demo','moves','lobby')][string]$Mode,[int]$Wait,[switch]$Remove,[switch]$Loopback,[switch]$Trace)
+param([Parameter(Mandatory)][string]$GameDir,[ValidateSet('probe','demo','moves','roam','lobby')][string]$Mode,[int]$Wait,[switch]$Remove,[switch]$Loopback,[switch]$Trace)
 $ErrorActionPreference='Stop'
 $game=Join-Path $GameDir 'ffxv_s.exe'
 if(!(Test-Path -LiteralPath $game)){throw "ffxv_s.exe is not in $GameDir"}
@@ -44,7 +44,7 @@ if($Wait){
     if(Test-Path -LiteralPath $log){
       $text=Get-Content -LiteralPath $log -Raw
       foreach($m in [regex]::Matches("$text",'SHOT (\S+)')){$n=$m.Groups[1].Value;if(!$taken[$n]){$taken[$n]=1;Save-Shot $n}}
-      if($text -match 'PROBE PASS|DEMO DONE|MOVES DONE|STOP:'){($text -split "`r?`n"|Where-Object {$_ -notmatch '^\S+ [DT] '}) -join "`n";return}
+      if($text -match 'PROBE PASS|DEMO DONE|MOVES DONE|ROAM DONE|STOP:'){($text -split "`r?`n"|Where-Object {$_ -notmatch '^\S+ [DTR] '}) -join "`n";return}
     }
     Start-Sleep -Milliseconds 300
   }

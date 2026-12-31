@@ -8,8 +8,8 @@
 using namespace lt;
 #define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #x); return 1; } } while (0)
 
-static int trace() { // stdin: now got ms seq battle peer[6] own[3] ownYaw ownBattle replica[3]; prior is the last output
-    Motion m; float prior[3]; bool have = false; double r[19];
+static int trace(bool place) { // stdin: now got ms seq battle peer[6] own[3] ownYaw ownBattle replica[3]; prior is the last output
+    Motion m; m.canPlace = place; float prior[3]; bool have = false; double r[19];
     int n = 0;
     for (;;) {
         for (double& v : r) if (scanf("%lf", &v) != 1) return 0;
@@ -64,8 +64,8 @@ static int names() {
     CHECK(guest.other.character == 0 && guest.other.wants == 2 && host.other.character == 1 && host.other.wants == 255);
     host.close(); guest.close(); thief.close(); return 0;
 }
-int main(int c, char**) {
-    if (c > 1) return trace();
+int main(int c, char** v) {
+    if (c > 1) return trace(!strcmp(v[1], "place"));
     AddVectoredExceptionHandler(1, onFault);
     alignas(16) Vec slot{0, 5, 0, 9}, want{0, 5, 0, 9}, next{1, 2, 3, 9}, got{};
     CHECK(lt_swap(&slot, &want, &next) == 1 && !memcmp(&slot, &next, 16));
