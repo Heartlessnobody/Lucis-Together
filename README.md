@@ -84,10 +84,13 @@ The goal is a world that is fully synced to the host. The [to-do list](TODO.md) 
 | --- | --- |
 | Walking around together | In alpha 7 |
 | Switching characters | In alpha 7 |
-| Test on two real PCs | Passed with alpha 7 |
-| Fighting one enemy together | Passed on two PCs, comes with alpha 8 |
+| Test on two real PCs | First tests done, more to come |
+| Fighting one enemy together | Works on two real PCs with one test enemy, comes with alpha 8 |
+| Sharing ordinary enemies | In development |
 | Joining from the main menu, in the host's world | In development, [pull request 15](https://github.com/Heartlessnobody/Lucis-Together/pull/15) |
-| Time of day and death handling | Planned |
+| Time of day | In development |
+| Reviving a downed player | Planned |
+| Starting, loading and watching cutscenes together | Planned |
 | Playing the story together | In development, [pull request 16](https://github.com/Heartlessnobody/Lucis-Together/pull/16) |
 
 ## For developers
