@@ -2,6 +2,7 @@
 #include "link.h"
 #include "memory.h"
 #include "roster.h"
+#include "party.h"
 #include "ui_pad.h"
 #include <cstdio>
 #include <cstdlib>
@@ -145,6 +146,23 @@ static int trips() {
     s.able = false; v = Travel{}; v.ask(); CHECK(!wait(40) && !v.pending());
     return 0;
 }
+// Who is brought back into the party, when, and what is left behind.
+static int parties() {
+    unsigned have = 1; int me = 0; bool battle = false, together = true; int64_t t = 1000; Party p; int asks = 0; bool obeys = true; unsigned last = 0;
+    const auto run = [&](int n) { asks = 0; for (int i = 0; i < n; i++) { t += 100; const float y = p.tick({have, me, battle, true, together}, t); if (y != 0) { if (!Party::command(y)) return false; asks++; last = unsigned(y - Party::Set); p.sent(y, t); if (obeys) have = last; } } return true; };
+    CHECK(run(40) && !asks); battle = true; CHECK(run(100) && !asks); battle = false; together = false; CHECK(run(100) && !asks && !p.finish()); together = true; // too soon, in battle, alone
+    p = Party{}; CHECK(run(60) && asks == 1 && last == 3 && have == 3 && p.returned() == 1 && p.returned() == -1 && p.note(t)); CHECK(run(500) && !asks);
+    p.players(3, 2); CHECK(run(60) && asks == 1 && last == 15); p.players(2, 2); CHECK(run(60) && !asks);                // the players took other characters
+    p.players(0, 1); have = 3; p.found(3); CHECK(!p.finish()); p = Party{}; have = 1; CHECK(run(60) && have == 3);
+    p.found(3); CHECK(p.pending()); CHECK(p.finish() && run(10) && last == 1 && have == 1 && !p.finish());               // only a menu: the story's party is put back at the end
+    p = Party{}; have = 5; CHECK(run(60) && have == 7); have = 13; CHECK(run(60) && have == 15); CHECK(p.finish() && run(5) && have == 13); // the story changed it meanwhile
+    p = Party{}; have = 1; CHECK(run(60) && have == 3); have = 15; CHECK(run(60) && !asks && !p.finish() && run(10) && have == 15); // it brought everyone back itself: they stay
+    p = Party{}; have = 1; CHECK(run(60) && have == 3); obeys = false; p.players(0, 3); CHECK(run(200) && asks >= 1 && have == 3); obeys = true; CHECK(p.finish() && run(60) && have == 1); // a later change fails
+    p = Party{}; have = 1; for (int i = 0; i < 6; i++) { CHECK(run(100)); have = 1; } CHECK(run(100) && !asks && have == 1); // the story insists
+    p.found(1); CHECK(run(60) && asks == 1 && have == 3); me = 1; CHECK(p.finish() && run(5) && !asks && have == 3 && !p.finish()); // never without the character being played
+    me = 0; obeys = false; p = Party{}; have = 1; CHECK(run(2000) && asks == 3); CHECK(!Party::allowed(2) && Party::allowed(1) && !Party::allowed(17));
+    return 0;
+}
 // Two real links on this PC: names arrive, forged and replayed messages do not.
 static int names() {
     uint8_t key[16] = {1, 2, 3}, wrong[16] = {9}; static Link host, guest, thief; const uint32_t here = htonl(0x7F000001); Pose p{}; p.ms = 1;
@@ -179,7 +197,7 @@ int main(int c, char** v) {
     CHECK(!decodeInvite("LT8-10.0.0.1-AAAAAAAAAAAAAAAAAAAAAA==", ip, back));
     CHECK(!decodeInvite("LT9-10.0.0.1-AAAA", ip, back));
     CHECK(wrap(181) == -179 && wrap(-181) == 179);
-    if (rosterRules() || trips() || words() || names()) return 1;
-    puts("PASS character rules, trips to a friend, 3000 random sessions settle, atomic inbox write, fault recovery, invites, wording, names, controller");
+    if (rosterRules() || trips() || parties() || words() || names()) return 1;
+    puts("PASS character rules, the story's party, trips to a friend, 3000 random sessions settle, atomic inbox write, fault recovery, invites, wording, names, controller");
     return 0;
 }

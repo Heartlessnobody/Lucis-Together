@@ -156,6 +156,13 @@ class Sim:
             assert pin == 'in_'; who = self.actor(*self.one(i, 'actor_')); to = self.value(*self.one(i, 'position_')); self.value(*self.one(i, 'rotation_'))
             assert who != self.player and who in self.party, 'placed the wrong character'
             self.party[who] = list(to[:3]); self.log.append((self.now, 'place', who, to[:3]))
+        elif k == 'SequenceActionChangeParty':
+            assert pin == 'in_' and not self.battle and not self.changing and self.text(i, 'isSpecifyParty_') == 'True' and self.text(i, 'isSpecifyGuestParty_') == 'False'
+            # The game's save slots, as its own scripts write them: Ignis is 2 and Prompto 3, unlike the player numbers.
+            slots = {('0', 'SAVE_PLAYER_NOCTIS'): 0, ('1', 'SAVE_PLAYER_GLADIOLUS'): 1, ('2', 'SAVE_PLAYER_IGNIS'): 3, ('3', 'SAVE_PLAYER_PROMPTO'): 2, ('-1', 'SAVE_PLAYER_NONE'): None}
+            who = [slots[e.get('value'), e.text] for e in (self.nodes[i].find('partySaveBankNumber%d_' % n) for n in range(1, 5))]; who = [w for w in who if w is not None]
+            assert who[0] == 0 and self.player in who, 'nobody left to play'
+            self.log.append((self.now, 'party', tuple(sorted(who)))); self.party = {w: self.party.get(w, [90. + w, 73., 190.]) for w in who}
         elif k == 'SequenceActionGetWorldMapType': assert pin == 'in_'; self.fire(i, self.world)
         elif k == 'SequenceActionForbidAutoSave':
             assert self.text(i, 'notForbidSaveAnyWhere_') == self.text(i, 'onlyForbidReturnCamp_') == 'False'; self.saving = {'forbid_': False, 'permit_': True}[pin]; self.fire(i, 'out_')
@@ -175,7 +182,7 @@ class Sim:
         phase = self.tagged(INBOX)[0]; at = [i for i, v in self.slots.items() if v[3] == INBOX + phase]; assert len(at) == 1 and self.slots[at[0]][:3] == (0, IDLE, 0)
         self.slots[at[0]] = (float(x), float(y), float(z), float(INBOX + phase))
     def status(self):
-        phase, (features, party, who), _ = self.tagged(STATUS); assert features == 123 + (256 if self.world == 'LUCHIL_' else 0), features
+        phase, (features, party, who), _ = self.tagged(STATUS); assert features == 635 + (256 if self.world == 'LUCHIL_' else 0), features
         for tag in (POS, OWN, ROT, FACING, ECHO, INBOX): assert self.tagged(tag)[0] == phase, 'vectors out of step'
         who = int(who); played = [k for k in range(4) if who >> k & 1]
         return [k for k in range(4) if int(party) >> k & 1], played[0] if played else None, (who >> 4) - 1
@@ -263,6 +270,17 @@ def main(path):
         def __init__(self, path): super().__init__(path); self.world = 'ALTISSIA_'
     s = Away(path); s.run(5.05); assert s.status() == ([0, 1, 2, 3], 0, 1); s.run(1); s.status()
     print('PASS the status says whether this player is on the main map')
+    # Setting the party: every set, by the right names, and back again.
+    s = Sim(path); s.run(5.05)
+    for mask in (13, 15, 1, 3, 5, 7, 9, 11, 15):
+        t = s.now; s.send(0, 999940 + mask); s.step(); s.run(.2); want = [k for k in range(4) if mask >> k & 1]
+        assert [x for x in s.since(t) if x[0] == 'party'] == [('party', tuple(want))], mask; assert s.status() == (want, 0, 1), s.status()
+    s.send(.3, 7); s.step(); assert s.held == {1}, 'the companion does not follow after he came back'
+    s.send(0, 999906); s.step(); s.run(2); assert s.status()[1] == 1; t = s.now
+    for mask in (1, 13, 5, 9): s.send(0, 999940 + mask); s.step()
+    s.battle = True; s.send(0, 999943); s.step(); s.battle = False; s.changing = True; s.send(0, 999943); s.step(); s.changing = False
+    assert not [x for x in s.since(t) if x[0] == 'party']; s.send(0, 999943); s.step(); s.run(.2); assert s.status()[0] == [0, 1]
+    print('PASS the party can be emptied and filled, never in battle, during a switch or without the character being played')
     s = Sim(path); s.run(5.05); s.send(0, 999950); s.step(); s.send(0, 999919); s.step(); s.send(0, 999924); s.step(); a = s.tagged(POS)[0]; s.run(.1); assert s.tagged(POS)[0] != a and s.status() == ([0, 1, 2, 3], 0, 1)
     print('PASS unknown commands do not stop the loop')
 if __name__ == '__main__': main(sys.argv[1])

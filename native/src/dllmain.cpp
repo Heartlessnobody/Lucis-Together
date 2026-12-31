@@ -14,7 +14,7 @@ wchar_t folder[MAX_PATH];
 lt::Bridge bridge;   // static on purpose, see Bridge
 lt::Link link_;
 lt::Lobby lobby;
-bool allowed, jumps = true, turns = true, trace; // trace: write every update to the log
+bool allowed, jumps = true, turns = true, trace, keepParty; // trace: write every update to the log
 int prefer = lt::Roster::Unknown; // Character= in the ini: whom to play when a session starts
 HANDLE session;      // the bridge thread while a session runs
 
@@ -49,7 +49,7 @@ bool supportedGame() {
 }
 
 void startLink(bool join) {
-    bridge.prefer = prefer; link_.motion.jumps = jumps; link_.motion.turns = turns;
+    bridge.prefer = prefer; bridge.keepParty = keepParty; link_.motion.jumps = jumps; link_.motion.turns = turns;
     bridge.start(join ? lt::Mode::Join : lt::Mode::Host, &link_, trace);
 }
 DWORD WINAPI bridgeThread(void*) { bridge.run(); return 0; }
@@ -66,12 +66,13 @@ DWORD WINAPI work(void*) {
     besidePath(L"LucisTogether.log", path); besidePath(L"LucisTogether-previous.log", old);
     MoveFileExW(path, old, MOVEFILE_REPLACE_EXISTING);
     logFile = _wfopen(path, L"w");
-    log("Lucis Together native 2.0-alpha6, protocol LT19, mode %s", mode);
+    log("Lucis Together native 2.0-alpha6-party, protocol LT19, mode %s", mode);
     const char* problem = "";
     char who[16]; iniText(ini, L"Character", who, sizeof who);
     for (int c = 0; c < 4; c++) if (!_stricmp(who, Roster::name(c))) prefer = c;
     jumps = GetPrivateProfileIntW(L"LucisTogether", L"Jumps", 1, ini) != 0; turns = GetPrivateProfileIntW(L"LucisTogether", L"Turns", 1, ini) != 0;
     trace = GetPrivateProfileIntW(L"LucisTogether", L"Trace", 0, ini) != 0;
+    keepParty = GetPrivateProfileIntW(L"LucisTogether", L"KeepParty", 0, ini) != 0; // not proven in the real game yet
     heldKey = GetPrivateProfileIntW(L"LucisTogether", L"HeldKey", 0, ini) != 0; // tests: a direction is held all the time
     char opener[8]; iniText(ini, L"Key", opener, sizeof opener); if ((opener[0] | 32) == 'f' && atoi(opener + 1) >= 1 && atoi(opener + 1) <= 12) menuKey = atoi(opener + 1);
     const bool second = GetPrivateProfileIntW(L"LucisTogether", L"SecondCopy", 0, ini) != 0;
@@ -93,10 +94,10 @@ DWORD WINAPI work(void*) {
 
     if (!_stricmp(mode, "all")) { bridge.startAll(); bridge.run(); return 0; }
     if (!_stricmp(mode, "short")) { bridge.startShort(); bridge.run(); return 0; }
-    const struct { const char* name; Mode mode; } alone[] = {{"probe", Mode::Probe}, {"demo", Mode::Demo}, {"moves", Mode::Moves}, {"roam", Mode::Roam}, {"swap", Mode::Swap}, {"smooth", Mode::Smooth}, {"leave", Mode::Leave}, {"go", Mode::Go}};
+    const struct { const char* name; Mode mode; } alone[] = {{"probe", Mode::Probe}, {"demo", Mode::Demo}, {"moves", Mode::Moves}, {"roam", Mode::Roam}, {"swap", Mode::Swap}, {"smooth", Mode::Smooth}, {"leave", Mode::Leave}, {"go", Mode::Go}, {"party", Mode::Party}};
     for (const auto& a : alone) if (!_stricmp(mode, a.name)) { bridge.start(a.mode, nullptr, trace); bridge.run(); return 0; }
     const bool join = !_stricmp(mode, "join");
-    if (!join && _stricmp(mode, "host")) { log("STOP: Mode must be lobby, probe, demo, moves, roam, swap, leave, go, smooth, all, short, host, join or off"); return 0; }
+    if (!join && _stricmp(mode, "host")) { log("STOP: Mode must be lobby, probe, demo, moves, roam, swap, leave, go, party, smooth, all, short, host, join or off"); return 0; }
     uint32_t ip = 0; uint8_t key[16];
     if (!decodeInvite(invite, ip, key)) {
         in_addr a{};
@@ -111,6 +112,9 @@ DWORD WINAPI work(void*) {
     }
     if (!link_.open(join, ip, key)) { log("STOP: could not open the network socket (%d)", WSAGetLastError()); return 0; }
     startLink(join);
+    if (const int after = GetPrivateProfileIntW(L"LucisTogether", L"EndAfter", 0, ini)) { // tests: leave the session after this many seconds, as the menu does
+        session = CreateThread(nullptr, 0, bridgeThread, nullptr, 0, nullptr); Sleep(DWORD(after) * 1000); endSession(); return 0;
+    }
     bridge.run();
     return 0;
 }
@@ -154,6 +158,7 @@ bool lt::beginSession(bool join, const char* invite, const char* name, char* err
 void lt::goToFriend() { if (session) bridge.go(); }
 void lt::endSession() {
     if (!session) return;
+    if (bridge.leave()) WaitForSingleObject(session, 4000);     // puts the story's party back, unless a menu or battle is in the way
     bridge.stop(); lt::roster.end();
     WaitForSingleObject(session, INFINITE);                     // every bridge loop checks stop within a scan
     CloseHandle(session); session = nullptr;

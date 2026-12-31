@@ -234,8 +234,8 @@ $echo=New-VectorSlot
 # Status vector, tag 6817421. X: feature bits. Y: party members present, one bit
 # each. Z: the controlled member's bit, plus 16 * (1 + the companion's number).
 # Feature bits: 1 = place command, 2 = character swap, 8 = the companion's rotation, tag 6917421,
-# 64 = the go commands and the save block. 256 is added at run time on the main map (Leide, Duscae and Cleigne).
-$features=123
+# 64 = the go commands and the save block, 512 = the party commands. 256 is added at run time on the main map (Leide, Duscae and Cleigne).
+$features=635
 $status=New-VectorSlot
 $world=New-VectorSlot
 $map=New-TestNode 'Black.Sequence.Action.WorldMap.SequenceActionGetWorldMapType' $isolated
@@ -295,7 +295,7 @@ $idleCmp=New-CommandComparison 999998
 # 999900+k requests character k, 999905+k changes to k directly, 999910+k makes
 # k the companion that follows commands. None of them moves an actor.
 $controlLow=New-Threshold 999899 $true
-$controlHigh=New-Threshold 999930 $false
+$controlHigh=New-Threshold 999960 $false
 $guardCmp=New-CommandComparison 999925
 $allowCmp=New-CommandComparison 999926
 $askCmp=@(foreach($k in 0..3){New-CommandComparison (999900+$k)})
@@ -365,6 +365,35 @@ $ways=@(foreach($w in @(1180000,'cleigne'),@(1140000,'duscae'),@(1100000,'leide'
   Connect-Pins $goSpot get_ $node valueRestartPosition_
   Connect-Pins $rotation vector_ $node valueRestartRotation_
   @{isWay=$isWay;keep=$keep;pause=$pause;node=$node;area=$area}
+})
+
+# 999940 plus one bit per member sets the party, with the game's own action. It fills and
+# empties the party the same way when it returns Noctis to Gralea, and these are the
+# settings it uses there. Noctis is always in, and nobody can remove the character being
+# played. Never in battle or during a character change.
+# The game's save slots have Ignis and Prompto the other way round from its player numbers.
+$bank=@('0" type="enum">SAVE_PLAYER_NOCTIS','1" type="enum">SAVE_PLAYER_GLADIOLUS','3" type="enum">SAVE_PLAYER_PROMPTO','2" type="enum">SAVE_PLAYER_IGNIS')
+$sets=@(foreach($m in 1,3,5,7,9,11,13,15){
+  $setBattle=New-TestNode 'Black.Sequence.Actor.SequenceActionGetBattleMode' ($isolated+'<updateStatusFlag_ type="bool">True</updateStatusFlag_><changeActivate_ type="bool">True</changeActivate_>')
+  $setFighting=New-Branch $setBattle bool_
+  $setStill=New-TestNode 'Black.Sequence.Control.GameFlag.SequenceActionControlIfGameFlagFixId' '<label_ type="Fixid" fixid="17190020">PLAYER_CHANGE_CHANGING</label_><value_ type="int">0</value_><operater_ value="0" type="enum">EQUAL</operater_>'
+  Connect-Pins $setBattle out_ $setFighting in_
+  Connect-Pins $setFighting false_ $setStill in_
+  $from=$setStill;$pin='true_'
+  foreach($k in 1,2,3){if(!($m -band (1 -shl $k))){
+    $away=New-Branch $isPlayer[$k] resultPin_
+    Connect-Pins $from $pin $away in_
+    $from=$away;$pin='false_'
+  }}
+  $places=''
+  foreach($place in 0..3){ # in the order of the save slots
+    $k=0,1,3,2 | Select-Object -Index $place
+    $who=if($m -band (1 -shl $k)){$bank[$k]}else{'-1" type="enum">SAVE_PLAYER_NONE'}
+    $places+='<partySaveBankNumber'+($place+1)+'_ value="'+$who+'</partySaveBankNumber'+($place+1)+'_>'
+  }
+  $change=New-TestNode 'Black.Sequence.Actor.SequenceActionChangeParty' ($isolated+'<isUseRayCheck_ type="bool">False</isUseRayCheck_><UpperExtentOffset type="float">2</UpperExtentOffset><LowerExtentOffset type="float">3</LowerExtentOffset><isSpecifyParty_ type="bool">True</isSpecifyParty_>'+$places+'<isSpecifyGuestParty_ type="bool">False</isSpecifyGuestParty_><partySaveBankNumber5_ value="0" type="enum">SAVE_PLAYER_NOCTIS</partySaveBankNumber5_><isNeedSetUserControlActor_ type="bool">False</isNeedSetUserControlActor_><drawMenu_ type="bool">False</drawMenu_><toReleasePartyOverride_ type="bool">False</toReleasePartyOverride_><joinToBattle_ type="bool">False</joinToBattle_><noRefreshParty_ type="bool">False</noRefreshParty_>')
+  Connect-Pins $from $pin $change in_
+  @{mask=$m;cmp=(New-CommandComparison (999940+$m));enter=$setBattle;from=$from;pin=$pin;change=$change}
 })
 
 # One lane per possible companion. Only one lane loops at a time. Telemetry keeps
@@ -468,6 +497,12 @@ function New-Phase($phase) {
     Connect-Pins $from $pin $isSave in_
     Connect-Pins $isSave true_ $save[1] $save[2]
     $from=$isSave
+  }
+  foreach($party_ in $sets){
+    $isSet=New-Branch $party_.cmp out_
+    Connect-Pins $from $pin $isSet in_
+    Connect-Pins $isSet true_ $party_.enter in_
+    $from=$isSet
   }
   Connect-Pins $active false_ $reject in_
   $guard=New-Guard $k $reject
@@ -583,6 +618,13 @@ foreach($way in $ways){
   if($way.node.isAutoRestartPackage_.InnerText -ne "$(!$way.area)" -or [bool]$way.node.restartPackage_ -ne [bool]$way.area){throw 'Wrong area'}
 }
 Assert-Links $goOnce activateAndClose_ @($goStill)
+if($sets.Count -ne 8){throw 'Wrong parties'}
+foreach($set in $sets){
+  Assert-Links $set.change in_ @($set.from)
+  $node=$actual[[int]$set.change.objectIndex]
+  $names=@(1..4 | ForEach-Object {$node.SelectSingleNode("partySaveBankNumber$($_)_").InnerText})
+  if($names[0] -ne 'SAVE_PLAYER_NOCTIS' -or @($names -ne 'SAVE_PLAYER_NONE').Count -ne [Convert]::ToString($set.mask,2).Replace('0','').Length){throw 'Wrong party'}
+}
 Assert-Links $goStill in_ @($goFighting)
 foreach($k in 0..3){
   $lane=$lanes[$k];$take=$takes[$k]

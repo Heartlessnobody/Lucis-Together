@@ -97,13 +97,26 @@ The joining player can choose **Join a friend** at the game's main menu, before 
 
 This follows the game's own scripts and passes the tests here, but **it has not run in the real game yet**. `Mode=go` checks it on one PC.
 
+## Keeping both players in the story
+
+The story often sends companions away, for example in a solo chapter. `KeepParty=1` in both players' ini files brings the missing one back. It is **off by default and has not run in the real game yet**.
+
+- **How the game does it.** Its scripts set the party with `SequenceActionChangeParty`. No area setting that forbids companions was found in them, but code inside the game could still refuse.
+- **How the mod does it.** Commands 999940 plus one bit per member (1 Noctis, 2 Gladiolus, 4 Prompto, 8 Ignis) run the same action with the settings the game uses when it returns the party to Gralea. Noctis is always in, and the script refuses to remove the character being played. It does nothing in battle or during a character change. Feature bit 512 says the script has these commands.
+- **When.** Only while your friend is connected, and after someone has been missing for 5 seconds. Only the two players' characters are added. If the game removes them again, the DLL tries three times and then says that the story keeps them out.
+- **Afterwards.** Leaving the session puts the story's party back. If the story has set the party itself since, that stays. Closing the game, or leaving while a menu or battle is open, does not put it back.
+- **Saves.** An autosave made while the party is changed may hold the changed party. This is not known yet, so use spare saves.
+- Each PC changes only its own party. The story itself is not shared by this.
+
+`Mode=party` checks it on one PC.
+
 ## Settings
 
 Normal play needs no settings. For tests, put `LucisTogether.ini` beside the DLL:
 
 ```ini
 [LucisTogether]
-Mode=lobby            ; lobby (default), probe, demo, moves, roam, swap, leave, go, smooth, all, short, host, join or off
+Mode=lobby            ; lobby (default), probe, demo, moves, roam, swap, leave, go, party, smooth, all, short, host, join or off
 Address=192.168.1.20  ; host mode only: this PC's private address
 Invite=               ; join mode: the host's LT9 code
 SecondCopy=0          ; 1 allows two games on one PC and offers 127.0.0.1
@@ -114,6 +127,7 @@ Menus=0               ; 1 links the co-op menu mod, still in testing
 Key=F10               ; the key that opens the co-op menu, F1 to F12. The game's defaults leave F2, F3 and F9 to F12 free, and Steam uses F12
 Jumps=1               ; 0 stops the companion from copying jumps
 Turns=1               ; 0 stops the companion from copying turns on the spot
+KeepParty=0           ; 1 brings both players' characters back when the story sends them away. Not proven yet
 Trace=0               ; 1 logs every update, with the way the companion faces if the mod is 2.0
 ```
 
@@ -124,6 +138,7 @@ Trace=0               ; 1 logs every update, with the way the companion faces if
 - `swap` needs mod 2.0. It plays each party member in turn and walks the other three a few steps with each. No network or second player.
 - `leave` checks that a changed character still answers the keys outside an outpost. Each time you load a save, it becomes Gladiolus in the next way: the game's switch, the full change, and the direct change. Hold W and walk out. It logs where he stops or that he got 120 units away. With the 1.9.1 mod it checks that mod's join instead.
 - `go` checks the trip to a friend with one PC. Load a save in the open world. It goes to three places that FFXV itself returns players to: one, one in another area, and one back in Leide. Then it becomes Gladiolus. For each trip it logs how long the loading took and how far from the target the player arrived. It ends at `GO DONE`.
+- `party` needs a mod with the party commands, and no second player. With a full party it takes Gladiolus out and back, then all three, and walks him a few steps. Where the story has fewer, it brings everyone in, walks Gladiolus, and puts the story's party back. It ends at `PARTY DONE`. Don't save during it.
 - `short` is the last check before a release, in one load. It makes two character changes, with Noctis following and turning on the spot. Then the tester holds W and walks out of the outpost as Gladiolus. If the game puts Noctis back, the log says so, and whether the mod got Gladiolus back and by which way. It ends at `SHORT DONE`.
 - `all` runs `swap`, `smooth`, `moves` and `roam` one after the other, so one launch of the game answers everything.
 - `smooth` walks Gladio at four speeds behind a made-up second player with uneven arrivals. It logs how even each leg was, and how his position moved between frames. It needs no network and no second player.

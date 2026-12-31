@@ -71,6 +71,7 @@ public:
             say(t, "You are with your friend. Your game doesn't save here"); end(); return false;
         }
         if (ticks_ < Settle) return false;                 // let the save settle first
+        if (s.able && s.live && s.mine == Where::Elsewhere && s.theirs == Where::Elsewhere && gap(s.me, s.friend_) <= Far) { end(); return false; } // together in a story area already
         if (const char* no = refusal(s)) {
             if (!s.able) { end(); return false; }          // the older mod: alpha 5's way of joining
             if (!s.live) return false;

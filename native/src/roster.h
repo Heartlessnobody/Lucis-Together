@@ -17,7 +17,7 @@ public:
     enum { Noctis, Gladio, Prompto, Ignis, Unknown = -1 };
     static constexpr float Ask = 999900, Force = 999905, Lane = 999910, Event = 999915, Both = 999920; // inbox commands, plus a player number
     static const char* name(int c) { static const char* n[] = {"Noctis", "Gladiolus", "Prompto", "Ignis"}; return c >= 0 && c < 4 ? n[c] : "nobody"; }
-    static bool control(float y) { return y >= Ask && y < 999930; }
+    static bool control(float y) { return y >= Ask && y < 999960; }
     enum Way { Switch, Request, Direct, Full };
 private:
     static constexpr int Tries = 4;

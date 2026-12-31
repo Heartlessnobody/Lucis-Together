@@ -87,6 +87,7 @@ Use a spare save, back up your saves, and never save during a test. Keep `LiveTe
 | `probe` | 100 round trips to the script, with no movement |
 | `demo` | Gladiolus walks a small circle |
 | `moves` | Turns, walks and jumps, with a result for each step |
+| `party` | Takes party members out and brings them back |
 | `smooth` | Checks for even walking at several speeds |
 | `lobby` | The normal co-op menu |
 
