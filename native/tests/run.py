@@ -303,7 +303,7 @@ def lobby(new=()): # new: mod 2.0, and the characters are picked by clicking
 
 def story():
     """The joiner plays from a copy of the host's save, in a folder of its own. Two screens, two user folders, a stand-in Steam and Flagrum."""
-    A, B, C = ':76', ':77', ':78'; ID = '76561197960265729'; screens = [subprocess.Popen(['Xvfb', d, '-screen', '0', '1400x800x24'], stderr=subprocess.DEVNULL) for d in (A, B)]
+    A, B, C, D = ':76', ':77', ':78', ':79'; ID = '76561197960265729'; screens = [subprocess.Popen(['Xvfb', d, '-screen', '0', '1400x800x24'], stderr=subprocess.DEVNULL) for d in (A, B)]
     def x(d, *a): subprocess.run(['xdotool', *map(str, a)], env={'DISPLAY': d, 'PATH': os.environ['PATH']}, check=True, stdout=subprocess.DEVNULL)
     def click(d, px, py): x(d, 'mousemove', px, py); time.sleep(.2); x(d, 'click', 1); time.sleep(.3)
     def shot(d, name): subprocess.run(['import', '-display', d, '-window', 'root', os.path.join(out, name + '.png')], check=False)
@@ -315,7 +315,7 @@ def story():
             time.sleep(.2)
         return False
     def tree(top): return {os.path.relpath(os.path.join(d, f), top): (open(os.path.join(d, f), 'rb').read(), os.stat(os.path.join(d, f)).st_mtime_ns) for d, _, fs in os.walk(top) for f in fs}
-    def player(name, display, saves, args, steam=None, cloud=False, mode='lobby', again=''): # steam: what Steam Cloud keeps on this PC
+    def player(name, display, saves, args, steam=None, cloud=False, mode='lobby', again='', busy=False): # steam: what Steam Cloud keeps on this PC
         base = os.path.join(tmp, 'story-' + name); home = base + '/home'; g = base + '/game'; os.makedirs(g + '/flagrum/runtimes/native')
         gp = home + '/Documents/My Games/FINAL FANTASY XV/Steam/%s/savestorage/gameplay' % ID
         for i, (data, age) in enumerate(saves):
@@ -325,18 +325,20 @@ def story():
         for f in ('ffxv_s.exe', 'dinput8.dll', 'steam_api64.dll'): shutil.copy(os.path.join(out, f), g)
         shutil.copy(out + '/Flagrum.exe', g + '/flagrum'); shutil.copy(out + '/steam_api64.dll', g + '/flagrum/Drautos.dll')
         open(g + '/LucisTogether.ini', 'w').write('[LucisTogether]\nCheckGame=0\nSecondCopy=1\nName=%s\nMode=%s\n' % (name.capitalize(), mode))
-        win = lambda p: 'Z:' + p.replace('/', '\\'); e = dict(env, DISPLAY=A if display == C else display, WINEPREFIX=tmp + '/wine' + display[1:], LT_TEST_GAME=win(g), LT_TEST_ARGS='--story 1 --autosave 1 --seconds 45 --walk 0 ' + (again or '--title 9 --window 720') + ' --mod2 1 --features 379 --at-x 21830 --at-z 13550')
+        win = lambda p: 'Z:' + p.replace('/', '\\'); e = dict(env, DISPLAY=A if display in (C, D) else display, WINEPREFIX=tmp + '/wine' + display[1:], LT_TEST_GAME=win(g), LT_TEST_ARGS=(again or '--title 9 --window 720') + ' --story 1 --autosave 1 --seconds 45 --walk 0 --mod2 1 --features 379 --at-x 21830 --at-z 13550')
         if cloud: e['LT_TEST_CLOUD'] = '1'
+        e['LT_TEST_OWN'] = win(rp + '/gameplay0.save')
+        if busy: e['LT_TEST_BUSY'] = win(gp + '/slot0/gameplay0.save')
         subprocess.run(['wine', 'reg', 'add', 'HKCU\\Software\\Valve\\Steam', '/v', 'SteamPath', '/d', win(home + '/Steam').replace('\\', '/'), '/f'], env=e, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         subprocess.Popen(['wine', 'cmd', '/c', 'set USERPROFILE=%s&& ffxv_s.exe --story 1 --walk 0 --mod2 1 --features 379 %s > out.txt' % (win(home), args)], cwd=g, env=e, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return base, home, g
     rng = random.Random(3); theirs = b'HOSTNEW ' + rng.randbytes(3000001); mine = b'MYOWN ' + rng.randbytes(50000)
     try:
-        for d in (A[1:], B[1:], C[1:]): subprocess.run(['cp', '-a', os.environ['HOME'] + '/.wine', tmp + '/wine' + d], check=True)
+        for d in (A[1:], B[1:], C[1:], D[1:]): subprocess.run(['cp', '-a', os.environ['HOME'] + '/.wine', tmp + '/wine' + d], check=True)
         time.sleep(1); screens += [subprocess.Popen(['openbox', '--sm-disable'], env=dict(env, DISPLAY=d), stderr=subprocess.DEVNULL) for d in (A, B)]
         h, hh, hg = player('nyx', A, [(b'HOSTOLD ' + rng.randbytes(90000), 9000), (b'HOSTOLD2' + rng.randbytes(90000), 700)], '--window 720 --seconds 95 --at-x 21830 --at-z 13550', (theirs, 600))
         j, jh, jg = player('crowe', B, [(mine, 500), (b'MYSECOND' + rng.randbytes(40000), 5)], '--window 720 --title 100 --seconds 5', (b'MYCLOUD ' + rng.randbytes(20000), 400))
-        s, sh, sg = player('solo', C, [(mine, 500)], '--title 60 --seconds 3', mode='story', again='--title 3'); alone = tree(sh) # one PC, with the player's own save
+        s, sh, sg = player('solo', C, [(mine, 500)], '--title 60 --seconds 3', mode='story', again='--title 3', steam=(b'MYCLOUD ' + rng.randbytes(20000), 900)); u, uh, ug = player('busy', D, [(mine, 500)], '--title 60 --seconds 3', mode='story', again='--title 3 --autosave 0', busy=True); alone, unheld = tree(sh), tree(uh) # one PC, with the player's own save
         before, hosts = tree(jh), tree(hh); time.sleep(6)
         for d in (A, B): x(d, 'mousemove', 60, 650, 'click', 1)
         check(until(hg + '/out.txt', 'LOBBY open') and until(jg + '/out.txt', 'LOBBY open'), 'story: both menus open')
@@ -351,22 +353,27 @@ def story():
         check(until(jg + '/out2.txt', 'SLOT0 HOSTNEW', 15), "story: FFXV opens again with the host's save in the first slot"); again = read(jg + '/out2.txt')
         check('MYOWN' not in again and 'SLOT2 AUTOSAVE' in again, 'story: the player\'s own saves cannot be seen from there')
         check(until(jg + '/LucisTogether.log', 'STORY: playing from the co-op folder') and until(jg + '/LucisTogether.log', 'Live script found', 30), 'story: joins the same session again by itself'); shot(B, 'story-playing'); time.sleep(8)
-        check('Peer live' in read(jg + '/LucisTogether.log') and 'OWN SAVES CHANGED' not in read(jg + '/LucisTogether.log') and 'watching 3 of' in read(jg + '/LucisTogether.log'), 'story: linked, and the own saves are watched')
+        check('Peer live' in read(jg + '/LucisTogether.log') and 'CHANGED' not in read(jg + '/LucisTogether.log') and 'all 4 own files' in read(jg + '/LucisTogether.log'), 'story: linked, and the own files have their old content'); check('OWN FILE safe' in again, 'story: no program can write, delete or rename an own file, not even Steam\'s copy')
         coop = tree(jh + '/LucisTogether'); after = {k: v for k, v in tree(jh).items() if not k.startswith('LucisTogether/')}; pre = 'Documents/My Games/FINAL FANTASY XV/Steam/%s/savestorage/' % ID
         check(after == before and tree(hh) == hosts, 'story: no file of either player changed, not even its time')
         check(coop[pre + 'gameplay/slot0/gameplay0.save'][0] == theirs and coop[pre + 'KeyConfig.ini'][0] == b'crowe' and not any(k.endswith('.part') for k in coop), "story: the copy is exact, and the player's own keys are kept")
         backup = {k.split('savestorage/')[1]: v[0] for k, v in coop.items() if k.startswith('your-saves-') and '/savestorage/' in k}; check(backup == {k[len(pre):]: v[0] for k, v in before.items() if k.startswith(pre)} and any('/steam-cloud/gameplay/slot2/' in k and v[0][:7] == b'MYCLOUD' for k, v in coop.items()), 'story: the own saves were backed up first')
         logs = read(jg + '/LucisTogether.log') + read(jg + '/LucisTogether-previous.log') + read(hg + '/LucisTogether.log'); check(code not in logs and code.split('-')[2] not in logs and ID not in logs, 'story: no invite and no Steam number in the logs')
-        check(until(sg + '/LucisTogether.log', 'STORY DONE: PASS', 30) and 'SLOT0 MYOWN' in read(sg + '/out2.txt') and {k: v for k, v in tree(sh).items() if not k.startswith('LucisTogether/')} == alone, 'story: Mode=story: ' + (re.findall('STORY DONE.*', read(sg + '/LucisTogether.log')) or ['nothing'])[0])
+        check(until(sg + '/LucisTogether.log', 'STORY DONE: PASS', 30) and 'SLOT0 MYOWN' in read(sg + '/out2.txt') and {k: v for k, v in tree(sh).items() if not k.startswith('LucisTogether/')} == alone, 'story: one PC: ' + (re.findall('STORY DONE.*', read(sg + '/LucisTogether.log')) or ['nothing'])[0])
+        check('could not be protected' in read(ug + '/LucisTogether.log') and 'SLOT0 MYOWN' in read(ug + '/out2.txt') and {k: v for k, v in tree(uh).items() if not k.startswith('LucisTogether/')} == unheld, 'story: when a save cannot be locked, FFXV starts as usual')
+        check(not os.path.exists(jh + '/LucisTogether/next-start') and not os.path.exists(uh + '/LucisTogether/next-start'), 'story: the co-op folder is for one start only')
+        subprocess.run(['wineserver', '-k'], env=dict(env, WINEPREFIX=tmp + '/wine' + B[1:])); time.sleep(.5); open(jh + '/LucisTogether/next-start', 'w').write('76561197960265729\n\n\n'); os.utime(jh + '/LucisTogether/next-start', (time.time() - 400,) * 2)
+        subprocess.run(['wine', 'cmd', '/c', 'set USERPROFILE=Z:%s&& ffxv_s.exe --story 1 --seconds 1 > out3.txt' % jh.replace('/', '\\')], cwd=jg, env=dict(env, DISPLAY=B, WINEPREFIX=tmp + '/wine' + B[1:]), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+        check('SLOT0 MYOWN' in read(jg + '/out3.txt') and not os.path.exists(jh + '/LucisTogether/next-start'), 'story: the next start opens the own saves, in spite of an old request')
         # Steam Cloud on: refused before anything is asked or written.
         subprocess.run(['wineserver', '-k'], env=dict(env, WINEPREFIX=tmp + '/wine' + B[1:])); time.sleep(1)
         c, ch, cg = player('libertus', B, [(mine, 500)], '--window 720 --title 60 --seconds 3', (mine, 90), cloud=True); before = tree(ch); time.sleep(5); x(B, 'mousemove', 60, 650, 'click', 1); until(cg + '/out.txt', 'LOBBY open')
         click(B, 200, 218); x(B, 'type', code); time.sleep(.3); click(B, 200, 187)
         check(until(cg + '/LucisTogether.log', 'Turn off Steam Cloud', 15), 'story: refused while Steam Cloud is on'); time.sleep(.6); shot(B, 'story-cloud'); check('asked the host' not in read(cg + '/LucisTogether.log') and tree(ch) == before, 'story: and nothing was asked or written')
     finally:
-        for d in (A[1:], B[1:], C[1:]): subprocess.run(['wineserver', '-k'], env=dict(env, WINEPREFIX=tmp + '/wine' + d), check=False)
+        for d in (A[1:], B[1:], C[1:], D[1:]): subprocess.run(['wineserver', '-k'], env=dict(env, WINEPREFIX=tmp + '/wine' + d), check=False)
         for s in screens: s.terminate()
-        for d in (A[1:], B[1:], C[1:]): shutil.rmtree(tmp + '/wine' + d, ignore_errors=True)
+        for d in (A[1:], B[1:], C[1:], D[1:]): shutil.rmtree(tmp + '/wine' + d, ignore_errors=True)
 
 def menus():
     """The co-op entry inside the game's own menus, on a third screen."""

@@ -59,6 +59,7 @@ DWORD WINAPI menuThread(void*) { SetThreadPriority(GetCurrentThread(), THREAD_PR
 // keeps to the co-op folder, and leaves the player's own saves alone.
 void storyTest() {
     using namespace lt;
+    if (const char* t = story.trouble()) { log("STOP: %s", t); return; }
     if (!story.on()) {
         for (int i = 0; i < 120 && Story::cloud() < 0; i++) Sleep(1000);
         Sleep(20000);                                      // let the main menu come up
@@ -75,8 +76,8 @@ void storyTest() {
     for (int i = 0; ; i++) {
         Sleep(1000); const bool bad = story.changed(int64_t(GetTickCount64()));
         if (i % 10 == 9) log("STORY: %d files in the co-op folder were written since the start", story.touched());
-        if (bad) { log("STORY DONE: FAIL, one of your own saves changed"); return; }
-        if (bridge.passed()) { Sleep(15000); const bool late = story.changed(int64_t(GetTickCount64())); log("STORY DONE: %s, the save loaded, %d co-op files written, own saves %s", late ? "FAIL" : "PASS", story.touched(), late ? "CHANGED" : "unchanged"); return; }
+        if (bad) { log("STORY DONE: FAIL, your own files changed"); return; }
+        if (bridge.passed() && story.same() >= 0) { Sleep(15000); const bool late = story.changed(int64_t(GetTickCount64())); log("STORY DONE: %s, a save loaded and FFXV wrote %d files in the co-op folder. %d own files, here and in Steam's copy, compared by content with just before the restart: %s", late ? "FAIL" : !story.touched() ? "UNCLEAR" : "PASS", story.touched(), story.held(), late ? "CHANGED" : "no difference, none added"); return; }
     }
 }
 
@@ -92,7 +93,7 @@ DWORD WINAPI work(void*) {
     MoveFileExW(path, old, MOVEFILE_REPLACE_EXISTING);
     logFile = _wfopen(path, L"w");
     log("Lucis Together native 2.0-alpha7, protocol LT19, mode %s", mode);
-    story.begin();
+    if (story.on()) { log("STORY: %d own files are locked", story.held()); if (HANDLE t = CreateThread(nullptr, 0, [](void*) -> DWORD { story.compare(); return 0; }, nullptr, 0, nullptr)) CloseHandle(t); }
     const char* problem = "";
     char who[16]; iniText(ini, L"Character", who, sizeof who);
     for (int c = 0; c < 4; c++) if (!_stricmp(who, Roster::name(c))) prefer = c;
@@ -195,6 +196,7 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
     const wchar_t* name = wcsrchr(exe, L'\\');
     if (!GetModuleFileNameW(self, folder, MAX_PATH) || !name || _wcsicmp(name + 1, L"ffxv_s.exe")) return TRUE;
     if (wchar_t* slash = wcsrchr(folder, L'\\')) slash[1] = 0;
+    lt::story.begin();                                         // before the game asks where its saves are
     if (HANDLE t = CreateThread(nullptr, 0, work, nullptr, 0, nullptr)) CloseHandle(t);
     return TRUE;
 }

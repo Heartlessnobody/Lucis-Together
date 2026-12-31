@@ -108,7 +108,8 @@ YOU BOTH NEED
      and joins by itself. At the main menu choose Load and pick the first
      slot. That is the host's save. A second loading screen may take you to
      the host, and your game switches to Gladio by itself. Stay out of
-     battle until then. Your own saves are not open, and are not changed.
+     battle until then. Your own saves are locked until FFXV closes.
+     If the list shows more than one save, stop and tell Josh.
      To catch up with the host's story later, choose Newest save in the
      co-op menu, go to the main menu and load the first slot again.
      If you had a save loaded already and are far from the host, press F10

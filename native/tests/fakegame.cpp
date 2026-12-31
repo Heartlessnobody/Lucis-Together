@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <xmmintrin.h>
 
 extern "C" HRESULT WINAPI DirectInput8Create(HINSTANCE, DWORD, REFIID, LPVOID*, IUnknown*);
@@ -89,6 +90,10 @@ static DWORD WINAPI menuThread(void* opens) { // each menu: closed, first page, 
 
 // The way FFXV finds its saves: below USERPROFILE. Prints the first bytes of each slot, and saves into slot 2 as an autosave would.
 static void story(bool write) {
+    char own[1024]; if (write && GetEnvironmentVariableA("LT_TEST_OWN", own, sizeof own)) { // a program that still knows the player's own file, as Steam does
+        FILE* f = fopen(own, "r+b"); const bool put = f && fputs("DAMAGE", f) >= 0; if (f) fclose(f);
+        printf("OWN FILE %s\n", put || DeleteFileA(own) || MoveFileA(own, (std::string(own) + "x").c_str()) ? "DAMAGED" : "safe");
+    }
     char home[512]{}, at[1024], b[17]{}; GetEnvironmentVariableA("USERPROFILE", home, sizeof home);
     for (int i = 0; i < 3; i++) {
         snprintf(at, sizeof at, "%s\\Documents\\My Games\\FINAL FANTASY XV\\Steam\\76561197960265729\\savestorage\\gameplay\\slot%d", home, i); if (write && i == 2) CreateDirectoryA(at, nullptr);

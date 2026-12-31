@@ -1,13 +1,20 @@
 // Playing in the host's story. The joiner's FFXV starts again with a separate folder for its saves,
 // which holds a copy of the host's. FFXV looks for its saves below the folder that the environment
-// variable USERPROFILE names, so a new value for that one start is all it takes: no hook, no changed
-// code. A start in the usual way knows nothing of it and opens the player's own saves.
+// variable USERPROFILE names. It loads this DLL before its own code runs, so a new value set here, in
+// this process alone, is all it takes: no hook, no changed code, and Flagrum notices nothing.
 //
-// Steam Cloud must be off for FFXV on this PC. With it on, FFXV can take the player's own saves from
-// Steam instead. The mod only reads that setting. It never changes it.
+// A file named next-start asks for this once. It is deleted as it is read and is void after five
+// minutes, so any later start opens the player's own saves.
+//
+// Steam also keeps copies of the saves, outside that folder. So before the game's code runs, every
+// save file of the player is opened here in a way that makes Windows refuse all changes to it, by any
+// program, until this FFXV ends. If one can't be held, this start is an ordinary one. Steam Cloud
+// must be off as well. The mod only reads that setting. It never changes it.
 #pragma once
 #include "share.h"
 #include <windows.h>
+#include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <string>
 #include <utility>
@@ -18,7 +25,7 @@ inline void log(const char* format, ...);
 class Story {
     using Path = std::wstring;
     struct File { Path name; uint64_t size, time; bool operator==(const File& f) const { return name == f.name && size == f.size && time == f.time; } };
-    bool on_ = false, changed_ = false; Path home_; std::vector<File> before_; int64_t looked_ = 0; char invite_[96]{};
+    bool on_ = false, changed_ = false; Path home_, cloud_; uint64_t id_ = 0; std::vector<File> before_; std::vector<HANDLE> held_; int64_t looked_ = 0; char invite_[96]{}; const char* trouble_ = nullptr; std::atomic<int> same_{-1};
 
     static Path variable(const wchar_t* name) { wchar_t b[1024]; const DWORD n = GetEnvironmentVariableW(name, b, 1024); return n && n < 1024 ? Path(b, n) : Path(); }
     static bool folder(const Path& p) { const DWORD a = GetFileAttributesW(p.c_str()); return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY); }
@@ -33,7 +40,7 @@ class Story {
         bool ok = true;
         do {
             const Path name = d.cFileName; if (name == L"." || name == L".." || (d.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT && d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
-            if (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) { if (name != L"snapshot") ok &= list(at + L"\\" + name, each); } // photos are not progress
+            if (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ok &= list(at + L"\\" + name, each);
             else each(File{at + L"\\" + name, uint64_t(d.nFileSizeHigh) << 32 | d.nFileSizeLow, uint64_t(d.ftLastWriteTime.dwHighDateTime) << 32 | d.ftLastWriteTime.dwLowDateTime});
         } while (FindNextFileW(h, &d));
         FindClose(h); return ok;
@@ -56,10 +63,16 @@ class Story {
         Path p = b; for (auto& c : p) if (c == L'/') c = L'\\';
         return p + L"\\userdata\\" + std::to_wstring(uint32_t(id)) + L"\\637650\\remote";
     }
-    std::vector<File> own(uint64_t id) const { // the player's own progress, wherever FFXV keeps it
+    std::vector<File> own(bool* whole = nullptr) const { // all that FFXV keeps for this player: saves, settings and photos, here and in Steam's copy
         std::vector<File> f; const auto add = [&](const File& x) { f.push_back(x); };
-        list(saves(home_, id) + L"\\gameplay", add); list(cloudFolder(id), add); return f;
+        const bool a = list(saves(home_, id_), add), b = !folder(cloud_) || list(cloud_, add); if (whole) *whole = a && b;
+        std::sort(f.begin(), f.end(), [](const File& x, const File& y) { return x.name < y.name; }); return f;
     }
+    static std::string sum(const Path& p) { std::vector<uint8_t> b; uint8_t h[32]; char t[65]{}; if (!read(p, b) || !sha256(b.data(), b.size(), h)) return "?"; for (int i = 0; i < 32; i++) snprintf(t + i * 2, 3, "%02x", h[i]); return t; }
+    static std::string utf8(const Path& p) { std::string t(p.size() * 3 + 1, 0); t.resize(size_t(WideCharToMultiByte(CP_UTF8, 0, p.c_str(), int(p.size()), &t[0], int(t.size()), nullptr, nullptr))); return t; }
+    static Path wide(const std::string& t) { Path p(t.size() + 1, 0); p.resize(size_t(MultiByteToWideChar(CP_UTF8, 0, t.c_str(), int(t.size()), &p[0], int(p.size())))); return p; }
+    std::string manifest() const { std::string t; for (const auto& f : own()) t += sum(f.name) + " " + utf8(f.name) + "\n"; return t; }
+    bool find() { if (!id_) id_ = steamId(); if (id_) cloud_ = cloudFolder(id_); return id_ != 0; }
     static bool read(const Path& p, std::vector<uint8_t>& b) {
         FILE* f = _wfopen(p.c_str(), L"rb"); if (!f) return false;
         _fseeki64(f, 0, SEEK_END); const int64_t n = _ftelli64(f); rewind(f); bool ok = n >= 0 && n <= int64_t(Share::Most);
@@ -71,6 +84,14 @@ class Story {
         const bool ok = fwrite(b.data(), 1, b.size(), f) == b.size(); if (fclose(f) || !ok) { DeleteFileW(part.c_str()); return false; }
         return MoveFileExW(part.c_str(), p.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
     }
+    void release() { for (HANDLE h : held_) CloseHandle(h); held_.clear(); }
+    // Others may still read these files. Nobody can write, replace, rename or delete them.
+    bool hold() {
+        bool whole; before_ = own(&whole); if (!whole) return false;
+        for (const auto& f : before_) { const HANDLE h = CreateFileW(f.name.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr); if (h == INVALID_HANDLE_VALUE) { release(); return false; } held_.push_back(h); }
+        if (!(own() == before_)) { release(); return false; }
+        return true;
+    }
     Path root() const { return home_ + L"\\LucisTogether"; }
     static Path flagrum() { // the mod loader is part of Flagrum, so its place tells where Flagrum is
         const HMODULE m = GetModuleHandleW(L"Drautos.dll"); wchar_t b[MAX_PATH]; if (!m || !GetModuleFileNameW(m, b, MAX_PATH)) return Path();
@@ -79,13 +100,22 @@ class Story {
         return Path();
     }
 public:
-    // Before anything else in the process asks. The invite is for one use.
+    // From DllMain, before the game's own code. Uses kernel32 and the C runtime only.
     void begin() {
-        home_ = variable(L"LUCIS_TOGETHER_HOME"); on_ = !home_.empty(); if (!on_) { home_ = variable(L"USERPROFILE"); return; }
-        const Path v = variable(L"LUCIS_TOGETHER_INVITE"); for (size_t i = 0; i < v.size() && i < 95; i++) invite_[i] = char(v[i]);
-        SetEnvironmentVariableW(L"LUCIS_TOGETHER_INVITE", nullptr);
-        if (_wcsicmp(variable(L"USERPROFILE").c_str(), root().c_str())) { log("STORY: the co-op folder is not in use"); on_ = false; }
+        home_ = variable(L"USERPROFILE"); if (home_.empty()) return;
+        const Path at = root() + L"\\next-start"; WIN32_FILE_ATTRIBUTE_DATA d; if (!GetFileAttributesExW(at.c_str(), GetFileExInfoStandard, &d)) return;
+        std::vector<uint8_t> b; const bool ok = read(at, b); if (!DeleteFileW(at.c_str()) || !ok) { trouble_ = "The co-op folder could not be opened, so these are your own saves."; return; } // for one start only
+        FILETIME t; GetSystemTimeAsFileTime(&t); const uint64_t now = uint64_t(t.dwHighDateTime) << 32 | t.dwLowDateTime, made = uint64_t(d.ftLastWriteTime.dwHighDateTime) << 32 | d.ftLastWriteTime.dwLowDateTime;
+        if (now > made + 3000000000ull) return;            // left over from a restart that never came
+        std::string part[3]; int n = 0; for (uint8_t c : b) if (c == '\n') { if (++n == 3) break; } else part[n] += char(c);
+        id_ = strtoull(part[0].c_str(), nullptr, 10); cloud_ = wide(part[1]); snprintf(invite_, sizeof invite_, "%s", part[2].c_str());
+        if (n < 3 || !id_ || !hold()) { trouble_ = "Your own saves could not be protected, so FFXV opened as usual. Close FFXV and join again."; return; }
+        SetEnvironmentVariableW(L"USERPROFILE", root().c_str());
+        if (const HMODULE c = GetModuleHandleW(L"ucrtbase.dll")) if (const auto put = reinterpret_cast<int (*)(const wchar_t*, const wchar_t*)>(reinterpret_cast<void*>(GetProcAddress(c, "_wputenv_s")))) put(L"USERPROFILE", root().c_str()); // the C runtime keeps its own copy
+        on_ = _wcsicmp(variable(L"USERPROFILE").c_str(), root().c_str()) == 0; if (!on_) { release(); trouble_ = "The co-op folder is not in use, so these are your own saves."; }
     }
+    const char* trouble() { const char* t = trouble_; trouble_ = nullptr; return t; }
+    int held() const { return int(held_.size()); }
     bool on() const { return on_; }                         // this FFXV runs from the co-op folder
     const char* invite() const { return invite_; }
     // 1: on. 0: off. -1: not known.
@@ -120,47 +150,52 @@ public:
     }
     // Joiner: puts the host's save in the first slot of the co-op folder. Nothing else there or in the player's own folder changes.
     const char* install(const std::vector<uint8_t>& save) {
-        const uint64_t id = steamId(); if (!id || home_.empty()) return "Steam doesn't answer. Start Steam and try again.";
-        const Path mine = saves(home_, id), to = saves(root(), id); const char* const full = "Windows would not write the co-op folder. Is the disk full?";
+        if (!find() || home_.empty()) return "Steam doesn't answer. Start Steam and try again.";
+        const Path mine = saves(home_, id_), to = saves(root(), id_); const char* const full = "Windows would not write the co-op folder. Is the disk full?";
         if (!make(to + L"\\gameplay\\slot0") || !make(to + L"\\system")) return full;
         for (const wchar_t* f : {L"\\GraphicsConfig.ini", L"\\KeyConfig.ini", L"\\system\\system_data.save", L"\\system\\live_config_data.save"}) CopyFileW((mine + f).c_str(), (to + f).c_str(), TRUE); // the player's own settings, once
         if (!write(to + L"\\gameplay\\slot0\\gameplay0.save", save)) return full;
         log("STORY: the host's save is in the co-op folder, %u bytes", unsigned(save.size())); return nullptr;
     }
     // A copy of the player's own saves, one for each day. Not needed if all goes well.
-    bool backup() const {
-        const uint64_t id = steamId(); SYSTEMTIME t; GetLocalTime(&t); wchar_t day[40]; swprintf(day, 40, L"\\your-saves-%04d-%02d-%02d", t.wYear, t.wMonth, t.wDay);
-        const Path to = root() + day; if (!id) return false; if (folder(to)) return true;
+    bool backup() {
+        const bool known = find(); SYSTEMTIME t; GetLocalTime(&t); wchar_t day[40]; swprintf(day, 40, L"\\your-saves-%04d-%02d-%02d", t.wYear, t.wMonth, t.wDay);
+        const Path to = root() + day; if (!known) return false; if (folder(to)) return true;
         const Path part = to + L"-part"; bool ok = make(part); int n = 0;
-        const Path from[] = {saves(home_, id), cloudFolder(id)}; const wchar_t* const name[] = {L"\\savestorage", L"\\steam-cloud"};
+        const Path from[] = {saves(home_, id_), cloud_}; const wchar_t* const name[] = {L"\\savestorage", L"\\steam-cloud"};
         for (int i = 0; i < 2; i++) if (!from[i].empty()) list(from[i], [&](const File& f) {
             const Path at = part + name[i] + f.name.substr(from[i].size()); ok = ok && make(at.substr(0, at.find_last_of(L'\\'))) && CopyFileW(f.name.c_str(), at.c_str(), FALSE); n++; });
         ok = ok && MoveFileExW(part.c_str(), to.c_str(), 0); log("STORY: %s of %d own files", ok ? "backup" : "NO backup", n); return ok;
     }
-    // Starts Flagrum with the co-op folder and closes this FFXV. Returns only when that fails.
-    const char* restart(const char* invite) const {
-        const Path exe = flagrum(); if (exe.empty()) return "Start FFXV with Flagrum, so that it can open again with the mod.";
-        const std::pair<const wchar_t*, Path> set[] = {{L"USERPROFILE", root()}, {L"LUCIS_TOGETHER_HOME", home_}, {L"LUCIS_TOGETHER_INVITE", Path(invite, invite + strlen(invite))}};
-        const Path was = variable(L"USERPROFILE"); for (const auto& s : set) SetEnvironmentVariableW(s.first, s.second.c_str());
+    // Asks for the co-op folder at the next start, starts Flagrum and closes this FFXV. Returns only when that fails.
+    const char* restart(const char* invite) {
+        const Path exe = flagrum(), next = root() + L"\\next-start"; if (exe.empty()) return "Start FFXV with Flagrum, so that it can open again with the mod.";
+        const auto bytes = [](const std::string& t) { return std::vector<uint8_t>(t.begin(), t.end()); };
+        const std::string all = find() ? manifest() : ""; if (all.empty() || all.find("? ") != std::string::npos) return "Your own saves could not be read, so nothing was changed.";
+        if (!make(root()) || !write(root() + L"\\own-files.txt", bytes(all)) || !write(next, bytes(std::to_string(id_) + "\n" + utf8(cloud_) + "\n" + invite + "\n"))) return "Windows would not write the co-op folder. Is the disk full?";
         STARTUPINFOW si{}; si.cb = sizeof si; PROCESS_INFORMATION p{}; Path line = L"\"" + exe + L"\" --launch"; const Path at = exe.substr(0, exe.find_last_of(L'\\'));
-        const BOOL ok = CreateProcessW(exe.c_str(), &line[0], nullptr, nullptr, FALSE, CREATE_SUSPENDED, nullptr, at.c_str(), &si, &p);
-        if (!ok) { const DWORD e = GetLastError(); log("STORY: Flagrum did not start (%lu)", e); SetEnvironmentVariableW(L"USERPROFILE", was.c_str()); for (int i = 1; i < 3; i++) SetEnvironmentVariableW(set[i].first, nullptr); return "Flagrum did not start. Close FFXV and try again."; }
+        if (!CreateProcessW(exe.c_str(), &line[0], nullptr, nullptr, FALSE, CREATE_SUSPENDED, nullptr, at.c_str(), &si, &p)) { log("STORY: Flagrum did not start (%lu)", GetLastError()); DeleteFileW(next.c_str()); return "Flagrum did not start. Close FFXV and try again."; }
         log("STORY: FFXV closes and starts again from the co-op folder");
         ResumeThread(p.hThread); TerminateProcess(GetCurrentProcess(), 0); // Flagrum refuses while a game runs, so end at once. The main menu has nothing unsaved
         return nullptr;
     }
+    // Compares every file of the player with its content just before the restart. Takes a few seconds, so on a thread of its own.
+    void compare() {
+        std::vector<uint8_t> b; const bool ok = read(root() + L"\\own-files.txt", b) && manifest() == std::string(b.begin(), b.end());
+        same_ = ok; log(ok ? "STORY: all %d own files (saves, system data, settings, photos, Steam's copy) have the content they had before the restart, and are locked" : "STORY: SOME OF THE PLAYER'S %d OWN FILES DIFFER from before the restart", held());
+    }
+    int same() const { return same_; }                     // 1: equal. 0: not. -1: not compared yet
     // How many files the game has written in the co-op folder since it started.
     int touched() const {
         FILETIME made, x; GetProcessTimes(GetCurrentProcess(), &made, &x, &x, &x); const uint64_t from = uint64_t(made.dwHighDateTime) << 32 | made.dwLowDateTime; int n = 0;
-        list(saves(root(), steamId()), [&](const File& f) { n += f.time > from; }); return n;
+        list(saves(root(), id_), [&](const File& f) { n += f.time > from; }); return n;
     }
-    // While playing from the co-op folder: have the player's own saves changed? They must not.
+    // While playing from the co-op folder: is there a new file among the player's own, or any other difference? The locks should prevent all but the first.
     bool changed(int64_t now) {
         if (!on_ || changed_ || (looked_ && now - looked_ < 10000)) return changed_;
-        const uint64_t id = steamId(); if (!id) return false;
-        auto f = own(id); if (!looked_) { before_ = std::move(f); log("STORY: watching %d of the player's own files", int(before_.size())); }
-        else if (!(f == before_)) { changed_ = true; log("STORY: ONE OF THE PLAYER'S OWN SAVES CHANGED"); }
-        looked_ = now; return changed_;
+        looked_ = now; changed_ = same_ == 0 || !(own() == before_);
+        if (changed_) log("STORY: SOMETHING CHANGED OR WAS ADDED AMONG THE PLAYER'S OWN FILES");
+        return changed_;
     }
 };
 inline Story story;
