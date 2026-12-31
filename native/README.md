@@ -76,6 +76,8 @@ Mod 2.0 has four ways to change character. The DLL tries them in this order and 
 3. **Game switch.** The script event `WS_BUDDY_CHANGE_PLAYER`, which one of the game's quests uses. The game accepts it and puts Noctis back 1.4 s later, even with the game's own player changes locked. Seen twice.
 4. **Full change.** The direct change, then the same event. It did nothing in the same two tests.
 
+The mod leaves the game's own on/off setting for character changes alone. FFXV's story scripts turn it off for parts of most chapters. Alpha 6 and earlier turned it on whenever the player went back to Noctis, and off for everyone else, which did not stop the game switch from being undone.
+
 If the game undoes three changes in a row, the DLL gives up and says so. `Way=` in the settings (or `LiveTest.ps1 -Way party`) allows only one way, for tests.
 
 ## Playing far apart

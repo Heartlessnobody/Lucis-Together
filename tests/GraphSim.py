@@ -34,7 +34,7 @@ class Sim:
         self.slots = {i: (0., 0., 0., 0.) for i, k in self.kind.items() if k == 'SequenceVariableVector' and i >= 1155}
         self.closed = {i: self.text(i, 'closed_') == 'True' for i, k in self.kind.items() if k == 'SequenceActionGate' and i >= 1155}
         self.party = {k: [100. + 10 * k, 73., 200. + 10 * k] for k in range(4)}
-        self.player = 0; self.battle = False; self.pending = False; self.changing = False; self.seen = set(); self.locked = False; self.current = 0; self.request_works = request_works
+        self.player = 0; self.battle = False; self.pending = False; self.changing = False; self.seen = set(); self.current = 0; self.request_works = request_works
         self.now = 0.; self.queue = []; self.count = itertools.count(); self.log = []; self.held = set(); self.steps = 0
         begin = [i for i, k in self.kind.items() if k == 'SequenceEventPlayerStarted' and i >= 1155]
         assert len(begin) == 1
@@ -106,7 +106,6 @@ class Sim:
         self.log.append((self.now, 'event', who))
         if who in (1, 3): assert 'PLAYER_CHANGE_TUTORIAL_' + 'GPI'[who - 1] in self.seen, 'the tips would pause the game'
         if who == self.current: return
-        assert self.locked == (who != 0), 'the game would put Noctis back'
         self.changing = True
         def done(): self.player = self.current = who; self.changing = False
         self.later(3, done)
@@ -135,8 +134,6 @@ class Sim:
             assert self.text(i, 'label_') == 'PLAYER_CHANGE_CHANGING' and self.text(i, 'operater_') == 'EQUAL' and self.text(i, 'value_') == '0'
             self.fire(i, 'false_' if self.changing else 'true_')
         elif k == 'SequenceRemoteEventRequest': self.event(i)
-        elif k == 'SequenceActionSetPlayerChange':
-            assert pin == 'inPin_' and self.text(i, 'layer_') == 'PLAYER_CHANGE_LAYER_LEVEL'; self.locked = self.text(i, 'isEnable_') != 'True'; self.fire(i, 'outPin_')
         elif k == 'SequenceActionControlSetGameFlagFixId':
             assert self.text(i, 'value_') == '1'; label = self.nodes[i].find('label_'); self.seen.add(label.text)
             assert any(e.findtext('label_') == label.text and e.find('label_').get('fixid') == label.get('fixid') for n, e in self.nodes.items() if n < 1155 and e.find('label_') is not None), 'unknown flag'
@@ -230,14 +227,14 @@ def main(path):
     for k in (1, 3, 2, 0):
         t = s.now; s.send(0, 999915 + k); s.step(); s.send(0, 999915 + (k + 1) % 4); s.step(); assert s.since(t) and [x for x in s.since(t) if x[0] != 'free'] == [('event', k)]
         s.run(3); assert s.status()[1] == k
-    for k in (2, 0, 1): t = s.now; s.send(0, 999920 + k); s.step(); assert [x for x in s.since(t) if x[0] != 'free'] == [('direct', k), ('event', k)]; s.run(4); assert s.status()[1] == k and s.locked == (k != 0)
+    for k in (2, 0, 1): t = s.now; s.send(0, 999920 + k); s.step(); assert [x for x in s.since(t) if x[0] != 'free'] == [('direct', k), ('event', k)]; s.run(4); assert s.status()[1] == k
     s.send(0, 999915); s.run(4); s.battle = True; t = s.now; s.send(0, 999916); s.step(); s.battle = False; del s.party[1]; s.send(0, 999916); s.step(); s.send(0, 999915); s.step(); s.send(0, 999921); s.step(); s.send(0, 999920); s.step()
     assert not [x for x in s.since(t) if x[0] != 'free']; print("PASS the event starts the game's own switch once, never in battle, during a switch or for someone missing")
     # The party change: all four stay, and the new character leads.
     s = Sim(path); s.run(5.05)
     for k in (1, 3, 2, 0):
         t = s.now; s.send(0, 999930 + k); s.step(); s.send(0, 999930 + (k + 1) % 4); s.step(); assert [x for x in s.since(t) if x[0] != 'free'] == [('group', k), ('lead', k)], s.since(t)
-        s.run(2); assert s.status()[:2] == ([0, 1, 2, 3], k) and s.locked == (k != 0)
+        s.run(2); assert s.status()[:2] == ([0, 1, 2, 3], k)
     t = s.now; s.battle = True; s.send(0, 999931); s.step(); s.battle = False; del s.party[2]; s.send(0, 999931); s.step(); s.send(0, 999932); s.step()
     assert not [x for x in s.since(t) if x[0] != 'free']; print('PASS the party change keeps all four, and never runs in battle or without a full party')
     # Refusals.
