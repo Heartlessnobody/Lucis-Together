@@ -24,8 +24,8 @@ YOU BOTH NEED
   a. Close FFXV.
   b. Open Documents > My Games. Copy the whole FINAL FANTASY XV folder to
      your desktop.
-  To restore it later: close FFXV, delete the FINAL FANTASY XV folder in
-  My Games and put your copy back. If Steam asks which saves to keep,
+  To restore it later: close FFXV, rename the FINAL FANTASY XV folder in
+  My Games to OLD, and copy yours back in its place. If Steam asks which saves to keep,
   choose the ones on this PC.
 
 
