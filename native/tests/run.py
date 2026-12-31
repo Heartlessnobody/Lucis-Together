@@ -278,6 +278,7 @@ def menus():
         check(until('LOBBY open', 2, 5), 'menus: a click on the entry opens the lobby')
         check(until('STOLE', 1, 12), 'menus: the game takes the keyboard'); time.sleep(.6); x('key', 'Down'); time.sleep(.3); x('key', OPEN)
         check(until('LOBBY closed', 2, 4) and 'GAMEKEY 40' not in g.sofar(), 'menus: the lobby takes it back, so no key reaches the game'); g.done()
+        check('Game menu: main, game paused' in g.log and 'Game menu: main, game running' in g.log and 'Game menu: Esc, game running' in g.log, 'menus: the log tells whether the game runs behind each menu')
         check(not g.end['violations'] and 'COOP' not in g.text, 'menus: nothing written without a session')
     finally:
         for s in screens: s.terminate()

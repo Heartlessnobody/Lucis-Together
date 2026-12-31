@@ -1,5 +1,6 @@
-// Talks to the co-op menu mod (LT-CoopMenus). While the game's main menu or Esc
-// menu is open, its script writes a tagged vector ten times a second. The mod
+// Talks to the co-op menu mod (LT-CoopMenus). While the game's main menu, map or
+// Esc menu is open, its script writes a tagged vector ten times a second: x is 1 on
+// the first page, y is 1 while the game is paused, and z counts the writes. The mod
 // also keeps a vector that says whether a session runs: the menus pause the game
 // only while its x is 0. Without the mod nothing is found and nothing is written.
 #pragma once
@@ -8,21 +9,21 @@
 namespace lt {
 class Menus {
 public:
-    enum Kind { Nothing, Main, Esc };
+    enum Kind { Nothing, Main, Esc, Map };
 private:
-    static constexpr float TagMain = 7643517, TagEsc = 7643617, TagSession = 7743629;
+    static constexpr float TagMain = 7643517, TagEsc = 7643617, TagMap = 7643717, TagSession = 7743629;
     static constexpr int MaxSpots = 256, Stale = 500, MaxScans = 6;
     static constexpr size_t Chunk = 256 * 1024;
     struct Spot { uint8_t* at; float tag; float w; int64_t changed; int flips; };
     // In the image's data section, which the scan leaves out. See Bridge.
     alignas(16) uint8_t buffer_[Chunk + 16]; Spot spots_[MaxSpots]; int count_;
-    std::atomic<bool> stop_, session_, asked_; std::atomic<int> open_, top_;
+    std::atomic<bool> stop_, session_, asked_; std::atomic<int> open_, top_; bool halted_;
     static int64_t now() { return int64_t(GetTickCount64()); }
 
     static float tagOf(const Vec& v) {
-        if (v.y != 0 || v.z != 0 || (v.x != 0 && v.x != 1)) return 0;
-        for (float t : {TagMain, TagEsc}) if (v.w == t || v.w == t + 1) return t;
-        return v.w == TagSession ? TagSession : 0;
+        if ((v.x != 0 && v.x != 1) || (v.y != 0 && v.y != 1) || !(v.z >= 0 && v.z < 16777216)) return 0;
+        for (float t : {TagMain, TagEsc, TagMap}) if (v.w == t || v.w == t + 1) return t;
+        return v.w == TagSession && v.y == 0 && v.z == 0 ? TagSession : 0;
     }
     void scan() {
         const int64_t begin = now(); static Spot old[MaxSpots]; const int had = count_; std::memcpy(old, spots_, sizeof old); count_ = 0;
@@ -41,8 +42,8 @@ private:
         });
         std::memset(buffer_, 0, sizeof buffer_);
         for (int i = 0; i < count_; i++) for (int j = 0; j < had; j++) if (old[j].at == spots_[i].at && old[j].tag == spots_[i].tag) spots_[i] = old[j]; // it has proved itself
-        int n[3]{}; for (int i = 0; i < count_; i++) n[spots_[i].tag == TagMain ? 0 : spots_[i].tag == TagEsc ? 1 : 2]++;
-        log("Menu scan in %lld ms: main=%d esc=%d session=%d", static_cast<long long>(now() - begin), n[0], n[1], n[2]);
+        int n[4]{}; for (int i = 0; i < count_; i++) n[spots_[i].tag == TagMain ? 0 : spots_[i].tag == TagEsc ? 1 : spots_[i].tag == TagMap ? 2 : 3]++;
+        log("Menu scan in %lld ms: main=%d esc=%d map=%d session=%d", static_cast<long long>(now() - begin), n[0], n[1], n[2], n[3]);
     }
     // Changes only a vector that is still exactly the mod's, and only its x.
     static bool put(uint8_t* at, float x) {
@@ -51,18 +52,19 @@ private:
         return lt_copy(&seen, at, 16) && !std::memcmp(&seen, &was, 16) && lt_store12(at, &want) == 1;
     }
     bool sample() { // false when a menu that worked is gone, as after loading a save
-        const float x = session_ ? 1.f : 0.f; int64_t t = now(); int kept = 0, open = Nothing, top = Nothing; bool lost = false, wrote = false;
+        const float x = session_ ? 1.f : 0.f; int64_t t = now(); int kept = 0, open = Nothing, top = Nothing; bool lost = false, wrote = false, halted = false;
         for (int i = 0; i < count_; i++) {
             Spot s = spots_[i]; Vec v;
             if (!lt_copy(&v, s.at, 16) || tagOf(v) != s.tag) { lost |= s.flips > 0; continue; }
             if (s.tag == TagSession) { if (v.x != x) wrote |= put(s.at, x); }
             else {
                 if (v.w != s.w) { s.w = v.w; s.changed = t; s.flips++; }
-                if (s.flips > 1 && t - s.changed < Stale) { open = s.tag == TagMain ? Main : Esc; if (v.x == 1) top = open; } // a stopped loop is a closed menu
+                if (s.flips > 1 && t - s.changed < Stale) { open = s.tag == TagMain ? Main : s.tag == TagEsc ? Esc : Map; halted |= v.y == 1; if (v.x == 1 && open != Map) top = open; } // a stopped loop is a closed menu
             }
             spots_[kept++] = s;
         }
-        count_ = kept; if (open != open_) log("Game menu: %d", open);
+        count_ = kept; if (open != open_ || halted != halted_) log("Game menu: %s%s", open == Main ? "main" : open == Esc ? "Esc" : open == Map ? "map" : "closed", !open ? "" : halted ? ", game paused" : ", game running");
+        halted_ = halted;
         open_ = open; top_ = top; if (wrote) log("Menus keep the game running: %s", x > 0 ? "yes" : "no");
         return !lost;
     }
