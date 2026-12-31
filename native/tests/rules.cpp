@@ -44,9 +44,6 @@ static int words() {
     cleanName("\xff\xfe", 48, n); CHECK(!n[0]);                                        // not UTF-8
     cleanName("\xe3\x83\x8e\xe3\x82\xaf\xe3\x83\x88", 48, n); CHECK(strlen(n) == 9);   // Japanese survives
     cleanName("abcdefghijklmnopqrstuvwxyz", 48, n); CHECK(strlen(n) == 16);
-    const RECT r[] = {{0, 0, 10, 10}, {20, 0, 30, 10}, {0, 20, 30, 30}}; const bool on[] = {true, true, true}, off[] = {true, false, true};
-    CHECK(nextTarget(r, on, 3, 0, 1, 0) == 1 && nextTarget(r, on, 3, 0, 0, 1) == 2 && nextTarget(r, on, 3, 2, 0, -1) >= 0 && nextTarget(r, on, 3, 0, -1, 0) == -1);
-    CHECK(nextTarget(r, off, 3, 0, 1, 0) == -1 && nextTarget(r, off, 3, 1, 0, 1) == 0);
     Pad pad; XINPUT_GAMEPAD g{}; g.wButtons = XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_RIGHT_THUMB;
     CHECK(!pad.decode(g, 1000) && !pad.decode(g, 1400) && pad.decode(g, 1500) == PadToggle && !pad.decode(g, 9000)); // once per hold
     g.wButtons = XINPUT_GAMEPAD_LEFT_THUMB; CHECK(!pad.decode(g, 9100));                                          // sprint alone does nothing

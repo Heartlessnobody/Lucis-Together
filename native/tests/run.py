@@ -129,7 +129,7 @@ def lobby():
     """Two games on two virtual screens, played with a mouse and keyboard only. No ini settings beyond the test flags."""
     screens = [subprocess.Popen(['Xvfb', d, '-screen', '0', '1400x800x24'], stderr=subprocess.DEVNULL) for d in (':71', ':72')]
     def x(d, *a): subprocess.run(['xdotool', *map(str, a)], env={'DISPLAY': d, 'PATH': os.environ['PATH']}, check=True, stdout=subprocess.DEVNULL)
-    def click(d, px, py): x(d, 'mousemove', 300 + px, 129 + py); time.sleep(.2); x(d, 'click', 1); time.sleep(.3)
+    def click(d, px, py): x(d, 'mousemove', px, py); time.sleep(.2); x(d, 'click', 1); time.sleep(.3)
     def shot(d, name): subprocess.run(['import', '-display', d, '-window', 'root', os.path.join(out, name + '.png')], check=False)
     def until(g, text, limit=25):
         end = time.time() + limit
@@ -145,18 +145,18 @@ def lobby():
         time.sleep(6)
         for d in (':71', ':72'): x(d, 'mousemove', 60, 650, 'click', 1) # the virtual desktop does not focus a new window by itself
         check(until(h, 'LOBBY open') and until(j, 'LOBBY open'), 'lobby opens by itself once the game has focus'); time.sleep(.5); shot(':71', 'lobby-start')
-        click(':72', 500, 348); time.sleep(.3); shot(':72', 'lobby-no-invite')
+        click(':72', 200, 141); time.sleep(.3); shot(':72', 'lobby-no-invite'); x(':72', 'key', 'Escape')
         check('Joining' not in open(j.dir + '/LucisTogether.log').read(), 'join without an invite is refused')
-        click(':71', 180, 172); x(':71', 'type', 'Nyx'); click(':72', 180, 172); x(':72', 'type', 'Crowe'); time.sleep(.3)
-        x(':71', 'key', 'Down', 'Down'); x(':71', 'key', 'Return')                  # from the name to Host, with keys only
+        click(':71', 200, 204); x(':71', 'type', 'Nyx'); click(':72', 200, 204); x(':72', 'type', 'Crowe'); time.sleep(.3)
+        x(':71', 'key', 'Return'); x(':71', 'key', 'Up', 'Up', 'Up'); x(':71', 'key', 'Return')                  # from the name to Host, with keys only
         check(until(h, 'INVITE LT9-', 5), 'arrow keys and Enter start a session'); code = re.findall('INVITE (LT9-\\S+)', h.sofar())[-1]
         x(':71', 'key', 'Return'); time.sleep(.3); shot(':71', 'lobby-hosting') # Copy invite has the focus
-        click(':72', 500, 305); x(':72', 'type', 'Join me: ' + code + ' bye'); time.sleep(.3); click(':72', 500, 348)
+        click(':72', 200, 172); x(':72', 'type', 'Join me: ' + code + ' bye'); time.sleep(.3); click(':72', 200, 141)
         check(until(j, 'SWITCHED'), 'an invite with other words around it joins as Gladio'); time.sleep(6); shot(':71', 'lobby-linked')
         x(':72', 'key', 'F8'); time.sleep(.6); shot(':72', 'panel-linked'); x(':72', 'key', 'F8'); time.sleep(.6)
         check(j.sofar().count('LOBBY open') == 2, 'F8 opens and closes the lobby')
-        click(':71', 500, 410); time.sleep(.5); check('Disconnected' not in open(h.dir + '/LucisTogether.log').read(), 'leaving asks for a second press')
-        click(':71', 500, 410); time.sleep(1.5); shot(':71', 'lobby-disconnected'); shot(':72', 'panel-lost')
+        click(':71', 200, 172); time.sleep(.5); shot(':71', 'lobby-leave'); check('Disconnected' not in open(h.dir + '/LucisTogether.log').read(), 'leaving asks for a second press')
+        click(':71', 550, 402); time.sleep(1.5); shot(':71', 'lobby-disconnected'); shot(':72', 'panel-lost')
         saved = open(h.dir + '/LucisTogether.ini', 'rb').read(); check(b'Name=Nyx' in saved.replace(b'\0', b''), 'name is remembered')
         h.done(); j.done(); lh, lj = h.log, j.log
         check('Disconnected' in lh and 'Movement' not in lh and h.end['commands'] > 20 and j.end['commands'] > 20 and 'Peer live' in lj, 'linked through the lobby, then disconnected cleanly')
