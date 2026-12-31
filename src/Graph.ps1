@@ -233,17 +233,25 @@ $echo=New-VectorSlot
 
 # Status vector, tag 6817421. X: feature bits. Y: party members present, one bit
 # each. Z: the controlled member's bit, plus 16 * (1 + the companion's number).
-# Feature bits: 1 = place command, 2 = character swap, 8 = the companion's rotation, tag 6917421.
-$features=59
+# Feature bits: 1 = place command, 2 = character swap, 8 = the companion's rotation, tag 6917421,
+# 64 = the go commands and the save block. 256 is added at run time on the main map (Leide, Duscae and Cleigne).
+$features=123
 $status=New-VectorSlot
+$world=New-VectorSlot
+$map=New-TestNode 'Black.Sequence.Action.WorldMap.SequenceActionGetWorldMapType' $isolated
+$onMap=New-VectorWrite (New-ConstVector 256 0 0) out_ $world
+# A side branch: if this node ever answers nothing, the loops below still run.
+Connect-Pins $wait out_ $map in_
+Connect-Pins $map LUCHIL_ $onMap in_
 $sum=New-VectorSlot
 $bits=@(foreach($k in 0..3){@{party=New-ConstVector 0 (1 -shl $k) 0;player=New-ConstVector 0 0 (1 -shl $k)}})
 function New-StatusReport($phase) {
-  $previous=$null;$first=$null
+  $first=New-VectorWrite (New-SumVector $sum get_ $world get_) outputPin_ $sum
+  $previous=$null
   foreach($k in 0..3){
     foreach($test in @($inParty[$k],$bits[$k].party),@($isPlayer[$k],$bits[$k].player)){
       $branch=New-Branch $test[0] resultPin_
-      if($previous){Connect-Pins $previous.branch false_ $branch in_;Connect-Pins $previous.add out_ $branch in_}else{$first=$branch}
+      if($previous){Connect-Pins $previous.branch false_ $branch in_;Connect-Pins $previous.add out_ $branch in_}else{Connect-Pins $first out_ $branch in_}
       $add=New-VectorWrite (New-SumVector $sum get_ $test[1] out_) outputPin_ $sum
       Connect-Pins $branch true_ $add in_
       $previous=@{branch=$branch;add=$add}
@@ -252,7 +260,7 @@ function New-StatusReport($phase) {
   $publish=New-TaggedWrite $sum $status (6817421+$phase) get_
   Connect-Pins $previous.branch false_ $publish in_
   Connect-Pins $previous.add out_ $publish in_
-  return @{enter=$first;publish=$publish}
+  return @{enter=$first;publish=$publish;first=$first}
 }
 $reports=(New-StatusReport 0),(New-StatusReport 1)
 
@@ -287,7 +295,9 @@ $idleCmp=New-CommandComparison 999998
 # 999900+k requests character k, 999905+k changes to k directly, 999910+k makes
 # k the companion that follows commands. None of them moves an actor.
 $controlLow=New-Threshold 999899 $true
-$controlHigh=New-Threshold 999925 $false
+$controlHigh=New-Threshold 999930 $false
+$guardCmp=New-CommandComparison 999925
+$allowCmp=New-CommandComparison 999926
 $askCmp=@(foreach($k in 0..3){New-CommandComparison (999900+$k)})
 $forceCmp=@(foreach($k in 0..3){New-CommandComparison (999905+$k)})
 $fullCmp=@(foreach($k in 0..3){New-CommandComparison (999920+$k)})
@@ -306,6 +316,56 @@ $stock=$objects.SelectSingleNode("object[@objectIndex='835']")
 if($stock.type -ne 'Black.Sequence.Action.Actor.SequenceActionActorSetTransform'){throw 'Missing transform template'}
 $placeProps=($stock.ChildNodes|Where-Object {$_.LocalName -notin 'in_','out_','actor_','position_','rotation_'}|ForEach-Object {$_.OuterXml}) -join ''
 $placeProps=$placeProps.Replace('isUseRayCheck_ type="bool">False','isUseRayCheck_ type="bool">True').Replace('isForceCreateActor_EvenRayCheckNG_ type="bool">True','isForceCreateActor_EvenRayCheckNG_ type="bool">False')
+
+# Above 1040000 a command reloads the world around this player at an absolute X/Z, as when
+# FFXV returns the party to a dungeon's entrance. This is how a second player gets to the
+# host. The height is Y minus the way's own base. The first way lets the game choose the
+# area to load. The other three name it, in case that choice is wrong.
+# It loads this player's own story state. Saving is blocked first, so that their save stays
+# as it was until they load one again.
+$goCmp=New-Threshold 1040000 $true
+function New-SaveBlock {New-TestNode 'Black.Sequence.Action.Save.SequenceActionForbidAutoSave' ($isolated+'<notForbidFastTravel_ type="bool">False</notForbidFastTravel_><notForbidSaveAnyWhere_ type="bool">False</notForbidSaveAnyWhere_><onlyForbidReturnCamp_ type="bool">False</onlyForbidReturnCamp_><forbidType_ value="0" type="enum">TYPE_DEFAULT</forbidType_>')}
+$block=New-SaveBlock
+$allow=New-SaveBlock
+$goBattle=New-TestNode 'Black.Sequence.Actor.SequenceActionGetBattleMode' ($isolated+'<updateStatusFlag_ type="bool">True</updateStatusFlag_><changeActivate_ type="bool">True</changeActivate_>')
+$goFighting=New-Branch $goBattle bool_
+$goStill=New-TestNode 'Black.Sequence.Control.GameFlag.SequenceActionControlIfGameFlagFixId' '<label_ type="Fixid" fixid="17190020">PLAYER_CHANGE_CHANGING</label_><value_ type="int">0</value_><operater_ value="0" type="enum">EQUAL</operater_>'
+$goOnce=New-ControlGate $false
+$goBlock=New-SaveBlock
+$goSpot=New-VectorSlot
+Connect-Pins $goBattle out_ $goFighting in_
+Connect-Pins $goFighting false_ $goStill in_
+Connect-Pins $goStill true_ $goOnce activateAndClose_
+$fade='<interpMode_ value="2" type="enum">IM_SPLINE</interpMode_><time_ type="float">0.666</time_><color_ type="Color">0,0,0,1</color_><forceAtPause_ type="bool">False</forceAtPause_><fadeSound_ value="0" type="enum">NONE_SOUND_FADE</fadeSound_>'
+$dark=New-TestNode 'Black.Sequence.ScreenEffect.SequenceActionColorFadeOut' ($isolated+$fade)
+$light=New-TestNode 'Black.Sequence.ScreenEffect.SequenceActionColorFadeIn' ($isolated+$fade)
+# The reload removes this script. If it is still here much later, nothing happened: show the game again.
+$goFail=New-Delay 20
+Connect-Pins $goFail out_ $light in_
+Connect-Pins $goFail out_ $goOnce open_
+Connect-Pins $goFail out_ $allow permit_
+$from=$goOnce;$pin='out_'
+$ways=@(foreach($w in @(1180000,'cleigne'),@(1140000,'duscae'),@(1100000,'leide'),@(1060000,'')){
+  $base,$area=$w
+  $isWay=New-Branch (New-Threshold ($base-20000) $true) out_
+  $target=New-SumVector $airVector out_ (New-ConstVector 0 (-$base) 0) out_
+  $named=if($area){'<restartPackage_ type="string">level/world/area_'+$area+'.ebex</restartPackage_>'}else{''}
+  $node=New-TestNode 'Black.Sequence.Action.Level.SequenceActionSetAreaReStart' ($isolated+$named+'<restartPosition_ type="float4">0,0,0,0</restartPosition_><restartFixId_ type="Fixid" /><isUseCampPoint_ type="bool">False</isUseCampPoint_><isUseReturnInfo_ type="bool">False</isUseReturnInfo_><isClearWorldPackage_ type="bool">True</isClearWorldPackage_><isClearUniversalPackage_ type="bool">False</isClearUniversalPackage_><debugSceneLabelFixId_ type="Fixid" /><isAutoRestartPackage_ type="bool">'+(!$area)+'</isAutoRestartPackage_><isSetNewGame_ type="bool">False</isSetNewGame_><isSetNewGamePlus_ type="bool">False</isSetNewGamePlus_><isMobhuntFirstTravel_ type="bool">False</isMobhuntFirstTravel_><isReturnDungeonEntrance_ type="bool">True</isReturnDungeonEntrance_><isReturnFromTutorialToWorld_ type="bool">False</isReturnFromTutorialToWorld_><tutorialFixId0_ type="Fixid" /><tutorialFixId1_ type="Fixid" /><tutorialFixId2_ type="Fixid" /><isSetLoadGameCarnival_ type="bool">False</isSetLoadGameCarnival_>')
+  # Keep the target before the one-shot inbox moves on, then let the screen go dark.
+  $keep=New-VectorWrite $target outputPin_ $goSpot
+  $pause=New-Delay '1.2'
+  Connect-Pins $from $pin $isWay in_
+  $from=$isWay;$pin='false_'
+  Connect-Pins $isWay true_ $keep in_
+  Connect-Pins $keep out_ $goBlock forbid_
+  Connect-Pins $keep out_ $dark in_
+  Connect-Pins $keep out_ $goFail in_
+  Connect-Pins $keep out_ $pause in_
+  Connect-Pins $pause out_ $node in_
+  Connect-Pins $goSpot get_ $node valueRestartPosition_
+  Connect-Pins $rotation vector_ $node valueRestartRotation_
+  @{isWay=$isWay;keep=$keep;pause=$pause;node=$node;area=$area}
+})
 
 # One lane per possible companion. Only one lane loops at a time. Telemetry keeps
 # running while the player changes character.
@@ -370,7 +430,12 @@ function New-Phase($phase) {
   $low=New-Branch $controlLow out_
   $high=New-Branch $controlHigh out_
   $active=New-Branch $cmp out_
-  Connect-Pins $reset out_ $low in_
+  $go=New-Branch $goCmp out_
+  Connect-Pins $reset out_ $go in_
+  Connect-Pins $go true_ $goBattle in_
+  Connect-Pins $go true_ $reject in_
+  Connect-Pins $go true_ $delay in_
+  Connect-Pins $go false_ $low in_
   Connect-Pins $low true_ $high in_
   foreach($plain in @($low,'false_'),@($high,'false_')){
     Connect-Pins $plain[0] $plain[1] $delay in_
@@ -397,6 +462,12 @@ function New-Phase($phase) {
       Connect-Pins $isTake true_ $way[1].enter in_
       $from=$isTake;$pin='false_'
     }
+  }
+  foreach($save in @($guardCmp,$block,'forbid_'),@($allowCmp,$allow,'permit_')){
+    $isSave=New-Branch $save[0] out_
+    Connect-Pins $from $pin $isSave in_
+    Connect-Pins $isSave true_ $save[1] $save[2]
+    $from=$isSave
   }
   Connect-Pins $active false_ $reject in_
   $guard=New-Guard $k $reject
@@ -444,7 +515,7 @@ function New-Phase($phase) {
   Connect-Pins $airGoal get_ $airMove vector_
   Connect-Pins $lift out_ $airMove in_
   Connect-Pins $release out_ $airMove stop_
-  return @{face=$face;place=$place;spot=$spot;put=$put;air=$air;aim=$aim;lift=$lift;airMove=$airMove;faceTurn=$faceTurn;hold=$hold;capture=$capture;turn=$turn;begin=$p;delay=$delay;reset=$reset;ack=$ack;move=$motion;low=$low;high=$high;hops=$hops;active=$active}
+  return @{face=$face;place=$place;spot=$spot;put=$put;air=$air;aim=$aim;lift=$lift;airMove=$airMove;faceTurn=$faceTurn;hold=$hold;capture=$capture;turn=$turn;begin=$p;delay=$delay;reset=$reset;ack=$ack;move=$motion;low=$low;high=$high;go=$go;hops=$hops;active=$active}
 }
 $s1=New-Phase 0
 $s2=New-Phase 1
@@ -501,7 +572,18 @@ function Assert-Links($node,$pin,$targets){
 }
 
 Assert-Links $start out_ @($once)
-Assert-Links $wait out_ @($entries[1][0].alive)
+Assert-Links $wait out_ @($map,$entries[1][0].alive)
+if($ways.Count -ne 4){throw 'Wrong ways to go'}
+foreach($way in $ways){
+  Assert-Links $way.node in_ @($way.pause)
+  Assert-Links $way.pause in_ @($way.keep)
+  Assert-Links $way.keep in_ @($way.isWay)
+  Assert-Links $way.node valueRestartPosition_ @($goSpot)
+  Assert-Links $goBlock forbid_ @($ways.keep)
+  if($way.node.isAutoRestartPackage_.InnerText -ne "$(!$way.area)" -or [bool]$way.node.restartPackage_ -ne [bool]$way.area){throw 'Wrong area'}
+}
+Assert-Links $goOnce activateAndClose_ @($goStill)
+Assert-Links $goStill in_ @($goFighting)
 foreach($k in 0..3){
   $lane=$lanes[$k];$take=$takes[$k]
   Assert-Links $take.request inPin_ @($take.ask.go)
@@ -518,6 +600,7 @@ foreach($k in 0..3){
     $entry=$entries[$k][$i]
     Assert-Links $phase.begin in_ @($entry.seed)
     Assert-Links $phase.delay out_ @($entries[$k][1-$i].alive)
+    Assert-Links $phase.low in_ @($phase.go)
     Assert-Links $phase.active in_ @($phase.low,$phase.high)
     if($phase.hops.Count -ne 3 -or $phase.hops.ContainsKey($k)){throw 'Wrong lane hops'}
     Assert-Links $phase.face in_ @($phase.hold)
@@ -543,5 +626,5 @@ foreach($k in 0..3){
   }
 }
 if($local.inValue_.connections_.reference.relativePath -ne 'actor_'){throw 'Wrong local actor'}
-"PASS four companion lanes, character swap, guarded idle, $($actual.Count-1155) nodes, $($edges/2) links, sibling integrity"
+"PASS four companion lanes, character swap, guarded idle, going to a friend, $($actual.Count-1155) nodes, $($edges/2) links, sibling integrity"
 }finally{$b.Dispose();$c.Dispose()}

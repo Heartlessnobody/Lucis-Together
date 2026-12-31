@@ -17,7 +17,7 @@ public:
     enum { Noctis, Gladio, Prompto, Ignis, Unknown = -1 };
     static constexpr float Ask = 999900, Force = 999905, Lane = 999910, Event = 999915, Both = 999920; // inbox commands, plus a player number
     static const char* name(int c) { static const char* n[] = {"Noctis", "Gladiolus", "Prompto", "Ignis"}; return c >= 0 && c < 4 ? n[c] : "nobody"; }
-    static bool control(float y) { return y >= Ask && y < 999925; }
+    static bool control(float y) { return y >= Ask && y < 999930; }
     enum Way { Switch, Request, Direct, Full };
 private:
     static constexpr int Tries = 4;
@@ -142,6 +142,8 @@ public:
         if (via_ < 0) return false;
         again_ = now + 20000; asked_ = 0; tries_ = 0; moved_ = false; return true;
     }
+    // The game loaded the world again, which gives the player Noctis. Take the wanted character once more.
+    void again(int c, int64_t now) { Guard g(lock_); if (in(c) && c != me_ && !taken(c, now)) { undone_ = 0; via_ = Unknown; aim(c); } }
     bool refreshing() const { Guard g(lock_); return via_ >= 0; }
     void sent(float y, int64_t now) {
         Guard g(lock_);

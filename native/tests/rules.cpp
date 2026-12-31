@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <initializer_list>
+inline void lt::log(const char*, ...) {}
 using namespace lt;
 #define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #x); return 1; } } while (0)
 
@@ -126,14 +127,33 @@ static int words() {
     g.wButtons = XINPUT_GAMEPAD_A; CHECK(pad.decode(g, 9700) == PadGo && !pad.decode(g, 9999));
     return 0;
 }
+// When a joining player is taken to the friend, and when not.
+static int trips() {
+    float me[3] = {21930, 73, 13750}, peer[3] = {12210, 289.77f, 14667}, d[3]; int64_t t = 1000; Travel v;
+    Travel::Seen s{me, peer, true, true, false, false, Where::Map, Where::Map};
+    const auto wait = [&](int n) { for (int i = 0; i < n; i++) { t += 100; if (v.tick(s, t, d)) return true; } return false; };
+    CHECK(!wait(100) && v.offered(s) && !v.pending());        // never by itself
+    v.ask(); s.friendBusy = true; CHECK(!wait(300) && v.note(t)); s.friendBusy = false; s.live = false; CHECK(!wait(300)); s.live = true; CHECK(wait(200));
+    CHECK(d[0] == peer[0] && d[2] == peer[2] && std::fabs(d[1] - 1060000 - 290) < .2f && Travel::onMap(d[0], d[2]));
+    v.sent(d[1], t); CHECK(v.going() && v.moved() && !wait(200)); v.found(); std::memcpy(me, peer, 12); CHECK(wait(20) && d[1] == Travel::Guard && !v.pending() && v.trips() == 1);
+    while (v.guarding()) v.sent(Travel::Guard, t);
+    CHECK(!wait(100) && !v.offered(s));                       // already there
+    CHECK(Travel::base(1, peer) == 1140000); peer[0] = 18107; CHECK(Travel::base(1, peer) == 1180000); peer[0] = 23293; CHECK(Travel::base(1, peer) == 1100000 && Travel::base(0, peer) == 1060000);
+    v.ask(); s.theirs = Where::Elsewhere; CHECK(!v.offered(s) && !wait(50) && v.note(t) && !v.holding() && v.pending()); CHECK(!wait(700) && !v.pending()); // gives up after a minute
+    s.theirs = Where::Unknown; peer[0] = 0; CHECK(!v.offered(s)); peer[0] = 23293; CHECK(v.offered(s)); s.mine = Where::Elsewhere; CHECK(!v.offered(s)); s.mine = Where::Map;
+    v.ask(); int n = 0; for (int i = 0; i < 40; i++) { peer[1] += 1; if (wait(1)) n++; } CHECK(!n); CHECK(wait(120)); // waits for a jumping friend, but not for ever
+    s.able = false; v = Travel{}; v.ask(); CHECK(!wait(40) && !v.pending());
+    return 0;
+}
 // Two real links on this PC: names arrive, forged and replayed messages do not.
 static int names() {
     uint8_t key[16] = {1, 2, 3}, wrong[16] = {9}; static Link host, guest, thief; const uint32_t here = htonl(0x7F000001); Pose p{}; p.ms = 1;
     CHECK(host.open(false, here, key) && guest.open(true, here, key) && thief.open(true, here, wrong));
-    strcpy(host.me.name, "Nyx"); strcpy(guest.me.name, "Crowe\n"); host.me.character = 0; host.me.wants = 2; guest.me.character = 1; guest.me.wants = 9;
+    strcpy(host.me.name, "Nyx"); strcpy(guest.me.name, "Crowe\n"); host.me.character = 0; host.me.wants = 2; guest.me.character = 1; guest.me.wants = 9; host.where = Where::Map; guest.where = Where::Title;
     for (int i = 0; i < 40; i++) { p.ms += 100; guest.exchange(p); thief.exchange(p); Sleep(5); host.exchange(p); Sleep(5); }
     CHECK(host.connected() && host.friendKnown && guest.friendKnown && !thief.friendKnown && !strcmp(guest.other.name, "Nyx") && !strcmp(host.other.name, "Crowe"));
     CHECK(guest.other.character == 0 && guest.other.wants == 2 && host.other.character == 1 && host.other.wants == 255);
+    CHECK(host.friendWhere == Where::Title && guest.friendWhere == Where::Map);
     host.close(); guest.close(); thief.close(); return 0;
 }
 int main(int c, char** v) {
@@ -159,7 +179,7 @@ int main(int c, char** v) {
     CHECK(!decodeInvite("LT8-10.0.0.1-AAAAAAAAAAAAAAAAAAAAAA==", ip, back));
     CHECK(!decodeInvite("LT9-10.0.0.1-AAAA", ip, back));
     CHECK(wrap(181) == -179 && wrap(-181) == 179);
-    if (rosterRules() || words() || names()) return 1;
-    puts("PASS character rules, 3000 random sessions settle, atomic inbox write, fault recovery, invites, wording, names, controller");
+    if (rosterRules() || trips() || words() || names()) return 1;
+    puts("PASS character rules, trips to a friend, 3000 random sessions settle, atomic inbox write, fault recovery, invites, wording, names, controller");
     return 0;
 }

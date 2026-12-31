@@ -5,6 +5,7 @@
 using namespace lt;
 bool lt::beginSession(bool, const char*, const char*, char*, int) { return true; }
 void lt::endSession() {}
+void lt::goToFriend() {}
 static Lobby lobby; static HWND game; static Gdiplus::Bitmap* back; static std::wstring out;
 static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
     if (m != WM_PAINT) return DefWindowProcW(w, m, a, b);
@@ -50,5 +51,10 @@ int wmain(int c, wchar_t** v) {
     a.state = State::NoScript; status.set(a); toggle(); shot(L"11-no-mod");
     toggle(); a.state = State::Off; status.set(a); menus.pretend(Menus::Main); shot(L"12-main-menu-entry");
     a.state = State::Linked; a.live = true; status.set(a); SetCursorPos(h * 200 / 720, h * 346 / 720); menus.pretend(Menus::Esc); shot(L"13-esc-menu-entry");
+    // The second player: at the main menu, then far away, then on the way.
+    menus.pretend(Menus::Nothing); toggle(); pump(300); click(200, 218); click(550, 402); SetWindowTextW(GetDlgItem(window(), 10), L"LT9-192.168.1.20-AAECAwQFBgcICQoLDA0ODw=="); click(200, 187);
+    View j; j.join = true; j.state = State::Title; j.live = true; j.placed = false; j.ack = 215; strcpy(j.friendName, "Josh"); status.set(j); shot(L"15-join-main-menu");
+    j.state = State::Apart; j.placed = j.canGo = true; j.metres = 5200; j.bearing = 40; j.friendCharacter = 0; status.set(j); pump(300); SetCursorPos(h * 200 / 720, h * 187 / 720); shot(L"16-go-to-friend");
+    j.state = State::Travelling; j.canGo = false; status.set(j); shot(L"17-going");
     return 0;
 }

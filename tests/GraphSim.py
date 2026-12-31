@@ -32,7 +32,7 @@ class Sim:
         self.slots = {i: (0., 0., 0., 0.) for i, k in self.kind.items() if k == 'SequenceVariableVector' and i >= 1155}
         self.closed = {i: self.text(i, 'closed_') == 'True' for i, k in self.kind.items() if k == 'SequenceActionGate' and i >= 1155}
         self.party = {k: [100. + 10 * k, 73., 200. + 10 * k] for k in range(4)}
-        self.player = 0; self.battle = False; self.pending = False; self.changing = False; self.seen = set(); self.locked = False; self.current = 0; self.request_works = request_works
+        self.player = 0; self.battle = False; self.pending = False; self.changing = False; self.seen = set(); self.locked = False; self.current = 0; self.request_works = request_works; self.saving = True; self.world = 'LUCHIL_'; self.dark = False
         self.now = 0.; self.queue = []; self.count = itertools.count(); self.log = []; self.held = set(); self.steps = 0
         begin = [i for i, k in self.kind.items() if k == 'SequenceEventPlayerStarted' and i >= 1155]
         assert len(begin) == 1
@@ -156,6 +156,16 @@ class Sim:
             assert pin == 'in_'; who = self.actor(*self.one(i, 'actor_')); to = self.value(*self.one(i, 'position_')); self.value(*self.one(i, 'rotation_'))
             assert who != self.player and who in self.party, 'placed the wrong character'
             self.party[who] = list(to[:3]); self.log.append((self.now, 'place', who, to[:3]))
+        elif k == 'SequenceActionGetWorldMapType': assert pin == 'in_'; self.fire(i, self.world)
+        elif k == 'SequenceActionForbidAutoSave':
+            assert self.text(i, 'notForbidSaveAnyWhere_') == self.text(i, 'onlyForbidReturnCamp_') == 'False'; self.saving = {'forbid_': False, 'permit_': True}[pin]; self.fire(i, 'out_')
+        elif k == 'SequenceActionColorFadeOut': self.dark = True; self.fire(i, 'out_')
+        elif k == 'SequenceActionColorFadeIn': self.dark = False; self.fire(i, 'out_')
+        elif k == 'SequenceActionSetAreaReStart':
+            assert self.dark and not self.saving, 'left before the screen was dark and saving was off'
+            assert self.text(i, 'isSetNewGame_') == self.text(i, 'isSetNewGamePlus_') == 'False'
+            area = self.text(i, 'restartPackage_') if self.text(i, 'isAutoRestartPackage_') == 'False' else 'auto'
+            self.log.append((self.now, 'go', area, self.value(*self.one(i, 'valueRestartPosition_'))[:3], self.value(*self.one(i, 'valueRestartRotation_'))[1]))
         else: raise AssertionError('unexpected action ' + k)
     # ---- the DLL's view
     def tagged(self, tag):
@@ -165,7 +175,7 @@ class Sim:
         phase = self.tagged(INBOX)[0]; at = [i for i, v in self.slots.items() if v[3] == INBOX + phase]; assert len(at) == 1 and self.slots[at[0]][:3] == (0, IDLE, 0)
         self.slots[at[0]] = (float(x), float(y), float(z), float(INBOX + phase))
     def status(self):
-        phase, (features, party, who), _ = self.tagged(STATUS); assert features == 59
+        phase, (features, party, who), _ = self.tagged(STATUS); assert features == 123 + (256 if self.world == 'LUCHIL_' else 0), features
         for tag in (POS, OWN, ROT, FACING, ECHO, INBOX): assert self.tagged(tag)[0] == phase, 'vectors out of step'
         who = int(who); played = [k for k in range(4) if who >> k & 1]
         return [k for k in range(4) if int(party) >> k & 1], played[0] if played else None, (who >> 4) - 1
@@ -237,6 +247,22 @@ def main(path):
     s.party[1] = [1., 2., 3.]; s.run(.2); s.send(.3, 7); s.step(); assert s.held == {1}
     player, s.player = s.player, None; s.run(3); assert not s.held; s.player = player; s.run(1.2); a = s.tagged(POS)[0]; s.run(.1); assert s.tagged(POS)[0] != a and s.status()[1] == 0
     print('PASS a missing companion or player pauses commands, and both recover')
+    # Going to a friend: the world is loaded again around the player, once, with saving off.
+    base = [1060000, 1100000, 1140000, 1180000]; areas = ['auto'] + ['level/world/area_%s.ebex' % a for a in ('leide', 'duscae', 'cleigne')]
+    for b, area in zip(base, areas):
+        for height in (-1000., 73.25, 1200.):
+            s = Sim(path); s.run(5.05); t = s.now; s.send(21930.5, b + height, 13750.25); s.step(); assert s.dark and not s.saving
+            s.send(5, b + 9, 5); s.step(); s.run(2); got = [x for x in s.since(t) if x[0] != 'free']
+            assert got == [('go', area, (21930.5, height, 13750.25), 45)], got
+            a = s.tagged(POS)[0]; s.run(.1); assert s.tagged(POS)[0] != a
+    s.run(20); assert not s.dark and s.saving, 'a failed trip leaves the screen dark'; s.send(1, 1060010, 1); s.step(); s.run(2); assert len([x for x in s.log if x[1] == 'go']) == 2
+    for state in ('battle', 'changing'): s = Sim(path); s.run(5.05); setattr(s, state, True); s.send(1, 1060010, 1); s.step(); s.run(2); assert s.saving and not s.dark and not [x for x in s.log if x[1] == 'go']
+    s = Sim(path); s.run(5.05); s.send(0, 999925); s.step(); assert not s.saving; s.send(0, 999926); s.step(); assert s.saving
+    print('PASS going to a friend: exact spot, right area, once, saving off, never in battle or during a switch, and the screen returns if nothing happens')
+    class Away(Sim):
+        def __init__(self, path): super().__init__(path); self.world = 'ALTISSIA_'
+    s = Away(path); s.run(5.05); assert s.status() == ([0, 1, 2, 3], 0, 1); s.run(1); s.status()
+    print('PASS the status says whether this player is on the main map')
     s = Sim(path); s.run(5.05); s.send(0, 999950); s.step(); s.send(0, 999919); s.step(); s.send(0, 999924); s.step(); a = s.tagged(POS)[0]; s.run(.1); assert s.tagged(POS)[0] != a and s.status() == ([0, 1, 2, 3], 0, 1)
     print('PASS unknown commands do not stop the loop')
 if __name__ == '__main__': main(sys.argv[1])

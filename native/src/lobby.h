@@ -18,12 +18,13 @@ namespace lt {
 // Supplied by dllmain.cpp.
 bool beginSession(bool join, const char* invite, const char* name, char* error, int size);
 void endSession();
+void goToFriend();
 
 class Lobby {
     // Positions are those of FFXV's menus on a 1280x720 screen. Everything scales with the game's height.
     static constexpr float RowX = 64, RowY = 142, RowW = 402, RowH = 27.5f, RowStep = 31.3f, PlateY = 540;
     enum { InviteId = 10, NameId = 12, Tick = 1, PadTick = 2, Hotkey = 1, Tray = WM_APP + 1, Draw = WM_APP + 2, MenuOpen = 20, MenuEnd = 21 };
-    enum Target { None = -1, HostB, JoinB, InviteE, NameE, NetB, BackB, CopyB, EndB, Pick0, Pick3 = Pick0 + 3, NetPrev, NetNext, Yes, No, Count };
+    enum Target { None = -1, HostB, JoinB, InviteE, NameE, NetB, BackB, CopyB, GoB, EndB, Pick0, Pick3 = Pick0 + 3, NetPrev, NetNext, Yes, No, Count };
     struct Address { std::string ip; std::wstring name; };
     HINSTANCE module_{}; HWND window_{}, panel_{}, entry_{}, invite_{}, name_{}, game_{};
     ui::Canvas ui_; ui::Sheet page_, strip_, line_; Pad pad_;
@@ -45,6 +46,7 @@ class Lobby {
     // ---- layout ---------------------------------------------------------
     std::vector<int> rows() const {
         if (!started_) return {HostB, JoinB, InviteE, NameE, NetB, BackB};
+        if (join_ && view_.canGo) return {BackB, GoB, EndB};
         if (join_) return {BackB, EndB};
         return {BackB, CopyB, EndB};
     }
@@ -78,7 +80,7 @@ class Lobby {
     // ---- painting -------------------------------------------------------
     const char* label(int t) const {
         switch (t) { case HostB: return "Host a session"; case JoinB: return "Join a friend"; case InviteE: return "Invite"; case NameE: return "Your name"; case NetB: return "Network";
-                     case BackB: return started_ ? "Resume" : "Return to game"; case CopyB: return "Copy invite"; case EndB: return "Leave session"; default: return ""; }
+                     case BackB: return started_ ? "Resume" : "Return to game"; case CopyB: return "Copy invite"; case GoB: return "Go to your friend"; case EndB: return "Leave session"; default: return ""; }
     }
     std::string help(int t) const {
         if (blocked_[0]) return blocked_;
@@ -89,11 +91,12 @@ class Lobby {
         }
         switch (t) {
         case HostB: return gladio_ ? "Restart FFXV to host. You are Gladiolus until then." : addresses_.empty() ? "No private network found. Connect to one first." : "Start a session and invite a friend. You begin as Noctis.";
-        case JoinB: return "Copy your friend's invite first, then choose this. You begin as Gladiolus.";
+        case JoinB: return "Copy the invite first. At the main menu, any open world save will do: you are taken to your friend.";
         case InviteE: return "Type or paste your friend's invite here, if you can't copy it.";
         case NameE: return "Choose the name your friend sees.";
         case BackB: return started_ ? "Continue playing. Your session stays open." : "Close this menu and play alone.";
         case CopyB: return "Copy the invite and send it to your friend privately.";
+        case GoB: return "FFXV loads the world again beside your friend, and stops saving on this PC.";
         case EndB: return "End co-op and go back to playing alone.";
         }
         return "";
@@ -118,7 +121,7 @@ class Lobby {
         if (here) ui_.hand(x + 22, m);
     }
     void paintSteps(float y) {
-        const State s = view_.state; const bool script = s != State::Off && s != State::Searching && s != State::NoScript && s != State::Stopped;
+        const State s = view_.state; const bool script = s != State::Off && s != State::Searching && s != State::NoScript && s != State::Stopped && s != State::Title;
         const int mine = myCharacter(); char role[48]; snprintf(role, sizeof role, "Playing as %s", mine >= 0 ? characterName(mine) : "one of the party");
         const struct { const char* text; bool done, wrong; } steps[] = {
             {"Save loaded with the mod", script, s == State::NoScript}, {role, script && mine >= 0 && s != State::Switching && s != State::EndBattle, false},
@@ -259,7 +262,8 @@ class Lobby {
         case JoinB: join(); break;
         case CopyB: copy(); break;
         case BackB: show(false); break;
-        case EndB: say("Leave this session? Your friend stops seeing you, and joining again needs a new invite.", true); break;
+        case GoB: goToFriend(); show(false); break;
+        case EndB: say(view_.moved ? "Leave this session? FFXV doesn't save after you were taken to your friend. Restart it before you play alone." : "Leave this session? Your friend stops seeing you, and joining again needs a new invite.", true); break;
         case Yes: box_[0] = 0; asking_ = false; disconnect(); break;
         case No: closeBox(); break;
         }
@@ -392,7 +396,7 @@ class Lobby {
         else unsteady_ = 0;
         if (v.state != view_.state) { since_ = now(); log("Status: %d", int(v.state)); }
         if (v.live && !view_.live && focus_ == CopyB) focus_ = BackB; // the invite has done its job
-        view_ = v;
+        view_ = v; if (focus_ == GoB && !v.canGo) focus_ = BackB;
     }
     void tick() {
         Find f{}; EnumWindows(consider, LPARAM(&f));

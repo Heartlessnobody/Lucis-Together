@@ -14,7 +14,7 @@
 namespace lt {
 constexpr float TagReplica = 6317421, TagHost = 6517421, TagJoin = 6617421, TagEcho = 7423721,
                 TagInbox = 7543381, TagRotation = 8439513, TagStatus = 6817421, TagFacing = 6917421, Idle = -4567123, Combat = 10000;
-enum class Mode { Probe, Demo, Moves, Roam, Smooth, Swap, Leave, Host, Join };
+enum class Mode { Probe, Demo, Moves, Roam, Smooth, Swap, Leave, Go, Host, Join };
 
 inline FILE* logFile;
 inline void log(const char* format, ...) {
@@ -58,14 +58,15 @@ class Bridge {
     Slot pos_, rot_, own_, inbox_, echo_, state_, face_; bool modded_; // modded_: mod 2.0, which reports its state
     Mode mode_; Link* link_; Motion demo_; std::atomic<bool> stop_;
     float ownTag_ = TagHost;
-    bool ready_, havePending_, canPlace_, facing_, chain_, short_, events_, join_; int heldFor_; float held_[6], stood_[3]; float pending_[3];
+    bool ready_, havePending_, canPlace_, canGo_, facing_, chain_, short_, events_, join_; int heldFor_; float held_[6], stood_[3]; float pending_[3];
     Roam roam_;
     int seq_, refresh_, verified_, commands_, misses_, demoStart_;
     int64_t previous_, lastReport_; bool wasLinked_, wasBattle_;
     Pose last_; int64_t beatAt_, stalledAt_; bool placed_, wasAway_; // last_: what the friend was told last. placed_: the friend has sent a real position
+    Travel travel_; std::atomic<bool> asked_; Where where_; bool early_; int goLeg_, goAt_; // early_: joined before a save was loaded
     float anchor_[3], target_[3]; bool trace_; Smooth smooth_;
     int step_, stepAt_; float want_, topUp_; int topAt_, upAt_, downAt_; bool turnsOk_, jumpsOk_;
-    int swapStep_, swapAt_, swaps_, pairs_, spots_, tried_, toward_; int swapShot_; LeaveTest leave_; float away_[2];
+    int swapStep_, swapAt_, swaps_, pairs_, spots_, tried_, toward_; int swapShot_, taken_, goShown_; LeaveTest leave_; float away_[2];
     static int64_t now() { return int64_t(GetTickCount64()); }
 
     float tagOf(float w) const {
@@ -139,13 +140,13 @@ class Bridge {
                 bool coming = false;
                 for (int j = 0; j < slotCount_; j++) coming |= slots_[j].tag == TagStatus && slots_[j].flips > 0;
                 if (!s && coming) continue;
-                const int features = s ? int(s->v.x) : 0; // older scripts have none, and would walk to a place command
+                const int features = s ? int(s->v.x) & 255 : 0; // older scripts have none, and would walk to a place command
                 const Slot* f = live(TagFacing, phase, false);
                 if ((features & 8) && !f) continue;
                 modded_ = s != nullptr; if (s) state_ = *s;
                 facing_ = f && (features & 8); if (facing_) face_ = *f;
                 pos_ = *p; rot_ = *r; own_ = *o; echo_ = *e; inbox_ = *c; ownTag_ = own_.tag;
-                events_ = features & 32; canPlace_ = features & 1; demo_.canPlace = canPlace_; if (link_) link_->motion.canPlace = canPlace_;
+                events_ = features & 32; canPlace_ = features & 1; canGo_ = features & 64; where_ = Where::Unknown; demo_.canPlace = canPlace_; if (link_) link_->motion.canPlace = canPlace_;
                 log("Script features: %d", features);
                 return true;
             }
@@ -153,8 +154,9 @@ class Bridge {
         return false;
     }
     bool submit(int phase, const float d[3]) {
+        const bool go = canGo_ && d[1] > Travel::Go && d[1] < Travel::GoEnd && Travel::onMap(d[0], d[2]);
         const bool put = canPlace_ && d[1] > PlaceLow && d[1] <= PlaceLow + 40000 && std::fabs(d[0]) < PlaceLow && std::fabs(d[2]) < PlaceLow;
-        if (!put && !(d[0] * d[0] + d[2] * d[2] <= 0.811f && std::fabs(d[1]) <= JoinRequest && d[1] != 0)) return false;
+        if (!put && !go && !(d[0] * d[0] + d[2] * d[2] <= 0.811f && std::fabs(d[1]) <= JoinRequest && d[1] != 0)) return false;
         alignas(16) Vec expected{0, Idle, 0, TagInbox + float(phase)}, value{d[0], d[1], d[2], TagInbox + float(phase)};
         if (!(reinterpret_cast<uintptr_t>(inbox_.at) & 15)) return lt_swap(inbox_.at, &expected, &value) == 1;
         // An unaligned slot cannot be swapped atomically. Check, then write xyz, as 1.9.1 did.
@@ -198,7 +200,8 @@ class Bridge {
             const int before = roster.me(); roster.events(events_);
             if (roster.script(me, lane, unsigned(state_.v.y), own_.battle, started)) { if (link_) link_->motion.newCompanion(); demo_.newCompanion(); }
             if (roster.me() != before) log("Playing %s, companion %s, party %d", Roster::name(roster.me()), Roster::name(lane), int(state_.v.y));
-            roster.check(started); unstick(started);
+            roster.check(started); if (!travel_.pending()) unstick(started);
+            if (canGo_) where_ = int(state_.v.x) & 256 ? Where::Map : Where::Elsewhere;
         } else roster.fixed(ownTag_ == TagJoin ? Roster::Gladio : Roster::Noctis);
         if (mode_ == Mode::Leave && leave_.tick(me.a, roster.me(), modded_, own_.battle, seq_, started)) join_ = true;
         if ((mode_ == Mode::Join || join_) && !modded_ && ownTag_ == TagHost) {
@@ -210,28 +213,31 @@ class Bridge {
             return;
         }
         float d[3]; bool go;
+        if (mode_ == Mode::Go && !goTest(me)) return;
         const float* prior = ready_ && havePending_ ? pending_ : nullptr;
         if (mode_ == Mode::Demo) go = demoMove(me, replica, prior, d);
         else if (mode_ == Mode::Moves) go = moves(me, replica, prior, d);
         else if (mode_ == Mode::Roam) { go = roam_.tick(demo_, me, replica, seq_, prior, d, misses_); if (roam_.done()) advance(); }
         else if (mode_ == Mode::Swap) go = swapTest(me, replica, prior, d);
-        else if (mode_ == Mode::Leave) go = false;
+        else if (mode_ == Mode::Leave || mode_ == Mode::Go) go = false;
         else if (mode_ == Mode::Smooth) { go = smooth_.run(me, replica, prior, seq_, d); if (smooth_.over()) advance(); }
         else {
             const int mine = character(roster.refreshing() ? roster.want() : roster.me()), wants = character(roster.want());
             link_->me.character = mine < 0 ? 255 : uint8_t(mine); link_->me.wants = wants < 0 ? 255 : uint8_t(wants);
             // While the same character is taken again, the friend keeps seeing where he stood.
             Pose out = me; if (roster.refreshing()) std::memcpy(out.a, held_, sizeof held_); else std::memcpy(held_, me.a, sizeof held_);
-            link_->exchange(out); last_ = out; beatAt_ = started;
+            link_->where = where_; link_->exchange(out); last_ = out; beatAt_ = started;
             const Info& f = link_->other; // 255 means unknown, and is -1 here
             if (roster.peer(link_->connected(), link_->friendKnown, f.character < 4 ? character(f.character) : -1, f.wants < 4 ? character(f.wants) : -1, started)) {
                 link_->motion.forget(); log("Friend plays %s", Roster::name(roster.standIn()));
             }
-            go = link_->move(me, replica, seq_, prior, d) && roster.steady(); show(me, go);
+            go = link_->move(me, replica, seq_, prior, d) && roster.steady() && !travel_.pending(); show(me, go);
             if (link_->motion.valid) want_ = wrap(link_->motion.other.a[4]);
         }
         if (trace_) traceTick(me, replica, go ? d : nullptr);
-        const float order = mode_ >= Mode::Swap ? roster.command(started) : 0;
+        float trip[3]; const bool away = (mode_ == Mode::Join || mode_ == Mode::Go) && journey(me, trip);
+        const float order = mode_ >= Mode::Swap && !away && !travel_.holding() ? roster.command(started) : 0;
+        if (away) { go = true; std::memcpy(d, trip, sizeof d); }
         if (order != 0) { go = true; d[0] = d[2] = 0; d[1] = order; }
         havePending_ = false;
         if (!go || now() - started > 75) { ready_ = false; return; }
@@ -240,7 +246,9 @@ class Bridge {
         const char* gait = mode_ == Mode::Smooth ? smooth_.gait() : link_ ? link_->motion.gait : demo_.gait;
         if (ready_ && (refresh_ >= 380 || (refresh_ >= 250 && !std::strcmp(gait, "Idle")))) { ready_ = false; refresh_ = 0; return; }
         if (ready_) {
-            if (send(phase, d[0], d[1], d[2]) && order != 0) {
+            if (!send(phase, d[0], d[1], d[2])) return;
+            if (away) travel_.sent(d[1], started);
+            if (order != 0) {
                 roster.sent(order, started);
                 const int code = int(order - Roster::Ask); // five groups of five
                 log("Asked for %s: %s", code >= 20 ? "the full change to" : code >= 15 ? "the game's own switch to" : code >= 10 ? "companion" : code >= 5 ? "direct change to" : "change to", Roster::name(code % 5));
@@ -265,13 +273,63 @@ class Bridge {
     // The game's own menus and loading screens stop the script. Keep telling the friend where this
     // player stands, or the connection would look lost. Called from every loop that waits for the script.
     void beat() {
-        const int64_t t = now(); if (!link_ || !last_.ms) return;
+        const int64_t t = now(); if (!link_) return;
+        if (!last_.ms) { hello(t); return; }
         if (last_.seq) { if (t - previous_ < 350) return; last_.seq = 0; stalledAt_ = t; } // seq is unused on the way out, so it marks the start
         else if (t - beatAt_ < 100) return;
         previous_ = beatAt_ = last_.ms = t; // the next update continues instead of restarting the link
         ready_ = havePending_ = false; link_->me.wants = Info::Away; link_->exchange(last_);
         if (t - stalledAt_ < 1200) return;
-        View v = status.get(); v.state = State::Stopped; v.live = link_->connected(); status.set(v);
+        View v = status.get(); v.state = travel_.going() ? State::Travelling : State::Stopped; v.live = link_->connected(); status.set(v);
+    }
+    // No save is loaded yet, or the mod was not found. The friend already sees that this player is there.
+    void hello(int64_t t) {
+        if (t - beatAt_ < 100) return;
+        beatAt_ = previous_ = t; Pose p{}; p.ms = t; link_->me.wants = Info::Away; link_->where = Where::Title; link_->exchange(p);
+        View v = status.get(); const bool live = link_->connected();
+        if (link_->friendKnown) std::memcpy(v.friendName, link_->other.name, sizeof v.friendName);
+        if (v.live == live && (v.state == State::Title) == live) { if (live) status.set(v); return; }
+        if (live) { log("Friend found before a save is loaded"); v.state = State::Title; } else if (v.state == State::Title) v.state = State::Searching;
+        v.live = live; v.placed = false; status.set(v);
+    }
+    Travel::Seen seen(const Pose& me) const {
+        const Pose& q = link_->motion.other; const bool away = link_->friendKnown && link_->other.away;
+        return {me.a, q.a, link_->connected() && placed_ && !away, canGo_ && modded_, me.battle, q.battle, where_, link_->friendWhere};
+    }
+    // The trip to the friend. True: out holds the command to send now.
+    bool journey(const Pose& me, float out[3]) {
+        if (asked_.exchange(false)) travel_.ask();
+        const int trips = travel_.trips();
+        Travel::Seen s = mode_ == Mode::Go ? Travel::Seen{me.a, target_, true, canGo_, me.battle, false, where_, Where::Map} : seen(me);
+        const bool go = travel_.tick(s, me.ms, out);
+        if (travel_.trips() != trips) { heldFor_ = 0; if (link_) link_->motion.newCompanion(); if (mode_ == Mode::Join && roster.want() == roster.me() && taken_ >= 0) roster.again(taken_, me.ms); }
+        if (!travel_.pending()) taken_ = roster.want();
+        return go;
+    }
+    // Mode=go, one PC: three trips to places the game itself uses, near and far, then a change of character.
+    bool goTest(const Pose& me) {
+        static constexpr struct { float at[3]; const char* name; } stops[] = {{{20118.16f, 79.43f, 13925.51f}, "first"}, {{12209.76f, 289.77f, 14666.67f}, "other-area"}, {{23293.57f, 30.59f, 14301.44f}, "leide"}};
+        constexpr int Stops = int(sizeof stops / sizeof *stops);
+        if (goLeg_ < 0) return true;
+        if (!canGo_) { goLeg_ = -1; log("STOP: this mod has no way to go to a friend. Enable the new one in Flagrum."); return true; }
+        if (goLeg_ > Stops) { // became Gladio, or not
+            const int n = seq_ - goAt_;
+            if (n == 20) roster.pick(Roster::Gladio, me.ms);
+            if (n > 20 && roster.me() == Roster::Gladio) { log("GO: playing Gladiolus after %.1f s, %s", double(n - 20) / 10, roster.way()); log("SHOT go-gladiolus"); log("GO DONE"); goLeg_ = -1; }
+            else if (n > 700) { log("GO: NO CHANGE to Gladiolus"); log("GO DONE"); goLeg_ = -1; }
+            return true;
+        }
+        if (travel_.pending()) return true;
+        if (goLeg_) {
+            const float x = me.a[0] - target_[0], z = me.a[2] - target_[2], off = std::sqrt(x * x + z * z); const int n = seq_ - goAt_;
+            if (goShown_ != goLeg_) { goShown_ = goLeg_; goAt_ = seq_; return true; }
+            if (n < 50) return true;                       // let the world appear for the picture
+            log("GO %d %s: %.1f from the target, %.1f higher, party %d, %s", goLeg_, stops[goLeg_ - 1].name, off, me.a[1] - target_[1], int(state_.v.y), off < Travel::Far ? "ok" : "FAILED"); log("SHOT go-%d", goLeg_);
+        }
+        goAt_ = seq_;
+        if (goLeg_ == Stops) { goLeg_++; return true; }
+        std::memcpy(target_, stops[goLeg_].at, sizeof target_); log("GO %d %s", goLeg_ + 1, stops[goLeg_].name); goLeg_++; travel_.ask();
+        return true;
     }
     void show(const Pose& me, bool go) {
         const Motion& m = link_->motion; const Pose& q = m.other;
@@ -279,7 +337,9 @@ class Bridge {
         if (live && (std::fabs(q.a[0]) > .01f || std::fabs(q.a[1]) > .01f || std::fabs(q.a[2]) > .01f)) placed_ = true; // a client that is still loading sends zeros
         View v; v.join = mode_ == Mode::Join; v.gladio = !modded_ && ownTag_ == TagJoin; v.live = live; v.placed = placed_; v.ack = link_->ackMs;
         roster.explain(v.note, sizeof v.note, now());
-        v.state = me.battle ? State::MyBattle : live && q.battle ? State::FriendBattle : roster.want() != roster.me() ? State::Switching : away ? State::FriendAway :
+        v.moved = travel_.moved(); v.canGo = v.join && travel_.offered(seen(me));
+        if (const char* n = travel_.note(now())) snprintf(v.note, sizeof v.note, "%s", n);
+        v.state = travel_.going() ? State::Travelling : me.battle ? State::MyBattle : live && q.battle ? State::FriendBattle : roster.want() != roster.me() ? State::Switching : away ? State::FriendAway :
             link_->holding() && go ? State::Holding : !live ? (placed_ ? State::Lost : State::Waiting) : !placed_ || !roster.steady() ? State::Checking :
             m.follow == Motion::State::Blocked ? State::Blocked : !go || m.follow == Motion::State::Apart ? State::Apart : m.follow == Motion::State::CatchingUp ? State::CatchingUp :
             ready_ && commands_ > 0 ? State::Linked : State::Checking;
@@ -463,6 +523,8 @@ class Bridge {
     }
 public:
     int prefer = Roster::Unknown;
+    bool title = true; // Join was not chosen from the game's Esc menu, so there may be no save loaded yet
+    void go() { asked_ = true; }                           // the player asks to be taken to the friend
     // Everything here lives in zeroed static storage, so a session starts by clearing it.
     void start(Mode mode, Link* link, bool trace = false) {
         trace_ = trace || mode == Mode::Moves; step_ = -1; stepAt_ = 0; want_ = NAN; topUp_ = 0; turnsOk_ = jumpsOk_ = true;
@@ -471,6 +533,7 @@ public:
         mode_ = mode; link_ = link; demo_ = Motion{}; roam_ = Roam{}; canPlace_ = facing_ = false; chain_ = short_ = false; previous_ = -1000; lastReport_ = 0; ownTag_ = TagHost;
         ready_ = havePending_ = wasLinked_ = wasBattle_ = placed_ = wasAway_ = false; last_ = Pose{}; beatAt_ = stalledAt_ = 0;
         seq_ = refresh_ = verified_ = commands_ = misses_ = demoStart_ = 0; stop_ = false;
+        travel_ = Travel{}; asked_ = false; where_ = Where::Unknown; canGo_ = false; early_ = mode == Mode::Join && title; goLeg_ = goAt_ = goShown_ = 0; taken_ = Roster::Unknown;
         wait(State::Searching);
     }
     void startAll() { start(Mode::Swap, nullptr, true); chain_ = true; }
@@ -481,8 +544,12 @@ public:
         while (!stop_) {
             if (scan() && confirm()) {
                 if (stop_) break;
-                found = true; log("Live script found (%s)", modded_ ? "mod 2.0" : own_.tag == TagHost ? "Noctis" : "Gladio"); if (modded_ || own_.tag == TagHost) leave_.loaded(seq_); else leave_.joined(seq_); follow(); pause(500);
-            } else { if (!found && now() - began > 30000) wait(State::NoScript); pause(3000); }
+                found = true; travel_.found(); log("Live script found (%s)", modded_ ? "mod 2.0" : own_.tag == TagHost ? "Noctis" : "Gladio"); if (modded_ || own_.tag == TagHost) leave_.loaded(seq_); else leave_.joined(seq_); follow(); pause(500);
+            } else {
+                if (early_) { early_ = false; log("Joined before a save was loaded"); travel_.ask(); }
+                if (!found && now() - began > 30000 && !(link_ && link_->connected())) wait(State::NoScript);
+                pause(3000);
+            }
         }
         smooth_.stop();
     }

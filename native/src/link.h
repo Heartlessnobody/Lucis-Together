@@ -2,6 +2,7 @@
 // Wire format and movement decisions match src/PartyLink.cs and src/Pose.cs, so
 // this DLL can play against the desktop overlay, 1.9.1 or newer.
 #pragma once
+#include "travel.h"
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
@@ -278,11 +279,14 @@ inline bool decodeInvite(const char* text, uint32_t& address, uint8_t key[16]) {
 // wants: the one they asked for, equal to character when not switching. 255: unknown.
 // While this player's game stands still, as in a menu or while loading, wants is Away.
 // Versions that do not know Away read it as unknown.
+// Where a player is, in one more small message. Older versions drop it by its size.
 struct Info { char name[48] = ""; uint8_t character = 255, wants = 255; bool away = false; static constexpr uint8_t Away = 254; };
 
 class Link {
     static constexpr uint32_t InfoMagic = 0x3149544c;           // "LTI1"
     static constexpr int InfoSize = 123, InfoSigned = 91;
+    static constexpr uint32_t WhereMagic = 0x3157544c;          // "LTW1"
+    static constexpr int WhereSize = 74, WhereSigned = 42;
     static constexpr uint32_t Magic = 0x3931544c, PoseMagic = 0x31544c50;
     static constexpr int Size = 114, Signed = 82;
     static constexpr u_short Port = 41771;
@@ -291,7 +295,7 @@ class Link {
     bool haveEndpoint_{}, client_{};
     BCRYPT_ALG_HANDLE alg_{};
     uint8_t key_[16]{}, nonce_[16]{}, remote_[16]{};
-    int32_t received_{}, sent_{}, infoReceived_{}; uint8_t said_[2]{255, 255};
+    int32_t received_{}, sent_{}, infoReceived_{}, whereReceived_{}; uint8_t said_[2]{255, 255};
     int64_t stamp_[16]{};
     // How many updates old an acknowledgement may be. Must stay below 16.
     static constexpr int Window = 12;
@@ -333,6 +337,24 @@ class Link {
         cleanName(reinterpret_cast<const char*>(b + 43), 48, other.name);
         return true;
     }
+    bool packWhere(uint8_t b[WhereSize]) {
+        const uint8_t zero[16]{};
+        if (!std::memcmp(remote_, zero, 16)) return false;
+        std::memset(b, 0, WhereSize);
+        std::memcpy(b, &WhereMagic, 4); b[4] = client_; std::memcpy(b + 5, remote_, 16); std::memcpy(b + 21, nonce_, 16);
+        std::memcpy(b + 37, &sent_, 4); b[41] = uint8_t(where);
+        return sign(b, b + WhereSigned, WhereSigned);
+    }
+    bool acceptWhere(const uint8_t* b) {
+        uint8_t mac[32]; uint32_t magic; int32_t seq;
+        if (!sign(b, mac, WhereSigned)) return false;
+        int bad = 0;
+        for (int i = 0; i < 32; i++) bad |= mac[i] ^ b[WhereSigned + i];
+        std::memcpy(&magic, b, 4); std::memcpy(&seq, b + 37, 4);
+        if (bad || magic != WhereMagic || (b[4] != 0) == client_ || std::memcmp(b + 5, nonce_, 16) || std::memcmp(b + 21, remote_, 16) || seq <= whereReceived_) return false;
+        whereReceived_ = seq; friendWhere = b[41] <= uint8_t(Where::Title) ? Where(b[41]) : Where::Unknown;
+        return true;
+    }
     bool accept(const uint8_t* b, int size) {
         uint8_t mac[32];
         if (size != Size || !sign(b, mac)) return false;
@@ -349,7 +371,7 @@ class Link {
         if (!std::memcmp(b + 30, zero, 16)) return false;
         if (std::memcmp(b + 30, remote_, 16)) {
             if (connected()) return false;
-            std::memcpy(remote_, b + 30, 16); received_ = infoReceived_ = 0; friendKnown = false; other = Info{}; motion.drop();
+            std::memcpy(remote_, b + 30, 16); received_ = infoReceived_ = whereReceived_ = 0; friendKnown = false; other = Info{}; friendWhere = Where::Unknown; motion.drop();
         }
         if (q.seq <= received_) return false;
         received_ = q.seq;
@@ -364,6 +386,7 @@ public:
     Motion motion;
     int count{}, rejected{}, resumes{}, ackMs = -1;
     Info me{}, other{}; bool friendKnown{}; // other: only when friendKnown
+    Where where = Where::Unknown, friendWhere = Where::Unknown;     // Unknown: alpha 5 and older never say
     bool connected() const { return motion.connected(now()); }
     bool holding() const { return motion.holding(now()); }
     bool move(const Pose& local, const Pose& replica, int seq, const float* prior, float out[3]) { return motion.move(local, replica, seq, prior, now(), out); }
@@ -408,6 +431,10 @@ public:
                 else sendto(socket_, reinterpret_cast<char*>(b), InfoSize, 0, reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);
             }
         }
+        if (haveEndpoint_ && sent_ % 10 == 5 && packWhere(b)) {
+            if (client_) send(socket_, reinterpret_cast<char*>(b), WhereSize, 0);
+            else sendto(socket_, reinterpret_cast<char*>(b), WhereSize, 0, reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);
+        }
         for (int i = 0; i < 64; i++) {
             sockaddr_in from{}; int size = sizeof from;
             const int n = recvfrom(socket_, reinterpret_cast<char*>(b), sizeof b, 0, reinterpret_cast<sockaddr*>(&from), &size);
@@ -422,6 +449,7 @@ public:
             const bool same = from.sin_addr.s_addr == endpoint_.sin_addr.s_addr && from.sin_port == endpoint_.sin_port;
             if (!privateAddress(from.sin_addr.s_addr) || (!client_ && connected() && !same)) { rejected++; continue; }
             if (n == InfoSize) { if (!acceptInfo(b)) rejected++; continue; }
+            if (n == WhereSize) { if (!acceptWhere(b)) rejected++; continue; }
             const int32_t before = received_; uint8_t peer[16]; std::memcpy(peer, remote_, 16);
             if (!accept(b, n)) rejected++;
             if (!client_ && (received_ != before || std::memcmp(peer, remote_, 16))) { endpoint_ = from; haveEndpoint_ = true; }
