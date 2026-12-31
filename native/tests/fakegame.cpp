@@ -1,0 +1,152 @@
+// Stand-in for ffxv_s.exe. It runs the 1.9.1 graph's data protocol from
+// src/Graph.ps1 (two phases, 100 ms apart) over private heap memory and prints
+// what each actor did. It has no AI, collision, animation or engine scheduling,
+// so a pass here says nothing about how the companion looks in FFXV.
+#include <windows.h>
+#include <unknwn.h>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <xmmintrin.h>
+
+extern "C" HRESULT WINAPI DirectInput8Create(HINSTANCE, DWORD, REFIID, LPVOID*, IUnknown*);
+struct Vec { float x, y, z, w; };
+struct Actor { double x, y, z, yaw, climb = 0; bool pushed = false; };
+static int option(int c, char** v, const char* name, int fallback) {
+    for (int i = 1; i + 1 < c; i++) if (!strcmp(v[i], name)) return atoi(v[i + 1]);
+    return fallback;
+}
+// Copies of the actors' transforms, as the engine would keep them.
+static float* transforms;
+static void publish(const Actor& a, const Actor& b) {
+    if (!transforms) transforms = static_cast<float*>(VirtualAlloc(nullptr, 65536, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    const Actor* actors[] = {&a, &b};
+    for (int i = 0; i < 2; i++) {
+        const float h = float(actors[i]->yaw / 57.29577951), s = sinf(h), c = cosf(h); float* m = transforms + 100 + i * 400;
+        const float world[16] = {c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, float(actors[i]->x), float(actors[i]->y), float(actors[i]->z), 1};
+        memcpy(m, world, sizeof world);
+        const float pair[8] = {float(actors[i]->x), float(actors[i]->y), float(actors[i]->z), 1, 0, sinf(h / 2), 0, cosf(h / 2)};
+        memcpy(m + 40, pair, sizeof pair);
+        memcpy(m + 80, world + 12, 12); m[87] = 1; // a position with an unrelated unit vector behind it
+    }
+}
+static int violations;
+static void violation(const char* what, Vec v) { violations++; printf("VIOLATION %s %g %g %g %g\n", what, v.x, v.y, v.z, v.w); }
+
+struct Side { // five live slots, separated by canaries as neighbouring node fields would be
+    uint8_t* page{}; int offset{}; float tag{};
+    float* slot(int i) const { return reinterpret_cast<float*>(page + 4096 + offset + i * 208); }
+    void create(float ownTag, bool misalign) {
+        tag = ownTag; offset = misalign ? 4 : 0;
+        page = static_cast<uint8_t*>(VirtualAlloc(nullptr, 65536, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+        memset(page, 0xA5, 65536);
+        for (int i = 0; i < 5; i++) put(i, {0, 0, 0, 0});
+    }
+    void destroy() { VirtualFree(page, 0, MEM_RELEASE); page = nullptr; }
+    void put(int i, Vec v) const { if (offset) memcpy(slot(i), &v, 16); else _mm_store_ps(slot(i), _mm_loadu_ps(&v.x)); }
+    Vec get(int i) const { Vec v; if (offset) memcpy(&v, slot(i), 16); else _mm_storeu_ps(&v.x, _mm_load_ps(slot(i))); return v; }
+    void check() const {
+        for (int i = 0; i < 65536; i++) {
+            const int r = i - 4096 - offset;
+            if (r >= 0 && r < 5 * 208 && r % 208 < 16) continue;
+            if (page[i] != 0xA5) { violation("canary", {float(i), 0, 0, 0}); return; }
+        }
+    }
+};
+
+// A window for the lobby to sit on. Echoes the invite box so the test can read it.
+static DWORD WINAPI windowThread(void* size) {
+    WNDCLASSW k{}; k.lpfnWndProc = DefWindowProcW; k.lpszClassName = L"FakeGame"; k.hbrBackground = HBRUSH(GetStockObject(DKGRAY_BRUSH)); RegisterClassW(&k);
+    const int height = int(INT_PTR(size));
+    const HWND w = CreateWindowW(L"FakeGame", L"FINAL FANTASY XV WINDOWS EDITION", WS_POPUP | WS_VISIBLE, 0, 0, height * 16 / 9, height, nullptr, nullptr, nullptr, nullptr);
+    SetForegroundWindow(w); SetTimer(w, 1, 200, nullptr);
+    wchar_t last[96]{}; bool wasOpen = false; MSG m;
+    while (GetMessageW(&m, nullptr, 0, 0) > 0) {
+        const HWND lobby = FindWindowW(L"LucisTogetherLobby", L"Lucis Together");
+        if (const HWND edit = lobby ? FindWindowExW(lobby, nullptr, L"Edit", nullptr) : nullptr) {
+            wchar_t now[96]{}; SendMessageW(edit, WM_GETTEXT, 96, LPARAM(now));
+            if (wcscmp(now, last)) { wcscpy(last, now); printf("INVITE %ls\n", now); }
+            const bool open = IsWindowVisible(lobby); if (open != wasOpen) { wasOpen = open; puts(open ? "LOBBY open" : "LOBBY closed"); }
+        }
+        DispatchMessageW(&m);
+    }
+    return 0;
+}
+
+int main(int c, char** v) {
+    if (const int h = option(c, v, "--window", 0)) CreateThread(nullptr, 0, windowThread, reinterpret_cast<void*>(INT_PTR(h)), 0, nullptr);
+    setvbuf(stdout, nullptr, _IONBF, 0);
+    static const GUID anyId{};
+    void* unused{};
+    if (option(c, v, "--import", 0)) printf("DirectInput8Create -> %08lx\n", DirectInput8Create(GetModuleHandleW(nullptr), 0x800, anyId, &unused, nullptr));
+    const int seconds = option(c, v, "--seconds", 20), seed = option(c, v, "--seed", 0), reload = option(c, v, "--reload", 0),
+              battle = option(c, v, "--battle", 0), ballast = option(c, v, "--ballast", 64), misalign = option(c, v, "--misalign", 0),
+              walk = option(c, v, "--walk", 1), jump = option(c, v, "--jump", 0);
+    const double lift = option(c, v, "--lift", 180) / 100.0; // 1.8 at the recorded 30 fps
+    for (int i = 0; i < ballast; i++) {
+        auto* p = static_cast<float*>(VirtualAlloc(nullptr, 1 << 20, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+        for (int j = 0; j < 1 << 18; j++) p[j] = float((j * 7919 + i) % 200000) * 0.5f;
+    }
+    // Compiled template copies: right tags, never updated.
+    Side templates[2]; templates[0].create(6517421, false); templates[1].create(6617421, false);
+    const float marks[5] = {6317421, 0, 8439513, 7423721, 7543381};
+    for (auto& t : templates) for (int i = 0; i < 5; i++) t.put(i, {0, i > 2 ? -4567123.f : 0, 0, (i == 1 ? t.tag : marks[i])});
+
+    Actor noctis{100, 73, 200, 37}, gladio{102, 73, 200, 0};
+    bool joined = false; Side side; side.create(6517421, misalign);
+    bool fresh = true; int phase = 0, ticks = 0, commands = 0, challenges = 0, switchAt = -1, reloadAt = reload * 10;
+    float moveX = 0, moveY = 0, moveZ = 0; double moved = 0;
+    for (int n = 0; n < seconds * 10; n++) {
+        Actor& own = joined ? gladio : noctis; Actor& puppet = joined ? noctis : gladio;
+        if (switchAt >= 0) { // the role change stops the old loop for a while
+            if (n < switchAt) { Sleep(100); continue; }
+            switchAt = -1; joined = true; side.check(); side.destroy(); side.create(6617421, misalign); phase = 0; fresh = true; printf("SWITCHED\n"); continue;
+        }
+        if (reloadAt && n == reloadAt) { side.check(); side.destroy(); printf("RELOAD\n"); Sleep(1500); side.create(joined ? 6617421 : 6517421, misalign); fresh = true; }
+        const bool fighting = battle && n >= battle * 10 && n < battle * 10 + 20;
+        const Vec in = side.get(4);
+        if (!fresh && (in.w != 7543381.f + (phase ^ 1) || !(in.x * in.x + in.z * in.z <= 0.8111f))) violation("inbox", in);
+        side.put(0, {float(puppet.x), float(puppet.y), float(puppet.z), 6317421.f + phase});
+        side.put(1, {float(own.x), float(own.y), float(own.z), side.tag + phase + (fighting ? 10000 : 0)});
+        side.put(2, {0, float(own.yaw), 0, 8439513.f + phase});
+        side.put(3, {in.x, in.y, in.z, 7423721.f + phase});
+        side.put(4, {0, -4567123, 0, 7543381.f + phase});
+        ticks++; fresh = false;
+        moveX = moveY = moveZ = 0; bool push = false;
+        if (in.y == 999999) { if (joined) violation("late join", in); else switchAt = n + 20; }
+        else if (in.y > 0 && !fighting) {
+            commands++;
+            const bool step = in.y >= 3 && in.y < 999997 && (in.x != 0 || in.z != 0);
+            // One turn command ends after 0.098 s, long before a real turn is complete.
+            if (in.y == 999997 || step) { const double left = remainder(atan2(in.x, in.z) * 57.29577951 - puppet.yaw, 360); puppet.yaw = remainder(puppet.yaw + fmax(-16, fmin(16, left)), 360); }
+            if (in.y == 999997) {}
+            else if (in.y != 999998) { moveX = in.x; moveZ = in.z; push = in.y < 3; }
+        } else if (in.y < 0 && in.y != -4567123) challenges++;
+        // From a recorded FFXV run, matched to within 0.07 units: a vertical command
+        // sets a speed 1.8 times its size, consecutive ones add up, gravity acts.
+        if (push) { const double w = lift * (in.y - 2); puppet.climb = w + (puppet.pushed && w * puppet.climb > 0 ? puppet.climb : 0); }
+        puppet.pushed = push; moveY = float(fmax(73 - puppet.y, puppet.climb - 0.05)); puppet.climb = puppet.y + moveY <= 73.0001 ? 0 : puppet.climb - 0.1;
+        FILETIME f; GetSystemTimeAsFileTime(&f);
+        printf("T %lld %d %.4f %.4f %.4f %.2f %.4f %.4f %.4f %.2f\n", ((int64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime) / 10000,
+               joined, own.x, own.y, own.z, own.yaw, puppet.x, puppet.y, puppet.z, puppet.yaw);
+        for (int frame = 0; frame < 6; frame++) { // ~60 fps
+            Sleep(16); publish(noctis, gladio);
+            puppet.x += moveX / 6; puppet.y += moveY / 6; puppet.z += moveZ / 6;
+            moved += sqrt(moveX * moveX + moveZ * moveZ) / 6;
+            if (walk && n > 130 && n < seconds * 10 - 30) { // stop near the end so both sides can settle
+                const double a = n * 0.04 + seed, step = 0.025; // stay inside the 12-unit link range
+                own.x += step * sin(a); own.z += step * cos(a); own.yaw = a * 57.29577951; own.yaw -= 360 * floor((own.yaw + 180) / 360);
+            }
+            if (jump && n >= jump * 10 && n < jump * 10 + 8) own.y = 73 + 1.05 * sin((n - jump * 10 + frame / 6.0) / 8 * 3.14159265);
+            else if (jump) own.y = 73;
+        }
+        phase ^= 1;
+    }
+    side.check();
+    for (auto& t : templates) t.check();
+    for (auto& t : templates) for (int i = 0; i < 5; i++) if (t.get(i).w != (i == 1 ? t.tag : marks[i]) || t.get(i).x != 0) violation("template", t.get(i));
+    printf("END joined=%d ticks=%d commands=%d challenges=%d moved=%.3f violations=%d\n", joined, ticks, commands, challenges, moved, violations);
+    return violations != 0;
+}

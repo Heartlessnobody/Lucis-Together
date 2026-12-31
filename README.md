@@ -2,6 +2,8 @@
 
 Two-player movement prototype for Final Fantasy XV Windows Edition. Both PCs use the same mod and overlay. The host controls Noctis. The joining player controls Gladio with the game's own camera. Each copy moves its local companion toward the other player's position.
 
+> A DLL that replaces `LucisTogether.exe` is in testing. See [native/README.md](native/README.md).
+
 ## Upgrading to 1.9.1
 
 Close the game and old overlay on both PCs. Extract the complete ZIP into a new folder. Replace the previous Flagrum mod with the included 1.9.1 mod and run the new executable after launching through Flagrum. F8 has been retired. Use Hide and the Lucis Together notification icon to reopen the lobby. Generate a fresh invite for each new host session.
@@ -14,6 +16,8 @@ Close the game and old overlay on both PCs. Extract the complete ZIP into a new 
 - The bridge reads the active game's custom telemetry fields and writes a bounded command to the mod's own alternating inbox. Only run a build you trust.
 
 ## Install on both PCs
+
+> **No download at the moment.** The 1.8 and 1.9.1 downloads were taken down on December 31, 2026 after antivirus warnings, while an in-game DLL is made to replace `LucisTogether.exe`. The steps below apply to a copy you [build from source](#building-from-source).
 
 1. Extract the entire LucisTogether-1.9.1.zip to a writable folder. Close FFXV and any older Lucis Together viewers or bridges.
 2. In Flagrum, remove the old Lucis Together entry if you have one. Install LucisTogether-1.9.1.fmod and enable it. Both roles are in this one file.

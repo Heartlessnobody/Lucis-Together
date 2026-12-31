@@ -71,13 +71,24 @@ static class NetSim {
         public Pose me=new Pose(),puppet=new Pose();
         public float[] inbox; float[] moving;
         Random random; public double next; int seq;
-        public int ticks,active,released,releases,air,sprint,stalls,back,hops,followed; long jumpWindow; double peak; bool held;
+        public int ticks,active,released,releases,air,sprint,stalls,back,hops,followed; long jumpWindow; double peak;public double highest; bool held,pushed;double climb;
         public double linkedAt=-1;
         public void Place(double t){Array.Clear(me.a,0,6);path(t,me);me.a[0]+=(float)side;}
         public void Tick(long now,Player peer,Random r){
             random=r;Place(now/1000.0);
             // The previous command has finished. The game now consumes the inbox.
-            if(moving!=null){for(int i=0;i<3;i++)puppet.a[i]+=moving[i];moving=null;}
+            // Heights follow the game: a vertical command sets a speed 1.8 times its
+            // size, consecutive ones add up, and gravity takes 0.1 off per update.
+            // This matches a recorded FFXV run to within 0.07 units.
+            if(slope){if(moving!=null)puppet.a[1]+=moving[1];}
+            else{
+                bool push=moving!=null && moving[1]!=0;
+                if(push)climb=1.8*moving[1]+(pushed && climb*moving[1]>0?climb:0);
+                pushed=push;
+                puppet.a[1]+=(float)(climb-0.05);climb-=0.1;
+                if(puppet.a[1]<=0){puppet.a[1]=0;climb=0;}
+            }
+            if(moving!=null){puppet.a[0]+=moving[0];puppet.a[2]+=moving[2];moving=null;}
             var echo=inbox??new float[]{0,-4567123,0};inbox=null;
             var seen=new Pose{ms=now,seq=++seq,a=(float[])puppet.a.Clone()};
             var own=new Pose{ms=now,battle=me.battle,a=(float[])me.a.Clone()};
@@ -101,7 +112,7 @@ static class NetSim {
             }
             if(control && !slope && moving!=null && t>10 && t<20 && moving[0]*0.8+moving[2]*0.6<-0.15)back++;
             peak=Math.Max(peak,puppet.a[1]);
-            if(now/4000>jumpWindow){if(jumpWindow>=2 && jumpWindow<9){hops++;if(peak>0.6)followed++;}jumpWindow=now/4000;peak=0;}
+            if(now/4000>jumpWindow){if(jumpWindow>=2 && jumpWindow<9){hops++;if(peak>0.6)followed++;}jumpWindow=now/4000;highest=Math.Max(highest,peak);peak=0;}
             var d=pilot.Step(own,seen,echo[0],echo[1],echo[2]);
             if(d!=null && PartyLink.Vertical(d[1]))air++;
             if(linkedAt<0 && link.connected)linkedAt=now;
@@ -120,7 +131,7 @@ static class NetSim {
         }
     }
     sealed class Result {
-        public double linked,first,p50,p95,max,control,still,height;
+        public double linked,first,p50,p95,max,control,still,height,highest;
         public int releases,air,resumes,sprint,stalls,back,hops,followed;
     }
     static Result Run(Net net,Path path,int seed,bool slope=false){
@@ -160,6 +171,7 @@ static class NetSim {
         result.releases=a.releases+b.releases;result.air=a.air+b.air;result.resumes=a.link.resumes+b.link.resumes;
         result.sprint=a.sprint+b.sprint;result.stalls=a.stalls+b.stalls;result.back=a.back+b.back;result.hops=a.hops+b.hops;result.followed=a.followed+b.followed;
         result.still=Math.Max(a.Error(b),b.Error(a));
+        result.highest=Math.Max(a.highest,b.highest);
         result.height=Math.Max(Math.Abs(a.puppet.a[1]-b.me.a[1]),Math.Abs(b.puppet.a[1]-a.me.a[1]));
         a.link.Dispose();b.link.Dispose();
         return result;
@@ -170,7 +182,7 @@ static class NetSim {
             var r=Run(net,path,i*7919,slope);
             sum.linked+=r.linked/runs;sum.control+=r.control/runs;sum.p50+=r.p50/runs;sum.p95+=r.p95/runs;
             sum.max=Math.Max(sum.max,r.max);sum.first=Math.Max(sum.first,r.first==0?99999:r.first);
-            sum.still=Math.Max(sum.still,r.still);sum.height=Math.Max(sum.height,r.height);
+            sum.still=Math.Max(sum.still,r.still);sum.height=Math.Max(sum.height,r.height);sum.highest=Math.Max(sum.highest,r.highest);
             sum.releases+=r.releases;sum.air+=r.air;sum.resumes+=r.resumes;
             sum.sprint+=r.sprint;sum.stalls+=r.stalls;sum.back+=r.back;sum.hops+=r.hops;sum.followed+=r.followed;
         }
@@ -199,7 +211,7 @@ static class NetSim {
             bool slope=path==Hill;
             var r=Average(net,path,runs,slope);
             string name=path.Method.Name;
-            Console.WriteLine("{0,-21}{1,-6}{2,8:F0}{3,9:F1}{4,9:F1}{5,7}{6,7:F2}{7,7:F2}{8,7:F2}{9,7:F2}{10,7:F2}{11}",net.name,name,r.first,r.linked,r.control,r.releases,r.p50,r.p95,r.max,r.still,r.height,slope?"  false jumps "+r.air:path==Walk?"  stalls "+(100.0*r.stalls/Math.Max(1,r.sprint)).ToString("F0")+"% back "+r.back:"  jumps "+r.followed+"/"+r.hops);
+            Console.WriteLine("{0,-21}{1,-6}{2,8:F0}{3,9:F1}{4,9:F1}{5,7}{6,7:F2}{7,7:F2}{8,7:F2}{9,7:F2}{10,7:F2}{11}",net.name,name,r.first,r.linked,r.control,r.releases,r.p50,r.p95,r.max,r.still,r.height,slope?"  false jumps "+r.air:path==Walk?"  stalls "+(100.0*r.stalls/Math.Max(1,r.sprint)).ToString("F0")+"% back "+r.back:"  jumps "+r.followed+"/"+r.hops+" highest "+r.highest.ToString("F2"));
             if(report)continue;
             string at=net.name+" / "+name+": ";
             bool harsh=net.burst>0 || net.loss>0.2 || net.outAt>=0 || net.restartAt>=0;
@@ -211,6 +223,7 @@ static class NetSim {
             if(!harsh)Expect(r.linked>99.5 && r.max<5,at+"unsteady link");
             if(slope)Expect(r.air==0,at+"slope mistaken for a jump");
             if(path==Hop && !harsh)Expect(r.followed==r.hops,at+"missed jumps "+r.followed+"/"+r.hops);
+            if(path==Hop)Expect(r.highest<2,at+"jumped to "+r.highest.ToString("F2")+" instead of 1.3");
             if(path==Walk && !harsh)Expect(r.stalls*100<=2*r.sprint,at+"stutters while sprinting");
         }
         if(!report)Console.WriteLine(failures==0?"PASS two simulated players on "+nets.Length+" networks":"FAILED "+failures+" checks");
