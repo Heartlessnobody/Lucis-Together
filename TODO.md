@@ -16,6 +16,8 @@ Last updated January 1, 2027, during the first tests on two real PCs with alpha 
 - [ ] **Gladiolus can't jump.** *Found in testing*
 - [ ] **Short dropouts while running.** When the friend ran fast, moving together stopped three times for 0.2 to 1.9 seconds, with no missed commands to the game. *Found in testing*
 - [ ] **The friend's health.** The bar shows only a name and a distance. *Found in testing*
+- [ ] **Leaving a session.** When a player leaves on purpose, the other reads "Lost contact", as if the connection broke. Send a goodbye and show "Your friend left". *Found in testing*
+- [ ] **Inviting again.** The host had to leave and host again to get a new invite. *Found in testing*
 - [~] **Tips and menus.** A tip box or the main menu pauses that PC, and its movement stops until it is closed. A tip during a fight stopped one PC for up to 80 seconds. A menu mod that avoids the pause has not been tested in its latest version. *Found in testing*
 - [~] **Distance.** Players can go about 100 units apart. [Pull request 4](https://github.com/Heartlessnobody/Lucis-Together/pull/4) raises that to 1,000, untested in the game.
 
@@ -30,11 +32,11 @@ Last updated January 1, 2027, during the first tests on two real PCs with alpha 
   - [ ] Let the other player rescue them
   - [ ] Decide what a game over does to both players and the session. This hasn't been tested
 - [ ] **Items and magic used in a fight,** such as healing the other player. *Suggested*
-- [ ] **Rewards.** Experience, money and drops for both players. *Suggested*
+- [ ] **Rewards.** Experience, items and battle goals are separate on each PC. Decide what both players get. *Found in testing*
 
 ## The world
 
-- [ ] **Time of day.** Both PCs follow the host's clock. Each game runs its own now, and the main menu and tips stop it, so the two should drift apart.
+- [ ] **Time of day.** Both PCs follow the host's clock. Each game runs its own now, and the main menu and tips stop it. From the same save, loaded about 10 minutes apart, one game read 23:00 and the other 19:00, so the two players met different enemies. *Found in testing*
 - [ ] **Weather.** *Suggested*
 - [ ] **Resting.** Camps and hotels move time forward and give out experience, so both players need to rest together. *Suggested*
 - [ ] **Party members nobody plays.** Each game runs them by itself, so they stand in different places on each PC. *Found in testing*
