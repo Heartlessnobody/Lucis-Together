@@ -83,7 +83,7 @@ class Party {
         if(local.battle!=wasBattle){wasBattle=local.battle;Log(wasBattle?"Native battle started":"Native battle ended");}
         rx=link.count;stage=local.battle?"Local battle - sync paused":
               link.connected && link.other.battle?"Peer battle - sync paused":link.holding && d!=null?"Connection unstable - holding":!link.connected?(joining?"Waiting for host packets":"Waiting for player packets"):
-              d==null?"Peer online - move closer":!pilot.ready || commands==0?"Peer online - checking commands":
+              d==null?link.follow==PartyLink.State.Apart?"Exploring apart":"Peer online - companion waiting":!pilot.ready || commands==0?"Peer online - checking commands":
               "Movement linked";
         Pose q=link.other;
         trace.WriteLine(string.Join(",",new object[]{p.ms,stage,me.a[0],me.a[1],me.a[2],me.a[4],q==null?"":(object)q.a[0],q==null?"":(object)q.a[1],q==null?"":(object)q.a[2],

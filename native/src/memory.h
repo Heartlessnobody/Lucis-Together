@@ -3,6 +3,7 @@
 // A fault inside a stub returns 0 instead of crashing the game.
 #pragma once
 #include <windows.h>
+#include <atomic>
 #include <cstdint>
 
 extern "C" {
@@ -67,5 +68,35 @@ inline LONG CALLBACK onFault(EXCEPTION_POINTERS* e) {
     else if (ip < DWORD64(&lt_store12)) { c->Rdi = c->R10; c->Rsi = c->R11; }
     c->Rip = DWORD64(lt_stub_fail);
     return EXCEPTION_CONTINUE_EXECUTION;
+}
+// Visits every private read/write region except thread stacks, in chunks that
+// overlap by 16 bytes. buffer must be 16-byte aligned and hold chunk + 16 bytes.
+template <class Visit> uint64_t walkMemory(uint8_t* buffer, size_t chunk, const std::atomic<bool>& stop, Visit visit) {
+    MEMORY_BASIC_INFORMATION m{}, mine{};
+    VirtualQuery(&m, &mine, sizeof mine);
+    // Stacks hold short-lived copies of the same vectors. Windows puts a guard
+    // page right below the committed part of every stack.
+    void* stack = mine.AllocationBase;
+    MEMORY_BASIC_INFORMATION self{};
+    VirtualQuery(buffer, &self, sizeof self);
+    uint64_t total = 0;
+    for (uint8_t* at = nullptr; !stop && VirtualQuery(at, &m, sizeof m); ) {
+        auto* start = static_cast<uint8_t*>(m.BaseAddress);
+        uint8_t* end = start + m.RegionSize;
+        if (end <= at) break;
+        at = end;
+        if (m.State == MEM_COMMIT && (m.Protect & PAGE_GUARD)) stack = m.AllocationBase;
+        if (m.State != MEM_COMMIT || m.Protect != PAGE_READWRITE ||
+            m.Type != MEM_PRIVATE || m.AllocationBase == self.AllocationBase || m.AllocationBase == stack || m.AllocationBase == mine.AllocationBase) continue;
+        for (uint8_t* a = start; a < end && !stop; a += chunk) {
+            uint8_t* from = a == start ? a : a - 16;
+            const size_t size = size_t((size_t(end - a) < chunk ? size_t(end - a) : chunk) + (a - from));
+            if (!lt_copy(buffer, from, size)) continue;
+            visit(from, size);
+            total += size;
+            if (total % (64ull << 20) < size) Sleep(1);
+        }
+    }
+    return total;
 }
 } // namespace lt

@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Packs the player ZIP: package.py <LucisTogether-1.9.1.fmod> <output.zip>. Run build.sh first."""
+"""Packs the player ZIP: package.py <LucisTogether-2.0.fmod> <output.zip>. Run build.sh first."""
 import hashlib, os, sys, zipfile
 here = os.path.dirname(os.path.abspath(__file__))
-MOD = '4f04b52b578f2c5295aba0d0051bca151acd3001ca6930759720bf9114694b54'
+MOD = '9cd07394d889461a7712b1f357466b2b284a85ef4bfe46d03ff257d1f6fb4b87'
 mod = open(sys.argv[1], 'rb').read()
-if hashlib.sha256(mod).hexdigest() != MOD: sys.exit('This is not the released 1.9.1 mod.')
+if hashlib.sha256(mod).hexdigest() != MOD: sys.exit('This is not the mod built for this version. If you rebuilt it from src/Graph.ps1, update MOD.')
 text = open(os.path.join(here, 'PLAYER.txt'), encoding='ascii').read().replace('\n', '\r\n').encode()
-files = {'READ ME FIRST.txt': text, 'dinput8.dll': open(os.path.join(here, 'out/dinput8.dll'), 'rb').read(), 'LucisTogether-1.9.1.fmod': mod}
+files = {'READ ME FIRST.txt': text, 'dinput8.dll': open(os.path.join(here, 'out/dinput8.dll'), 'rb').read(), 'LucisTogether-2.0.fmod': mod,
+         'Font licence.txt': open(os.path.join(here, 'assets/Outfit-OFL.txt'), 'rb').read()}
 with zipfile.ZipFile(sys.argv[2], 'w', zipfile.ZIP_DEFLATED) as z:
     for name, data in files.items(): z.writestr(zipfile.ZipInfo(name, (2026, 12, 31, 0, 0, 0)), data, zipfile.ZIP_DEFLATED)
 with zipfile.ZipFile(sys.argv[2]) as z:

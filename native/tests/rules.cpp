@@ -9,8 +9,8 @@
 using namespace lt;
 #define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #x); return 1; } } while (0)
 
-static int trace() { // stdin: now got ms seq battle peer[6] own[3] ownYaw ownBattle replica[3]; prior is the last output
-    Motion m; float prior[3]; bool have = false; double r[19];
+static int trace(bool place) { // stdin: now got ms seq battle peer[6] own[3] ownYaw ownBattle replica[3]; prior is the last output
+    Motion m; m.canPlace = place; float prior[3]; bool have = false; double r[19];
     int n = 0;
     for (;;) {
         for (double& v : r) if (scanf("%lf", &v) != 1) return 0;
@@ -106,12 +106,12 @@ static int fights() {
 }
 // Two players on a delayed, lossy link, picking at random. Each side's script takes
 // a while to change character and sometimes ignores the first way of asking.
-struct Copy { Roster r; int me = 0, lane = 1, to = -1, at = 0; bool deaf{}; };
+struct Copy { Roster r; int me = 0, lane = 1, to = -1, at = 0; bool deaf{}, events{}; };
 static bool swaps(unsigned seed) {
     srand(seed);
     static Copy side[2]; int64_t now = 1000;
     int sent[2][64][2]; const int delay = rand() % 8, busy = 3 + rand() % 30;
-    for (int i = 0; i < 2; i++) { side[i].me = i && rand() % 2 ? rand() % 4 : 0; side[i].lane = rand() % 4; side[i].to = -1; side[i].deaf = rand() % 3 == 0; side[i].r.begin(i == 0, rand() % 4 ? -1 : rand() % 4); }
+    for (int i = 0; i < 2; i++) { side[i].me = i && rand() % 2 ? rand() % 4 : 0; side[i].lane = rand() % 4; side[i].to = -1; side[i].deaf = rand() % 3 == 0; side[i].events = rand() % 2; side[i].r.begin(i == 0, rand() % 4 ? -1 : rand() % 4); }
     memset(sent, -1, sizeof sent);
     int plays[2]{-1, -1}, wants[2]{-1, -1};
     for (int n = 0; n < 1500; n++, now += 100) {
@@ -119,7 +119,7 @@ static bool swaps(unsigned seed) {
         for (int i = 0; i < 2; i++) {
             Copy& s = side[i]; Roster& r = s.r;
             if (s.to >= 0 && n >= s.at) { s.me = s.to; s.to = -1; }
-            r.script(s.me, s.lane, 15, false, now); r.check(now);
+            r.events(s.events); r.script(s.me, s.lane, 15, false, now); r.check(now);
             sent[i][n % 64][0] = r.me(); sent[i][n % 64][1] = r.want();
             const int from = n - delay - 1;
             if (from >= 0 && (quiet || rand() % 5)) { plays[i] = sent[1 - i][from % 64][0]; wants[i] = sent[1 - i][from % 64][1]; }
@@ -129,8 +129,8 @@ static bool swaps(unsigned seed) {
             const float y = r.command(now);
             if (y != 0) {
                 r.sent(y, now); const int code = int(y - Roster::Ask);
-                if (code >= 10) s.lane = code - 10;
-                else if (s.to < 0 && code % 5 != s.me && (code >= 5 || !s.deaf)) { s.to = code % 5; s.at = n + busy; }
+                if (code >= 10 && code < 15) s.lane = code - 10;
+                else if (s.to < 0 && code % 5 != s.me && (code >= 5 ? s.events || code < 15 : !s.deaf)) { s.to = code % 5; s.at = n + busy; }
             }
         }
     }
@@ -147,11 +147,35 @@ static int rosterRules() {
     CHECK(r.can(2, why, 96, t) && !why[0]);
     r.peer(true, true, 2, 2, t); CHECK(!r.can(2, why, 96, t) && !strcmp(why, "Your friend is playing Prompto")); CHECK(!r.steady() && r.command(t) == Roster::Lane + 2);
     r.script(0, 2, 7, true, t); CHECK(!r.can(1, why, 96, t) && !strcmp(why, "Finish the battle first"));
-    r.script(0, 2, 7, false, t); r.pick(1, t); CHECK(r.want() == 1 && r.command(t) == Roster::Ask + 1 && !r.steady()); r.sent(Roster::Ask + 1, t);
-    CHECK(r.command(t + 100) == 0); r.check(t + 4000); CHECK(r.command(t + 4000) == Roster::Force + 1); r.sent(Roster::Force + 1, t + 4000); r.script(1, 2, 7, false, t + 5000);
-    CHECK(r.steady() && r.lastDirect()); r.pick(0, t + 6000); CHECK(r.command(t + 6000) == Roster::Force); // the way that worked comes first
-    for (int n = 60; n < 260; n++) { r.check(t + n * 100); const float y = r.command(t + n * 100); if (y != 0) r.sent(y, t + n * 100); }
-    CHECK(r.want() == 1 && r.explain(why, 96, t + 22500) && strstr(why, "did not switch"));
+    r.script(0, 2, 7, false, t); r.pick(1, t); CHECK(r.want() == 1 && r.command(t) == Roster::Force + 1 && !r.steady()); r.sent(Roster::Force + 1, t);
+    CHECK(r.command(t + 100) == 0); r.check(t + 1500); CHECK(r.command(t + 1500) == Roster::Ask + 1); r.sent(Roster::Ask + 1, t + 1500); r.script(1, 2, 7, false, t + 3000);
+    CHECK(r.steady() && !strcmp(r.way(), "game request")); r.pick(0, t + 6000); CHECK(r.command(t + 6000) == Roster::Ask); // the way that worked comes first
+    for (int n = 60; n < 180; n++) { r.check(t + n * 100); const float y = r.command(t + n * 100); if (y != 0) r.sent(y, t + n * 100); }
+    CHECK(r.want() == 1 && r.explain(why, 96, t + 18000) && strstr(why, "did not switch"));
+    r.begin(true); r.events(true); r.script(0, 1, 15, false, t); r.pick(3, t); CHECK(r.command(t) == Roster::Force + 3); r.sent(Roster::Force + 3, t); // direct first, then the game's own switch
+    r.check(t + 1400); CHECK(r.command(t + 1400) == 0); r.check(t + 1500); CHECK(r.command(t + 1500) == Roster::Event + 3); r.sent(Roster::Event + 3, t + 1500);
+    r.check(t + 5500); CHECK(r.command(t + 5500) == Roster::Both + 3); r.sent(Roster::Both + 3, t + 5500); r.check(t + 9500); CHECK(r.command(t + 9500) == Roster::Force + 3); r.sent(Roster::Force + 3, t + 9500);
+    r.script(3, 1, 15, false, t + 10000); CHECK(r.me() == 3 && r.steady() && !strcmp(r.way(), "direct change"));
+    r.only(2); r.pick(1, t + 26000); CHECK(r.command(t + 26000) == Roster::Force + 1); r.sent(Roster::Force + 1, t + 26000); r.check(t + 27500); CHECK(r.command(t + 27500) == Roster::Force + 1);
+    r.begin(true); r.events(true); r.script(0, 1, 15, false, t); r.pick(1, t);                                          // the game undoes the change, after a long pause
+    for (int go = 0; go < 3; go++) {
+        const float way[] = {Roster::Force, Roster::Event, Roster::Both};
+        t += 3000; r.script(0, 1, 15, false, t); CHECK(r.command(t) == way[go] + 1); r.sent(way[go] + 1, t);
+        r.script(1, 1, 15, false, t + 400); CHECK(r.want() == 1); t += 90000; r.script(1, 1, 15, false, t); r.script(0, 1, 15, false, t + 100); CHECK(r.want() == (go < 2 ? 1 : 0));
+    }
+    CHECK(r.explain(why, 96, t + 200) && strstr(why, "put you back")); t = 1000;
+    // As recorded: the direct change is ignored, the switch is undone after 1.4 s and the full change does nothing. It must give up.
+    { int me = 0, back = -1, changes = 0; r.begin(true); r.events(true); r.script(0, 1, 15, false, t); r.pick(3, t);
+      for (int n = 1; n < 900; n++) { const int64_t w = t + n * 100; if (n == back) me = 0; r.script(me, 1, 15, false, w); r.check(w); const float y = r.command(w); if (y != 0) { r.sent(y, w); if (y == Roster::Event + 3) { me = 3; back = n + 14; changes++; } } }
+      CHECK(changes >= 1 && changes <= 4 && r.want() == 0 && me == 0); }
+    r.begin(true); r.events(true); r.script(0, 1, 15, false, t); r.pick(1, t); r.sent(Roster::Force + 1, t); r.script(1, 1, 15, false, t + 400);
+    for (int n = 0; n < 60; n++) r.script(1, 1, 15, false, t + 500 + n * 100);
+    r.script(0, 1, 15, false, t + 7000); CHECK(r.want() == 0);                                                          // F5 later on is the player's own choice
+    r.begin(true); r.events(true); r.only(Roster::Direct); r.script(0, 1, 15, false, t); r.peer(true, true, 3, 3, t); r.pick(1, t); r.script(0, 3, 15, false, t); // the same character again
+    CHECK(!r.refresh(t) && r.command(t) == Roster::Force + 1); r.sent(Roster::Force + 1, t); r.script(1, 3, 15, false, t + 300); CHECK(r.steady() && r.refresh(t + 400) && r.refreshing() && !r.steady());
+    CHECK(r.command(t + 400) == Roster::Force); r.sent(Roster::Force, t + 400); r.script(0, 3, 15, false, t + 700); CHECK(r.want() == 1 && r.refreshing() && r.command(t + 700) == Roster::Force + 1);
+    r.sent(Roster::Force + 1, t + 700); r.script(1, 3, 15, false, t + 1000); CHECK(!r.refreshing() && r.steady() && r.want() == 1 && r.command(t + 1100) == 0 && !r.refresh(t + 2000));
+    r.begin(true); r.events(true); r.script(0, 1, 15, false, t); CHECK(!r.refresh(t));                                 // Noctis in front of a wall, never changed by the mod
     r.begin(false); r.script(0, 1, 15, false, t); r.peer(true, false, -1, -1, t); CHECK(r.want() == 1);                 // joiner starts as Gladio
     r.script(1, 1, 15, false, t); CHECK(r.command(t) == Roster::Lane); r.script(1, 0, 15, false, t);
     r.peer(true, false, -1, -1, t + 4000); CHECK(!r.can(0, why, 96, t + 4000) && r.theirs(t + 4000) == 0);               // an older host is Noctis
@@ -178,9 +202,6 @@ static int words() {
     cleanName("\xff\xfe", 48, n); CHECK(!n[0]);                                        // not UTF-8
     cleanName("\xe3\x83\x8e\xe3\x82\xaf\xe3\x83\x88", 48, n); CHECK(strlen(n) == 9);   // Japanese survives
     cleanName("abcdefghijklmnopqrstuvwxyz", 48, n); CHECK(strlen(n) == 16);
-    const RECT r[] = {{0, 0, 10, 10}, {20, 0, 30, 10}, {0, 20, 30, 30}}; const bool on[] = {true, true, true}, off[] = {true, false, true};
-    CHECK(nextTarget(r, on, 3, 0, 1, 0) == 1 && nextTarget(r, on, 3, 0, 0, 1) == 2 && nextTarget(r, on, 3, 2, 0, -1) >= 0 && nextTarget(r, on, 3, 0, -1, 0) == -1);
-    CHECK(nextTarget(r, off, 3, 0, 1, 0) == -1 && nextTarget(r, off, 3, 1, 0, 1) == 0);
     Pad pad; XINPUT_GAMEPAD g{}; g.wButtons = XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_RIGHT_THUMB;
     CHECK(!pad.decode(g, 1000) && !pad.decode(g, 1400) && pad.decode(g, 1500) == PadToggle && !pad.decode(g, 9000)); // once per hold
     g.wButtons = XINPUT_GAMEPAD_LEFT_THUMB; CHECK(!pad.decode(g, 9100));                                          // sprint alone does nothing
@@ -198,8 +219,8 @@ static int names() {
     CHECK(guest.other.character == 0 && guest.other.wants == 2 && host.other.character == 1 && host.other.wants == 255);
     host.close(); guest.close(); thief.close(); return 0;
 }
-int main(int c, char**) {
-    if (c > 1) return trace();
+int main(int c, char** v) {
+    if (c > 1) return trace(!strcmp(v[1], "place"));
     AddVectoredExceptionHandler(1, onFault);
     alignas(16) Vec slot{0, 5, 0, 9}, want{0, 5, 0, 9}, next{1, 2, 3, 9}, got{};
     CHECK(lt_swap(&slot, &want, &next) == 1 && !memcmp(&slot, &next, 16));

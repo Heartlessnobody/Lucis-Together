@@ -8,13 +8,16 @@
 #   7221637  enemy position. Without an enemy: how the last battle area went, see command 9
 #   7321843  command position
 #   7331957  command: X value, Y number
+#   7441871  the player's health, the whole party's health, and how the enemy was made: 1 the way
+#            the game makes its own, 2 the plain way. All 0 without an enemy
 #
 #   1 create the enemy at the command position      3 remove it
 #   2 raise the remote damage taken to X            8 move it to the command position
-#   9 start the battle: put a battle area around the enemy, add the enemy to it,
-#     target the player and fill the encounter gauge
+#   9 start the battle: put a battle area around the enemy, add the enemy to it
+#     and fill the encounter gauge
 #  10 end the battle: empty the encounter gauge and delete the battle area
 #  11 the same, but also clear everything the game remembers about that area
+#  12 tell the enemy to target the player
 #   4 to 7 place Noctis, Gladio, Prompto or Ignis there, unless the player is that one
 #
 # Command 2 carries a running total, so repeating or losing one does no harm.
@@ -25,6 +28,7 @@ $fightState=New-VectorSlot
 $fightPlace=New-VectorSlot
 $fightSpot=New-VectorSlot
 $fightCommand=New-VectorSlot
+$fightParty=New-VectorSlot
 $doSpot=New-VectorSlot
 $doCommand=New-VectorSlot
 function New-Constant($value){New-TestNode "$framework.Variable.SequenceConstFloat" "<value_ type=`"float`">$value</value_>"}
@@ -66,9 +70,9 @@ function New-EnemyCheck{
   Set-PinLabel $test dynamicVarInputPin2_ A
   New-Branch $test resultPin_
 }
-function New-ReadHealth($kind){
+function New-ReadHealth($kind,$who=$enemy,$pin='get_'){
   $read=New-TestNode 'Black.Sequence.Actor.SequenceActionActorGetStatusInt' ($isolated+'<target_ value="0" type="enum">TARGET_OWN</target_><kind_ '+$kind+'</kind_>')
-  Connect-Pins $enemy get_ $read inValue_
+  Connect-Pins $who $pin $read inValue_
   $number=New-TestNode "$framework.Variable.Conversion.SequenceConversionIntToFloat" ''
   Connect-Pins $read int_ $number v_
   @{read=$read;number=$number}
@@ -88,7 +92,7 @@ function New-FightMove($actor,$pin){
   return $move
 }
 $fightTests=@()
-foreach($number in 1..11){
+foreach($number in 1..12){
   $test=New-FloatTest $order y_ (New-Constant $number) out_ $equal
   if($fightTests){Connect-Pins $fightTests[-1] false_ $test in_}
   $fightTests+=$test
@@ -106,12 +110,28 @@ Connect-Pins $clearTaken out_ $keepSpot in_
 Connect-Pins $createOnce out_ (New-AreaDelete) in_
 $create=New-TestNode 'Black.Sequence.Actor.SequenceActionActorCreate' ($isolated+'<isUseRayCheck_ type="bool">False</isUseRayCheck_><isForceCreateActor_EvenRayCheckNG_ type="bool">False</isForceCreateActor_EvenRayCheckNG_><upperRayOffset type="float">2</upperRayOffset><lowerRayOffset type="float">3</lowerRayOffset><isSameActorRayCheckNG_ type="bool">True</isSameActorRayCheckNG_><isHoldLODLevel_ type="bool">False</isHoldLODLevel_><deleteActorsAtDestroy_ type="bool">True</deleteActorsAtDestroy_><setInactiveAtSpawn_ type="bool">False</setInactiveAtSpawn_><setFadeAtSpawn_ type="bool">False</setFadeAtSpawn_><failAtNoResource_ type="bool">False</failAtNoResource_><deleteWhenEnterTray_ type="bool">False</deleteWhenEnterTray_><useSystemTime_ type="bool">False</useSystemTime_><actoryType_ value="0" type="enum">NONE</actoryType_><CharaEntry_ type="string">'+$enemyEntry+'</CharaEntry_><defaultAIControllerType_ value="2" type="enum">CONTROLLER_TYPE_SEQUENCE_VS0</defaultAIControllerType_><overwriteInteractionParamId_ type="Fixid" fixid="16817363">NONE</overwriteInteractionParamId_><isOverwriteDefaultControllerType_ type="bool">False</isOverwriteDefaultControllerType_><overrideAIParamId_ type="Fixid" fixid="16822291">NONE</overrideAIParamId_><bAsync_ type="bool">False</bAsync_>')
 Connect-Pins $createAt get_ $create position_
-Connect-Pins $keepSpot out_ $create in_
 $keepEnemy=New-Assign $create createdActor_ $enemy 6 SVT_OBJECT
 Connect-Pins $create finished_ $keepEnemy in_
 Connect-Pins $keepEnemy out_ $createOnce open_
 Connect-Pins $create failed_ $createOnce open_
 Connect-Pins $create failed_ (New-Notice 'LT fight - could not create the enemy') in_
+# The game's own scripts make their fight enemies with the scene control node below, which gives them
+# a team and a battle role. In the real game an enemy from the plain node woke up, walked to the
+# player and never attacked. So the plain node is only for when the other one fails.
+$crew=New-TestNode 'Black.Sequence.Actor.SceneControl.SequenceActionSCPersonalSetting' ('<actorType_ value="0" type="enum">NONE</actorType_><autoLoadCharaEntry_ type="bool">False</autoLoadCharaEntry_><charaEntry_ type="string">'+$enemyEntry+'</charaEntry_><overwriteParameterID_ type="Fixid" fixid="16841192">NONE</overwriteParameterID_><defaultAIControllerType_ value="2" type="enum">CONTROLLER_TYPE_SEQUENCE_VS0</defaultAIControllerType_><overwriteInteractionParamId_ type="Fixid" fixid="16817363">NONE</overwriteInteractionParamId_><teritoryFixId_ type="Fixid" /><isOverwriteDefaultControllerType_ type="bool">False</isOverwriteDefaultControllerType_><overrideAIParamId_ type="Fixid" fixid="16822291">NONE</overrideAIParamId_><maxSpawnNum_ type="int">1</maxSpawnNum_><minSpawnNum_ type="int">1</minSpawnNum_><maxAliveNum_ type="int">0</maxAliveNum_><minAliveNum_ type="int">0</minAliveNum_>')
+$spawn=New-TestNode 'Black.Sequence.Action.Actor.SceneControl.SequenceActionSCActorCreate' ($isolated+'<isUseRayCheck_ type="bool">False</isUseRayCheck_><isForceCreateActor_EvenRayCheckNG_ type="bool">False</isForceCreateActor_EvenRayCheckNG_><upperRayOffset type="float">2</upperRayOffset><lowerRayOffset type="float">3</lowerRayOffset><isSameActorRayCheckNG_ type="bool">True</isSameActorRayCheckNG_><isHoldLODLevel_ type="bool">False</isHoldLODLevel_><deleteActorsAtDestroy_ type="bool">True</deleteActorsAtDestroy_><setInactiveAtSpawn_ type="bool">False</setInactiveAtSpawn_><setFadeAtSpawn_ type="bool">False</setFadeAtSpawn_><failAtNoResource_ type="bool">False</failAtNoResource_><deleteWhenEnterTray_ type="bool">False</deleteWhenEnterTray_><useSystemTime_ type="bool">False</useSystemTime_><spawnPointType_ value="0" type="enum">BSSPT_SpecifiedPointOnly</spawnPointType_><spawnRadius_ type="float">4</spawnRadius_><isUseEachBlackPathNodeRadius_ type="bool">False</isUseEachBlackPathNodeRadius_><retryCountWhenRadius_ type="int">5</retryCountWhenRadius_><retryLimitRayCheckNGCount_ type="int">10</retryLimitRayCheckNGCount_><teamName_ type="string">NOTEAM</teamName_><teamType_ type="string">NOTYPE</teamType_><teamNameId_ type="Fixid" fixid="16890896">NO_TEAM</teamNameId_><teamTypeId_ type="Fixid" fixid="16890897">NO_TYPE</teamTypeId_><teamParamID_ type="Fixid" fixid="16844984">INVALID_ID</teamParamID_><tacticsID_ type="Fixid" fixid="16832996">TACTICS_NONE</tacticsID_><roleSetType_ value="0" type="enum">ROLE_SET_TYPE_VS0</roleSetType_><bAutoTeamMerge_ type="bool">False</bAutoTeamMerge_><spawnWeightType1_ value="0" type="enum">BSSWT_NoWeight</spawnWeightType1_><spawnWeightType2_ value="0" type="enum">BSSWT_NoWeight</spawnWeightType2_><spawnWeightType3_ value="0" type="enum">BSSWT_NoWeight</spawnWeightType3_><spawnPointWeightThreshhold_ type="float">10</spawnPointWeightThreshhold_><spawnPointSamePointWeightImpact_ type="float">15</spawnPointSamePointWeightImpact_><afterSpawnWaitTime_ type="float">2</afterSpawnWaitTime_><isDeathActorRecover_ type="bool">False</isDeathActorRecover_><m_SceneNoWhenActivated type="int">0</m_SceneNoWhenActivated><m_bIsScriptActivated type="bool">False</m_bIsScriptActivated><m_SelectRotationType value="0" type="enum">BlkSCSRT_SpecificVector</m_SelectRotationType><autoRandomYawMin_ type="int">-180</autoRandomYawMin_><autoRandomYawMax_ type="int">180</autoRandomYawMax_><TimeBetweenPawnSpawns type="float">0</TimeBetweenPawnSpawns><MinTimeBetweenPawnSpawns type="float">0</MinTimeBetweenPawnSpawns><isIKRayCheck_ type="bool">False</isIKRayCheck_>')
+Connect-Pins $crew spawnSet_ $spawn spawnSets_
+Connect-Pins $createAt get_ $spawn position_
+Connect-Pins $keepSpot out_ $spawn in_
+Connect-Pins $spawn failed_ $create in_
+$made=New-TestNode "$framework.Variable.SequenceVariableFloat" '<value_ type="float">0</value_>'
+$keepSpawn=New-Assign $spawn lastSpawned_ $enemy 6 SVT_OBJECT
+$madeSpawn=New-Assign (New-Constant 1) out_ $made 2 SVT_FLOAT
+$madePlain=New-Assign (New-Constant 2) out_ $made 2 SVT_FLOAT
+Connect-Pins $spawn eachSpawned_ $keepSpawn in_
+Connect-Pins $keepSpawn out_ $createOnce open_
+Connect-Pins $keepSpawn out_ $madeSpawn in_
+Connect-Pins $keepEnemy out_ $madePlain in_
 # 2: remote damage. Health is read again here, so a local hit in between still counts.
 $present=New-EnemyCheck
 Connect-Pins $fightTests[1] true_ $present in_
@@ -260,7 +280,10 @@ Connect-Pins $createOnce out_ (New-Assign $none out_ $tries 2 SVT_FLOAT) in_
 $provoke=New-TestNode 'Black.Sequence.Action.Actor.AI.Recognition.SequenceActionAISetForceTarget' ($isolated+'<slot_ value="8" type="enum">TARGET_SLOT_TYPE_LEVEL</slot_><setBodyTarget_ type="bool">False</setBodyTarget_>')
 Connect-Pins $enemy get_ $provoke inActor_
 Connect-Pins $pc actor_ $provoke inTargets_
-Connect-Pins $fightable true_ $provoke inSet_
+# 12: only when the enemy does not choose a target by itself.
+$targetable=New-EnemyCheck
+Connect-Pins $fightTests[11] true_ $targetable in_
+Connect-Pins $targetable true_ $provoke inSet_
 $gauge=New-TestNode 'Black.Sequence.Action.Level.BattleArea.SequenceActionSetForceEncountGage' ($isolated+'<encountGage_ type="float">100</encountGage_><second_ type="float">0</second_><resultReset_ type="bool">False</resultReset_>')
 Connect-Pins $fightable true_ $gauge in_
 # 10 and 11: end the battle. The game does not do this by itself after a forced one.
@@ -274,10 +297,20 @@ $forget=New-TestNode 'Black.Sequence.Action.Level.SequenceActionSetBattleAreaInf
 Connect-Pins $fightTests[10] true_ $forget in_
 Connect-Pins $fightTests[10] true_ (New-AreaDelete) in_
 
+$partyHealth=@(foreach($i in 0..3){New-TestNode "$framework.Variable.SequenceVariableFloat" '<value_ type="float">0</value_>'})
+$partySum=$partyHealth[0]
+$sumPin='get_'
+foreach($i in 1..3){
+  $add=New-TestNode "$framework.Variable.SequenceOperatorAdd" ''
+  Connect-Pins $partySum $sumPin $add in1_
+  Connect-Pins $partyHealth[$i] get_ $add in2_
+  $partySum=$add;$sumPin='out_'
+}
 function New-FightPhase($phase){
   $exists=New-EnemyCheck
   $now=New-ReadHealth $hp
   $most=New-ReadHealth $hpMax
+  $mine=New-ReadHealth $hp $pc actor_
   $delay=New-Delay '0.1'
   $done=@()
   foreach($live in $true,$false){
@@ -287,6 +320,11 @@ function New-FightPhase($phase){
     Connect-Pins $taken get_ $join z_
     Connect-Pins (New-Constant (7121521+$phase)) out_ $join w_
     $state=New-VectorWrite $join out_ $fightState
+    $party4=New-TestNode "$framework.Variable.Conversion.SequenceConversionFloatToVector" ''
+    if($live){Connect-Pins $mine.number o_ $party4 x_;Connect-Pins $partySum $sumPin $party4 y_;Connect-Pins $made get_ $party4 z_}
+    else{foreach($axis in 'x_','y_','z_'){Connect-Pins $none out_ $party4 $axis}}
+    Connect-Pins (New-Constant (7441871+$phase)) out_ $party4 w_
+    $team=New-VectorWrite $party4 out_ $fightParty
     if($live){$place=New-TaggedWrite $enemyPosition $fightPlace (7221637+$phase)}
     else{
       $nowhere=New-TestNode "$framework.Variable.Conversion.SequenceConversionFloatToVector" ''
@@ -295,11 +333,24 @@ function New-FightPhase($phase){
       $place=New-VectorWrite $nowhere out_ $fightPlace
     }
     Connect-Pins $state out_ $place in_
-    $done+=@{state=$state;place=$place}
+    Connect-Pins $place out_ $team in_
+    $done+=@{state=$state;team=$team}
   }
   Connect-Pins $exists true_ $now.read in_
   Connect-Pins $now.read out_ $most.read in_
-  Connect-Pins $most.read out_ $done[0].state in_
+  Connect-Pins $most.read out_ $mine.read in_
+  # Each member who is there, one after the other. The others keep their last number.
+  $from=@(@{node=$mine.read;pin='out_'})
+  foreach($i in 0..3){
+    $here=New-Branch $inParty[$i] resultPin_
+    $health=New-ReadHealth $hp $party $members[$i]
+    $keep=New-Assign $health.number o_ $partyHealth[$i] 2 SVT_FLOAT
+    foreach($f in $from){Connect-Pins $f.node $f.pin $here in_}
+    Connect-Pins $here true_ $health.read in_
+    Connect-Pins $health.read out_ $keep in_
+    $from=@(@{node=$keep;pin='out_'},@{node=$here;pin='false_'})
+  }
+  foreach($f in $from){Connect-Pins $f.node $f.pin $done[0].state in_}
   Connect-Pins $exists false_ $done[1].state in_
   # Take the command, then clear both inboxes before anything runs.
   # The copies carry no tag, so the DLL can only ever find the inboxes.
@@ -309,7 +360,7 @@ function New-FightPhase($phase){
   $emptyCommand=New-ConstVector 0 -4567123 0 (7331957+$phase)
   $clearSpot=New-VectorWrite $emptySpot out_ $fightSpot
   $clearCommand=New-VectorWrite $emptyCommand out_ $fightCommand
-  foreach($path in $done){Connect-Pins $path.place out_ $takeSpot in_}
+  foreach($path in $done){Connect-Pins $path.team out_ $takeSpot in_}
   Connect-Pins $takeSpot out_ $takeCommand in_
   Connect-Pins $takeCommand out_ $clearSpot in_
   Connect-Pins $clearSpot out_ $clearCommand in_
