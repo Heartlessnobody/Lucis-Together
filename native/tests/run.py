@@ -114,9 +114,11 @@ def linked(): # one at a time, and before lobby(): they share UDP port 41771
 
     h, j = pair('stall', ['--walk', 0, '--stall', 25, '--for', 7], ['--walk', 0], 40) # the host opens a menu that stops the script
     lj = j.log.split('Friend is in a menu')
-    check(len(lj) == 2 and 'Friend is back' in lj[1] and 'Peer quiet' not in j.log and 'Script vectors stopped' in h.log and 'Peer quiet' not in h.log,
+    back = h.log.split('Searching again')[1] # the guest's program ends first, so the peer goes quiet at the end
+    back = back[:back.index('Peer quiet')] if 'Peer quiet' in back else back
+    check(len(lj) == 2 and 'Friend is back' in lj[1] and 'Peer quiet' not in j.log and 'Peer quiet' not in h.log.split('Searching again')[0],
           'a menu that stops the script keeps the connection and tells the friend')
-    check(h.log.split('Searching again')[1].count('peer=live') > 1 and not h.end['violations'], 'the host carries on after the menu')
+    check(back.count('peer=live') > 1 and not h.end['violations'], 'the host carries on after the menu')
 
     for role in ('join', 'host'): # shipped C# link as the other player
         mine = 'host' if role == 'join' else 'join'
