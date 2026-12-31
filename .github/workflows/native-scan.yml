@@ -37,6 +37,12 @@ jobs:
         run: |
           Compress-Archive native/dinput8.dll native/LucisTogether-native.zip
           ./tests/DefenderScan.ps1 native/dinput8.dll,native/LucisTogether-native.zip
+      - name: Compile the scripted player used by live checks
+        if: always()
+        shell: pwsh
+        run: |
+          & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo "/out:$env:RUNNER_TEMP\Peer.exe" native\tests\Peer.cs src\PartyLink.cs src\LinkWire.cs src\Pose.cs
+          if($LASTEXITCODE){throw 'Peer.cs did not compile.'}
       - name: Run the DLL in the stand-in game with real-time protection on
         if: always()
         shell: pwsh

@@ -3,7 +3,8 @@
 #   ./LiveTest.ps1 -GameDir <folder with ffxv_s.exe> -Mode probe     install (or demo, lobby)
 #   ./LiveTest.ps1 -GameDir <folder> -Wait 300                       wait for a result
 #   ./LiveTest.ps1 -GameDir <folder> -Remove                         undo
-param([Parameter(Mandatory)][string]$GameDir,[ValidateSet('probe','demo','lobby')][string]$Mode,[int]$Wait,[switch]$Remove)
+# -Loopback adds 127.0.0.1 to the lobby, for a scripted player on the same PC.
+param([Parameter(Mandatory)][string]$GameDir,[ValidateSet('probe','demo','lobby')][string]$Mode,[int]$Wait,[switch]$Remove,[switch]$Loopback)
 $ErrorActionPreference='Stop'
 $game=Join-Path $GameDir 'ffxv_s.exe'
 if(!(Test-Path -LiteralPath $game)){throw "ffxv_s.exe is not in $GameDir"}
@@ -19,7 +20,7 @@ if($Mode -or $Remove){
   foreach($f in $ini,$log,(Join-Path $GameDir 'LucisTogether-previous.log'),(Join-Path $GameDir 'LucisTogether-invite.txt')){if(Test-Path -LiteralPath $f){Remove-Item -LiteralPath $f}}
   if($Remove){'Removed the test DLL, its ini and its logs.';return}
   Copy-Item -LiteralPath $source -Destination $dll
-  Set-Content -LiteralPath $ini -Value "[LucisTogether]`r`nMode=$Mode" -Encoding Ascii
+  Set-Content -LiteralPath $ini -Value "[LucisTogether]`r`nMode=$Mode$(if($Loopback){"`r`nSecondCopy=1"})" -Encoding Ascii
   "Installed in $Mode mode. Launch with the usual shortcut, load the spare save and stay in the game window."
 }
 if($Wait){
