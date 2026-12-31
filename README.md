@@ -17,6 +17,8 @@ Close the game and old overlay on both PCs. Extract the complete ZIP into a new 
 
 ## Install on both PCs
 
+> **No download at the moment.** The 1.8 and 1.9.1 downloads were taken down on December 31, 2026 after antivirus warnings, while an in-game DLL is made to replace `LucisTogether.exe`. The steps below apply to a copy you [build from source](#building-from-source).
+
 1. Extract the entire LucisTogether-1.9.1.zip to a writable folder. Close FFXV and any older Lucis Together viewers or bridges.
 2. In Flagrum, remove the old Lucis Together entry if you have one. Install LucisTogether-1.9.1.fmod and enable it. Both roles are in this one file.
 3. Launch the game **through Flagrum**. Once the game window is open, run LucisTogether.exe from the extracted folder. Return to the game window. Click Hide to dismiss the lobby. Click the Lucis Together icon in the Windows notification area to reopen it.
