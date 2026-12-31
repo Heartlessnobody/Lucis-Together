@@ -1,0 +1,110 @@
+# How it works
+
+FFXV has no multiplayer to switch on. Lucis Together runs two separate single-player games and makes one party member in each copy the other player's movements.
+
+```mermaid
+flowchart LR
+  subgraph A["Host's PC"]
+    GA["FFXV + Flagrum mod<br/>Noctis is the player<br/>Gladiolus copies the friend"] <-->|tagged vectors<br/>in memory| DA[dinput8.dll]
+  end
+  subgraph B["Friend's PC"]
+    DB[dinput8.dll] <-->|tagged vectors<br/>in memory| GB["FFXV + Flagrum mod<br/>Gladiolus is the player<br/>Noctis copies the host"]
+  end
+  DA <-->|signed UDP<br/>about 10 a second| DB
+```
+
+Nothing else is shared. Enemies, quests, items and saves belong to each game on its own.
+
+This page describes mod 1.9.1 and the DLL on the main branch. The [DLL reference](../native/README.md) covers its modes, settings and design choices.
+
+## The Flagrum mod
+
+The mod replaces one script file, `worldshare_buddy.ebex`. `src/Graph.ps1` builds it from the script in your own game, so this repository holds none of the game's files.
+
+About ten times a second the script:
+
+1. Writes the player's position and rotation, and the companion's position.
+2. Reads one command from an inbox, carries it out, and writes it back as an echo.
+
+Two copies of this loop take turns, called phases 0 and 1. When the friend joins, the same script asks the game to make Gladiolus the player.
+
+## The DLL
+
+FFXV loads `dinput8.dll` from its own folder when it asks Windows for DirectInput. The DLL passes that request on to Windows' own copy.
+
+It finds the script's values by looking for tagged vectors in the game's private memory. Each has four numbers, and the fourth is a tag plus the phase:
+
+| Tag | Direction | Holds |
+| --- | --- | --- |
+| 6517421 | From the game | Position of the player, as Noctis |
+| 6617421 | From the game | Position of the player, as Gladiolus |
+| 8439513 | From the game | Rotation of the player |
+| 6317421 | From the game | Position of the companion |
+| 7543381 | To the game | Inbox: the next command |
+| 7423721 | From the game | Echo of the last command |
+
+The player's tag is 10000 higher during a battle.
+
+A tag alone is not enough, because the game also keeps unused templates with the same numbers. The DLL accepts a vector only after it has seen the phase change several times.
+
+The inbox is the only thing it writes. It swaps in a command only while the inbox still holds the idle value, so it can't overwrite something the game has changed. It installs no hooks and changes no game code.
+
+One exception is off by default: with `Menus=1` and a separate test mod, the DLL also writes one number that says whether a session is running.
+
+### Commands
+
+The second number of a command says what it is:
+
+| Value | Meaning |
+| --- | --- |
+| Negative | Do nothing. Used to test the round trip |
+| 1.5 to 2.5 | Move up or down. 2 means no change in height |
+| 10 and up | Walk by the given step, at most 0.9 units |
+| 999997 | Turn to face a direction |
+| 999998 | Stand still |
+| 999999 | Make Gladiolus the player |
+
+## The network link
+
+The two DLLs talk directly over UDP. There is no server. The host listens on port **41771**.
+
+An invite looks like `LT9-<address>-<key>`. The address is the host's private IPv4 address, and the key is 16 random bytes made for each session.
+
+**Movement message, `LT19`, 114 bytes, once per script update:**
+
+| Bytes | Content |
+| --- | --- |
+| 0 to 3 | `LT19` |
+| 4 | 1 if sent by the friend who joined |
+| 5 | 1 if in battle |
+| 6 to 21 | The other side's session ID, as last heard |
+| 22 to 25 | Number of the last message received |
+| 26 to 81 | The pose: `PLT1`, own session ID, message number, time, position, rotation |
+| 82 to 113 | HMAC-SHA256 of everything before it, using the key |
+
+**Info message, `LTI1`, 123 bytes, about once a second:** the player's name, character, and whether their game is in a menu or loading. It is signed the same way. Version 1.9.1 of the old overlay ignores it.
+
+Rules that keep the link safe:
+
+- Only private addresses are accepted: `10.x`, `172.16.x` to `172.31.x`, `192.168.x`, and `100.64.x` to `100.127.x`, plus this PC itself.
+- A message counts only if its signature is right, its number is new, and it answers a recent message.
+- Messages are signed, not encrypted. Someone who can watch your network can read positions and names, but can't fake them. ZeroTier and Tailscale add their own encryption.
+
+## Movement rules
+
+- **Even walking:** the companion replays the friend's path slightly late, instead of chasing the newest position. This stops short, jerky steps.
+- **Jumps:** a quick rise is read as a jump and copied as one push, sized for the height it is heading for.
+- **Lost messages:** the companion stands still after 0.4 seconds without news, and goes back to the game's AI after 1.2 seconds.
+- **Distance:** the companion goes back to the game's AI when the players are more than 15 units apart, when it is more than 12 units from where it should be, or when the height difference is about 3 units.
+- **Battle:** movement sharing stops while either player is fighting.
+
+The same rules exist twice, in `src/PartyLink.cs` and in `native/src/link.h` with `trail.h`. A test checks that both make the same decisions.
+
+## Known limits, and why
+
+| Limit | Cause |
+| --- | --- |
+| Gladiolus can't attack or jump | The script hands over control of him, but the game doesn't give him a player's moves |
+| He freezes after joining in Hammerhead | Not fully understood. It has been seen when the change happens inside the outpost, and not in the one test that made it outside |
+| Menus stop shared movement | The game pauses its scripts behind its main menu, map and loading screens |
+| One game version only | The script comes from build 6575095, and the DLL checks that file before it starts |
