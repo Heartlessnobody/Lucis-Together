@@ -69,15 +69,15 @@ YOU BOTH NEED
   a. Start the game with Launch Game in Flagrum. If that shows an API
      error, use the shortcut described at the end of this file.
      The CO-OP menu opens while the game is starting. Choose Return to
-     game, then load the spare save. F8 opens and closes the menu.
+     game, then load the spare save. F10 opens and closes the menu.
      A notice "(Debug) Lucis Together 1.9.1 - Open the lobby to Host /
      Join" appears after loading. Close it and carry on.
-  b. HOST: press F8. You can enter a name for your friend to see. On the
+  b. HOST: press F10. You can enter a name for your friend to see. On the
      Network row, use the arrows to pick yours. At home, pick your Wi-Fi
      or Ethernet. Otherwise pick the one that names ZeroTier or Tailscale.
      Check it, because the first one may be wrong. Choose Host a session,
      then Copy invite. Send the code to your friend privately.
-  c. FRIEND: copy the code, press F8 and choose Join a friend.
+  c. FRIEND: copy the code, press F10 and choose Join a friend.
      Then choose Resume. Changing to Gladio takes up to 20 seconds.
      A notice "(Debug) LT A - requesting native change" is normal.
   d. Walk close to each other. The bar above your party's health at the
@@ -103,7 +103,7 @@ YOU BOTH NEED
 IF SOMETHING GOES WRONG
 
   No CO-OP menu
-      Click into the game and press F8. Use borderless mode. Check that
+      Click into the game and press F10. Use borderless mode. Check that
       dinput8.dll is next to ffxv_s.exe.
   "This version of FFXV isn't supported"
       Update the game in Steam, or verify its files there.
