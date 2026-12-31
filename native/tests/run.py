@@ -145,6 +145,14 @@ def linked(): # one at a time, and before lobby(): they share UDP port 41771
     peak = max(r[7] for r in j.rows); check(peak > 73.4 and abs(j.rows[-1][7] - 73) < .1, "host's jump seen by joiner: peak +%.2f, landed" % (peak - 73))
     check(not h.end['violations'] and not j.end['violations'], 'no write outside the inbox in either game')
 
+    h, j = pair('stall', ['--walk', 0, '--stall', 25, '--for', 7], ['--walk', 0], 40) # the host opens a menu that stops the script
+    lj = j.log.split('Friend is in a menu')
+    back = h.log.split('Searching again')[1] # the guest's program ends first, so the peer goes quiet at the end
+    back = back[:back.index('Peer quiet')] if 'Peer quiet' in back else back
+    check(len(lj) == 2 and 'Friend is back' in lj[1] and 'Peer quiet' not in j.log and 'Peer quiet' not in h.log.split('Searching again')[0],
+          'a menu that stops the script keeps the connection and tells the friend')
+    check(back.count('peer=live') > 1 and not h.end['violations'], 'the host carries on after the menu')
+
     new = ['--mod2', 1]
     h, j = pair('apart', ['--trek', 130, '--walk', 0, *new], ['--walk', 0, *new], 96)
     end = math.hypot(j.rows[-1][6] - h.rows[-1][2], j.rows[-1][8] - h.rows[-1][4]); far = max(r[2] for r in h.rows) - 100; follow = max(r[6] for r in j.rows) - 102
@@ -203,13 +211,13 @@ def lobby(new=()): # new: mod 2.0, and the characters are picked by clicking
         time.sleep(6)
         for d in (A, B): x(d, 'mousemove', 60, 650, 'click', 1) # the virtual desktop does not focus a new window by itself
         check(until(h, 'LOBBY open') and until(j, 'LOBBY open'), 'lobby opens by itself once the game has focus'); time.sleep(.5); shot(A, 'lobby-start')
-        click(B, 200, 141); time.sleep(.3); shot(B, 'lobby-no-invite'); x(B, 'key', 'Escape')
+        click(B, 200, 187); time.sleep(.3); shot(B, 'lobby-no-invite'); x(B, 'key', 'Escape')
         check('Joining' not in open(j.dir + '/LucisTogether.log').read(), 'join without an invite is refused')
-        click(A, 200, 204); x(A, 'type', 'Nyx'); click(B, 200, 204); x(B, 'type', 'Crowe'); time.sleep(.3)
+        click(A, 200, 250); x(A, 'type', 'Nyx'); click(B, 200, 250); x(B, 'type', 'Crowe'); time.sleep(.3)
         x(A, 'key', 'Return'); x(A, 'key', 'Up', 'Up', 'Up'); x(A, 'key', 'Return')                  # from the name to Host, with keys only
         check(until(h, 'INVITE LT9-', 5), 'arrow keys and Enter start a session'); code = re.findall('INVITE (LT9-\\S+)', h.sofar())[-1]
         x(A, 'key', 'Return'); time.sleep(.3); shot(A, 'lobby-hosting') # Copy invite has the focus
-        click(B, 200, 172); x(B, 'type', 'Join me: ' + code + ' bye'); time.sleep(.3); click(B, 200, 141)
+        click(B, 200, 218); x(B, 'type', 'Join me: ' + code + ' bye'); time.sleep(.3); click(B, 200, 187)
         check(until(j, 'PLAYING 1' if new else 'SWITCHED'), 'an invite with other words around it joins as Gladio'); time.sleep(6); shot(A, 'lobby-linked')
         if new: # Prompto is the fourth plate here and player 2 in the game
             click(A, 1138, 540); check(until(h, 'PLAYING 2', 15), 'picker: host clicks Prompto and becomes him'); time.sleep(2.5); shot(A, 'swapped')
@@ -219,7 +227,7 @@ def lobby(new=()): # new: mod 2.0, and the characters are picked by clicking
             check(a == (2, 0) and b == (0, 2) and not h.end['violations'] and not j.end['violations'], 'picker: both games agree on who plays whom: %s %s' % (a, b)); return
         x(B, 'key', OPEN); time.sleep(.6); shot(B, 'panel-linked'); x(B, 'key', OPEN); time.sleep(.6)
         check(j.sofar().count('LOBBY open') == 2, OPEN + ' opens and closes the lobby')
-        click(A, 200, 172); time.sleep(.5); shot(A, 'lobby-leave'); check('Disconnected' not in open(h.dir + '/LucisTogether.log').read(), 'leaving asks for a second press')
+        click(A, 200, 218); time.sleep(.5); shot(A, 'lobby-leave'); check('Disconnected' not in open(h.dir + '/LucisTogether.log').read(), 'leaving asks for a second press')
         click(A, 550, 402); time.sleep(1.5); shot(A, 'lobby-disconnected'); shot(B, 'panel-lost')
         saved = open(h.dir + '/LucisTogether.ini', 'rb').read(); check(b'Name=Nyx' in saved.replace(b'\0', b''), 'name is remembered')
         h.done(); j.done(); lh, lj = h.log, j.log
@@ -227,7 +235,7 @@ def lobby(new=()): # new: mod 2.0, and the characters are picked by clicking
         check(code not in lh + lj and code.split('-')[2] not in lh + lj, 'invite never logged')
         check(not h.end['violations'] and not j.end['violations'], 'lobby games: no write outside the inbox and the session flag')
         flags = [re.findall(r'COOP%d (\d)' % i, g.text) for g in (h, j) for i in (0, 1)]
-        check(flags[:2] == [['1', '0']] * 2 and flags[2:] == [['1']] * 2, "menus keep the game running from the first contact until the session ends: %s" % flags)
+        check(flags[:2] == [['1', '0']] * 2 and flags[2:] == [['1']] * 2, "menus keep the game running while the session is open: %s" % flags)
     finally:
         for s in screens: s.terminate()
         for d in (A[1:], B[1:]): shutil.rmtree(tmp + '/wine' + d, ignore_errors=True)
@@ -245,14 +253,16 @@ def menus():
     try:
         subprocess.run(['cp', '-a', os.environ['HOME'] + '/.wine', tmp + '/wine75'], check=True)
         time.sleep(1); screens.append(subprocess.Popen(['openbox', '--sm-disable'], env=dict(env, DISPLAY=d), stderr=subprocess.DEVNULL))
-        g = Game('menus', 'Menus=1', '--seconds', 40, '--window', 720, '--walk', 0, '--menus', 18, display=d)
+        g = Game('menus', 'Menus=1', '--seconds', 40, '--window', 720, '--walk', 0, '--menus', 18, '--steal', 31, display=d)
         time.sleep(6); x('mousemove', 60, 650, 'click', 1); check(until('LOBBY open'), 'menus: lobby opens'); x('key', OPEN); check(until('LOBBY closed'), 'menus: lobby closed')
         check(until('ENTRY shown'), 'menus: entry shows in the main menu'); shown = g.sofar(); check(shown.index('MENU open 1') < shown.index('ENTRY shown'), 'menus: not before the menu opens')
         subprocess.run(['import', '-display', d, '-window', 'root', out + '/entry-main.png'], check=False)
         check(until('ENTRY hidden', 1, 6) and until('ENTRY shown', 2, 6), 'menus: hidden on a sub page, back on the first page'); check(until('ENTRY hidden', 2, 6), 'menus: hidden when the menu closes')
         check(until('ENTRY shown', 3, 12) and 'MENU open 2' in g.sofar(), 'menus: entry shows in the Esc menu'); x('mousemove', 200, 346); time.sleep(.4)
         subprocess.run(['import', '-display', d, '-window', 'root', out + '/entry-esc.png'], check=False); x('click', 1)
-        check(until('LOBBY open', 2, 5), 'menus: a click on the entry opens the lobby'); g.done()
+        check(until('LOBBY open', 2, 5), 'menus: a click on the entry opens the lobby')
+        check(until('STOLE', 1, 12), 'menus: the game takes the keyboard'); time.sleep(.6); x('key', 'Down'); time.sleep(.3); x('key', OPEN)
+        check(until('LOBBY closed', 2, 4) and 'GAMEKEY 40' not in g.sofar(), 'menus: the lobby takes it back, so no key reaches the game'); g.done()
         check(not g.end['violations'] and 'COOP' not in g.text, 'menus: nothing written without a session')
     finally:
         for s in screens: s.terminate()

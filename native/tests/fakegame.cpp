@@ -43,13 +43,15 @@ struct Side { // five live slots, seven with mod 2.0, separated by canaries as n
     }
 };
 
+static int stealAt; // seconds until the game takes the keyboard, as after a click on its title bar
+static LRESULT CALLBACK gameProc(HWND w, UINT m, WPARAM a, LPARAM b) { if (m == WM_KEYDOWN) printf("GAMEKEY %d\n", int(a)); return DefWindowProcW(w, m, a, b); }
 // A window for the lobby to sit on. Echoes the invite box so the test can read it.
 static DWORD WINAPI windowThread(void* size) {
-    WNDCLASSW k{}; k.lpfnWndProc = DefWindowProcW; k.lpszClassName = L"FakeGame"; k.hbrBackground = HBRUSH(GetStockObject(DKGRAY_BRUSH)); RegisterClassW(&k);
+    WNDCLASSW k{}; k.lpfnWndProc = gameProc; k.lpszClassName = L"FakeGame"; k.hbrBackground = HBRUSH(GetStockObject(DKGRAY_BRUSH)); RegisterClassW(&k);
     const int height = int(INT_PTR(size));
     const HWND w = CreateWindowW(L"FakeGame", L"FINAL FANTASY XV WINDOWS EDITION", WS_POPUP | WS_VISIBLE, 0, 0, height * 16 / 9, height, nullptr, nullptr, nullptr, nullptr);
     SetForegroundWindow(w); SetTimer(w, 1, 200, nullptr);
-    wchar_t last[96]{}; bool wasOpen = false; MSG m;
+    wchar_t last[96]{}; bool wasOpen = false; MSG m; const DWORD began = GetTickCount();
     while (GetMessageW(&m, nullptr, 0, 0) > 0) {
         const HWND lobby = FindWindowW(L"LucisTogetherLobby", L"Lucis Together");
         if (const HWND edit = lobby ? GetDlgItem(lobby, 10) : nullptr) {
@@ -57,6 +59,7 @@ static DWORD WINAPI windowThread(void* size) {
             if (wcscmp(now, last)) { wcscpy(last, now); printf("INVITE %ls\n", now); }
             const bool open = IsWindowVisible(lobby); if (open != wasOpen) { wasOpen = open; puts(open ? "LOBBY open" : "LOBBY closed"); }
         }
+        if (stealAt && GetTickCount() - began > DWORD(stealAt) * 1000) { stealAt = 0; SetForegroundWindow(w); SetFocus(w); puts("STOLE the keyboard"); }
         DispatchMessageW(&m);
     }
     return 0;
@@ -85,6 +88,7 @@ static DWORD WINAPI menuThread(void* opens) { // each menu: closed, first page, 
 }
 
 int main(int c, char** v) {
+    stealAt = option(c, v, "--steal", 0);
     if (const int h = option(c, v, "--window", 0)) CreateThread(nullptr, 0, windowThread, reinterpret_cast<void*>(INT_PTR(h)), 0, nullptr);
     setvbuf(stdout, nullptr, _IONBF, 0);
     static const GUID anyId{};
@@ -130,6 +134,7 @@ int main(int c, char** v) {
         }
         if (reloadAt && n == reloadAt) { side.check(); side.destroy(); printf("RELOAD\n"); Sleep(1500); side.create(joined ? 6617421 : 6517421, misalign, mod2 ? 7 : 5); fresh = true; }
         if (leave && n && n % leave == 0) { side.check(); side.destroy(); player = 0; joined = false; whole = true; changeAt = -1; cast[0].x = 100; cast[1].x = 102; printf("RELOAD\n"); Sleep(1500); side.create(6517421, misalign, mod2 ? 7 : 5); fresh = true; continue; }
+        if (n && n == option(c, v, "--stall", 0) * 10) { printf("STALL\n"); Sleep(DWORD(option(c, v, "--for", 6)) * 1000); printf("GO\n"); } // a menu stops the script
         const bool fighting = battle && n >= battle * 10 && n < battle * 10 + 20;
         const Vec in = side.get(4);
         if (!fresh && (in.w != 7543381.f + (phase ^ 1) || !((mod2 && in.y > 1000000 && in.y <= 1040000) || in.x * in.x + in.z * in.z <= 0.8111f))) violation("inbox", in);
