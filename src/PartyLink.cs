@@ -171,7 +171,9 @@ sealed class PartyLink : IDisposable {
         takeoff=-1;grounded=0;rising=starting=false;
     }
     // Null releases the companion to the party AI.
-    float[] Release(){ForgetMotion();landing=false;return null;}
+    float[] Release(){ForgetMotion();landing=paired=false;return null;}
+    // Only a companion already following the peer is worth holding through a gap.
+    bool paired;
     static float[] Lift(float x,float dy,float z){
         return new float[]{x,2+Math.Max(-0.5f,Math.Min(0.5f,dy)),z};
     }
@@ -186,7 +188,7 @@ sealed class PartyLink : IDisposable {
     public float[] Move(Pose local,Pose replica,int seq,float[] prior){
         away="";
         if(local.battle)return Release();
-        if(holding && !other.battle){
+        if(holding && paired && !other.battle){
             if(takeoff>=0 && !starting){landing=true;takeoff=-1;}
             gait="Holding";still=0;lastYaw=float.NaN;
             return (landing?Lower(replica,prior,0,0):null)??new float[]{0,Hold,0};
@@ -196,7 +198,7 @@ sealed class PartyLink : IDisposable {
         float dx=other.a[0]-local.a[0],dz=other.a[2]-local.a[2];
         if(dx*dx+dz*dz>225 || x*x+z*z>144 || Math.Abs(other.a[1]-local.a[1])>3 ||
            Math.Abs(other.a[1]-replica.a[1])>2.8f){away=Directions(local,replica);return Release();}
-        trend=float.NaN;
+        trend=float.NaN;paired=true;
         float age=Age()*0.4f; // Full age overshoots when the peer stops.
         x+=vx*age;z+=vz*age;
         if(prior!=null && prior[1]>0 && prior[1]<Face){x-=prior[0];z-=prior[2];}

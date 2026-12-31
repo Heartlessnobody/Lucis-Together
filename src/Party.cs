@@ -82,7 +82,7 @@ class Party {
         if(link.connected!=wasLinked){wasLinked=link.connected;Log(wasLinked?"Peer live, reconnects="+link.resumes:"Peer quiet for 400 ms - holding companion");}
         if(local.battle!=wasBattle){wasBattle=local.battle;Log(wasBattle?"Native battle started":"Native battle ended");}
         rx=link.count;stage=local.battle?"Local battle - sync paused":
-              link.connected && link.other.battle?"Peer battle - sync paused":link.holding?"Connection unstable - holding":!link.connected?(joining?"Waiting for host packets":"Waiting for player packets"):
+              link.connected && link.other.battle?"Peer battle - sync paused":link.holding && d!=null?"Connection unstable - holding":!link.connected?(joining?"Waiting for host packets":"Waiting for player packets"):
               d==null?"Peer online - move closer":!pilot.ready || commands==0?"Peer online - checking commands":
               "Movement linked";
         Pose q=link.other;

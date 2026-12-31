@@ -105,6 +105,8 @@ static class Tests {
                 Check(host.away=="Friend 30 units behind you",host.away);
                 q.a[2]=h.a[2]+9000;host.Move(h,gladio,338,null);
                 Check(host.away.StartsWith("Different areas"),host.away);
+                Thread.Sleep(450);
+                Check(host.Move(h,gladio,339,null)==null,"released companion grabbed again");
                 CheckLogs();
 
                 File.WriteAllText("Test.log","PASS role reattach, battle telemetry, combat pause, reconnect, ACK, idle facing, jump, sprint, range, directions, log rotation, hold, invites, wrong key rejected, host "+host.count+", join "+client.count+", moves "+moves+", idle "+holds+", disconnect");
