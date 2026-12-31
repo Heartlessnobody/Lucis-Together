@@ -4,10 +4,10 @@ FFXV has no multiplayer to switch on. Lucis Together runs two separate single-pl
 
 ```mermaid
 flowchart LR
-  subgraph A[Host's PC]
+  subgraph A["Host's PC"]
     GA["FFXV + Flagrum mod<br/>Noctis is the player<br/>Gladiolus copies the friend"] <-->|tagged vectors<br/>in memory| DA[dinput8.dll]
   end
-  subgraph B[Friend's PC]
+  subgraph B["Friend's PC"]
     DB[dinput8.dll] <-->|tagged vectors<br/>in memory| GB["FFXV + Flagrum mod<br/>Gladiolus is the player<br/>Noctis copies the host"]
   end
   DA <-->|signed UDP<br/>about 10 a second| DB
