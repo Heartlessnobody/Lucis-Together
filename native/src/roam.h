@@ -17,6 +17,7 @@ class Roam {
     void put(const float p[3]) { std::memcpy(peer_, p, 12); }
     void beside(const Pose& me, float x) { peer_[0] = me.a[0] + x; peer_[1] = me.a[1]; peer_[2] = me.a[2]; }
 public:
+    bool done() const { return stage_ == Done; }
     bool tick(Motion& m, const Pose& me, const Pose& replica, int seq, const float* prior, float d[3], int missed) {
         if (stage_ == Done) return false;
         if (!begun_) { begun_ = true; at_ = seq; std::memcpy(last_, replica.a, 12); log("Roam: start, place command %s", m.canPlace ? "available" : "MISSING - install the new mod"); }

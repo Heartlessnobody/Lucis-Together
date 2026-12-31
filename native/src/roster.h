@@ -1,13 +1,165 @@
-// Who plays whom, for the lobby's party row. Characters are numbered as in
-// characterName(): 0 Noctis, 1 Gladiolus, 2 Ignis, 3 Prompto.
-// Character swapping replaces these. Today the role decides: host 0, joiner 1.
+// Who plays whom. Decides which character this player controls, which companion
+// stands in for the friend, and who gives way when both want the same one.
+// Needs mod 2.0, whose script reports the party and accepts character commands.
+// Time is passed in so tests can replay it exactly.
 #pragma once
 #include "ui_status.h"
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <initializer_list>
 
 namespace lt {
-inline int myCharacter() { const View v = status.get(); return v.gladio || v.join; } // -1: unknown
-inline int friendCharacter() { return status.get().friendCharacter; }
-// Returns false and says why when this character cannot be chosen now.
-inline bool canPick(int, char* why, int size) { snprintf(why, size_t(size), "The host is Noctis and the guest is Gladiolus."); return false; }
-inline void pickCharacter(int) {}
+class Roster {
+public:
+    // The game's own player numbers. The lobby and the network use another order,
+    // see character() below.
+    enum { Noctis, Gladio, Prompto, Ignis, Unknown = -1 };
+    static constexpr float Ask = 999900, Force = 999905, Lane = 999910; // inbox commands, plus a player number
+    static const char* name(int c) { static const char* n[] = {"Noctis", "Gladiolus", "Prompto", "Ignis"}; return c >= 0 && c < 4 ? n[c] : "nobody"; }
+    static bool control(float y) { return y >= Ask && y < 999920; }
+private:
+    static constexpr int Tries = 4;
+    // FFXV carried out every direct change within 0.3 s and ignored its own change request.
+    int64_t patience() const { return direct_ ? 1500 : 4000; }
+    mutable SRWLOCK lock_ = SRWLOCK_INIT;
+    struct Guard { SRWLOCK* l; explicit Guard(SRWLOCK& x) : l(&x) { AcquireSRWLockExclusive(l); } ~Guard() { ReleaseSRWLockExclusive(l); } };
+    bool active_{}, modded_{}, host_{}, battle_{}, heard_{}, linked_{};
+    int me_ = Unknown, want_ = Unknown, previous_ = Unknown, lane_ = Unknown, prefer_ = Unknown;
+    unsigned party_{};
+    int friend_ = Unknown, friendWant_ = Unknown;
+    int64_t linkedAt_{}, asked_{}, laneAt_{}, rest_{}, noteAt_{};
+    int tries_{}; bool direct_{}, moved_{}; // direct_: the way that worked last, or is tried next. moved_: a request is out
+    char note_[96]{};
+
+    bool in(int c) const { return c >= 0 && (party_ >> c & 1); }
+    // An older DLL or overlay never says who it plays: its host is Noctis, its joiner Gladio.
+    bool silent(int64_t now) const { return linked_ && !heard_ && now - linkedAt_ > 3000; }
+    int assumed() const { return host_ ? Gladio : Noctis; }
+    bool taken(int c, int64_t now) const { return linked_ && (heard_ ? c == friend_ || c == friendWant_ : silent(now) && c == assumed()); }
+    int stand() const { return heard_ && friend_ >= 0 ? friend_ : assumed(); } // the companion that follows the friend
+    int freeOne(int64_t now) const {
+        for (int c : {previous_, int(Gladio), int(Noctis), int(Ignis), int(Prompto)}) if (in(c) && c != want_ && !taken(c, now)) return c;
+        return me_;
+    }
+    void say(int64_t now, const char* format, const char* a, const char* b = "") { snprintf(note_, sizeof note_, format, a, b); noteAt_ = now; }
+    void aim(int c) { want_ = c; asked_ = 0; tries_ = 0; moved_ = false; }
+    void settle(int64_t now) { // both hold or want the same character
+        if (!linked_ || want_ < 0 || now < rest_ || (heard_ ? friendWant_ != want_ : !taken(want_, now))) return;
+        if (host_ && heard_) return;                       // the joiner gives way
+        const int c = freeOne(now), lost = want_;
+        if (c == want_ || c < 0) return;
+        aim(c); say(now, "Your friend has %s. Switching you to %s", name(lost), name(c));
+    }
+    const char* refusal(int c, int64_t now, const char*& who) const {
+        who = name(c);
+        if (!active_) return "Host or join first";
+        if (!modded_) return "Needs the 2.0 mod in Flagrum on this PC";
+        if (me_ < 0) return "Waiting for the game";
+        if (c == want_) return me_ == want_ ? "You are playing %s" : "Switching to %s";
+        if (!in(c)) return "%s is not in your party";
+        if (taken(c, now)) return "Your friend is playing %s";
+        if (battle_) return "Finish the battle first";
+        if (want_ != me_) { who = name(want_); return "Switching to %s"; }
+        return nullptr;
+    }
+public:
+    void begin(bool host, int prefer = Unknown) {
+        Guard g(lock_);
+        active_ = true; host_ = host; prefer_ = prefer; modded_ = battle_ = heard_ = linked_ = moved_ = false; direct_ = true;
+        me_ = want_ = previous_ = lane_ = friend_ = friendWant_ = Unknown; party_ = 0;
+        linkedAt_ = asked_ = laneAt_ = rest_ = noteAt_ = 0; tries_ = 0; note_[0] = 0;
+    }
+    void end() { Guard g(lock_); active_ = linked_ = false; }
+    // The 1.9.1 script: fixed characters.
+    void fixed(int me) { Guard g(lock_); modded_ = false; me_ = want_ = me; party_ = 3; }
+    // What the 2.0 script reported. Returns true when the companion changed.
+    bool script(int me, int lane, unsigned party, bool battle, int64_t now) {
+        Guard g(lock_);
+        modded_ = true; party_ = party; battle_ = battle;
+        const bool other = lane != lane_; lane_ = lane;
+        if (me < 0 || me == me_) return other;
+        const int before = me_; me_ = me;
+        if (before < 0) {                                  // first report of this session
+            if (want_ < 0) aim(me);
+            if (prefer_ >= 0 && in(prefer_)) aim(prefer_);
+            else if (!host_ && me == Noctis) aim(in(Gladio) ? int(Gladio) : freeOne(now));
+        } else if (me == want_) {
+            say(now, "You are playing %s", name(me)); aim(me);
+        } else if (want_ == before) {                      // changed in the game's own menu
+            if (taken(me, now)) { aim(before); say(now, "Your friend is playing %s", name(me)); } else aim(me);
+        }
+        if (before != me) previous_ = before;
+        return other;
+    }
+    // Who the friend plays and wants. heard: the friend's version reports it.
+    // Returns true when the friend changed character.
+    bool peer(bool linked, bool heard, int plays, int wants, int64_t now) {
+        Guard g(lock_);
+        if (linked && !linked_) linkedAt_ = now;
+        linked_ = linked;
+        const int before = stand();
+        if (heard && plays >= 0) { heard_ = true; friend_ = plays; friendWant_ = wants >= 0 ? wants : plays; }
+        settle(now);
+        return stand() != before;
+    }
+    // The command to send now, or 0. Call sent() once the script has it.
+    float command(int64_t now) const {
+        Guard g(lock_);
+        if (!modded_ || me_ < 0 || battle_) return 0;
+        const int s = stand();
+        if (s != lane_ && s != me_ && in(s) && (!laneAt_ || now - laneAt_ >= 500)) return Lane + float(s);
+        if (want_ != me_ && in(want_) && (!asked_ || now - asked_ >= patience())) return (direct_ ? Force : Ask) + float(want_);
+        return 0;
+    }
+    void sent(float y, int64_t now) {
+        Guard g(lock_);
+        if (y >= Lane) { laneAt_ = now; return; }
+        asked_ = now; tries_++; moved_ = true;
+    }
+    // Gives up on, or changes the way of, a request the game did not carry out.
+    void check(int64_t now) {
+        Guard g(lock_);
+        if (want_ == me_ || !asked_ || now - asked_ < patience() || !moved_) return;
+        moved_ = false; direct_ = !direct_;
+        if (tries_ < Tries) return;
+        say(now, "The game did not switch to %s. Try again in a moment", name(want_));
+        aim(me_); rest_ = now + 10000;
+    }
+    void pick(int c, int64_t now) { Guard g(lock_); const char* who; if (!refusal(c, now, who)) aim(c); }
+    bool can(int c, char* why, int size, int64_t now) const {
+        Guard g(lock_); const char* who; const char* no = refusal(c, now, who);
+        if (why && size > 0) { if (no) snprintf(why, size_t(size), no, who); else why[0] = 0; }
+        return !no;
+    }
+    // False while the companion must not be moved: it is not the friend's character yet, or a change is under way.
+    bool steady() const { Guard g(lock_); return !modded_ || (me_ >= 0 && want_ == me_ && lane_ == stand() && lane_ != me_); }
+    bool modded() const { Guard g(lock_); return modded_; }
+    bool lastDirect() const { Guard g(lock_); return direct_; }
+    int me() const { Guard g(lock_); return me_; }
+    int want() const { Guard g(lock_); return want_; }
+    int lane() const { Guard g(lock_); return lane_; }
+    int standIn() const { Guard g(lock_); return stand(); }
+    int theirs(int64_t now) const { Guard g(lock_); return !linked_ ? int(Unknown) : heard_ ? friend_ : silent(now) ? assumed() : int(Unknown); }
+    // Why the companion waits, or the latest news, for the status panel.
+    bool explain(char* out, int size, int64_t now) const {
+        Guard g(lock_);
+        if (!modded_) return false;
+        const int s = stand();
+        if (me_ >= 0 && want_ != me_) snprintf(out, size_t(size), battle_ ? "Switching to %s after the battle" : "Switching to %s", name(want_));
+        else if (linked_ && s == me_) snprintf(out, size_t(size), "You both have %s. One of you must switch", name(me_));
+        else if (linked_ && !in(s)) snprintf(out, size_t(size), "%s is not in your party on this save", name(s));
+        else if (noteAt_ && now - noteAt_ < 5000) snprintf(out, size_t(size), "%s", note_);
+        else return false;
+        return true;
+    }
+};
+inline Roster roster;
+
+// Lobby and network order: Noctis, Gladiolus, Ignis, Prompto. The game has the last two the other way round.
+inline int character(int c) { return c == 2 ? 3 : c == 3 ? 2 : c; }
+inline bool canPick(int c, char* why, int size) { return roster.can(character(c), why, size, int64_t(GetTickCount64())); }
+inline void pickCharacter(int c) { roster.pick(character(c), int64_t(GetTickCount64())); }
+inline int myCharacter() { return character(roster.me()); }
+inline int friendCharacter() { return character(roster.theirs(int64_t(GetTickCount64()))); }
 } // namespace lt

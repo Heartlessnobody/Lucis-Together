@@ -20,6 +20,7 @@ struct View {
     float bearing = 0;                 // degrees clockwise from the way this player's character faces
     int ack = -1, friendCharacter = -1;
     char friendName[48] = "";
+    char note[96] = "";                // news about who plays whom. Shown in place of the advice
 };
 
 inline const char* characterName(int c) {
@@ -59,7 +60,7 @@ inline void headline(const View& v, char* out, size_t size) {
     case State::NoScript: snprintf(out, size, "Can't find the mod in this save"); break;
     case State::Stopped: snprintf(out, size, "Waiting for the game"); break;
     case State::EndBattle: snprintf(out, size, "Finish this battle to join"); break;
-    case State::Switching: snprintf(out, size, "Becoming Gladiolus"); break;
+    case State::Switching: snprintf(out, size, v.note[0] ? "Changing character" : "Becoming Gladiolus"); break;
     case State::Waiting: snprintf(out, size, v.join ? "Contacting the host" : "Waiting for your friend"); break;
     case State::Lost: snprintf(out, size, "Lost contact with %s", v.friendName[0] ? who : "your friend"); break;
     case State::Checking: snprintf(out, size, "%s is here", who); break;
@@ -76,6 +77,7 @@ inline void headline(const View& v, char* out, size_t size) {
 
 // waited: seconds in this state.
 inline const char* advice(const View& v, int waited) {
+    if (v.note[0]) return v.note;
     switch (v.state) {
     case State::Searching: return "Load a save with Noctis and Gladiolus in the party.";
     case State::NoScript: return "Turn on Lucis Together in Flagrum, then load a save with Gladiolus.";

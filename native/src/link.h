@@ -149,6 +149,7 @@ public:
         lastYaw = NAN; still = 0; gait = "Idle"; vx = vz = leap = 0; grounded = 0; rising = false;
     }
     void drop() { valid = false; forget(); }
+    void newCompanion() { release(); tries = 0; retryAt = 0; }         // another character now stands in for the peer
     // Returns true when this pose ends an interruption.
     bool receive(const Pose& q, int64_t now, bool first) {
         const bool resumed = !connected(now) && !first;
@@ -279,7 +280,7 @@ inline bool decodeInvite(const char* text, uint32_t& address, uint8_t key[16]) {
 }
 
 // ---- authenticated UDP ----------------------------------------------------
-// Who a player is. Sent beside the pose about once a second, in a message of its
+// Who a player is. Sent beside the pose about once a second and at each change, in a message of its
 // own size, which 1.9.1 and older DLLs drop. Nothing depends on it arriving.
 // character: the one this player controls now, 0 to 3 as in characterName().
 // wants: the one they asked for, equal to character when not switching. 255: unknown.
@@ -296,7 +297,7 @@ class Link {
     bool haveEndpoint_{}, client_{};
     BCRYPT_ALG_HANDLE alg_{};
     uint8_t key_[16]{}, nonce_[16]{}, remote_[16]{};
-    int32_t received_{}, sent_{}, infoReceived_{};
+    int32_t received_{}, sent_{}, infoReceived_{}; uint8_t said_[2]{255, 255};
     int64_t stamp_[16]{};
     // How many updates old an acknowledgement may be. Must stay below 16.
     static constexpr int Window = 12;
@@ -406,7 +407,9 @@ public:
                                   : sendto(socket_, reinterpret_cast<char*>(b), Size, 0,
                                            reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);
             if (n < 0 && WSAGetLastError() != WSAEWOULDBLOCK) motion.drop();
-            if (sent_ % 10 == 0 && packInfo(b)) {
+            const bool news = me.character != said_[0] || me.wants != said_[1];
+            if ((news || sent_ % 10 == 0) && packInfo(b)) {
+                said_[0] = me.character; said_[1] = me.wants;
                 if (client_) send(socket_, reinterpret_cast<char*>(b), InfoSize, 0);
                 else sendto(socket_, reinterpret_cast<char*>(b), InfoSize, 0, reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);
             }

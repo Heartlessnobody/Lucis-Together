@@ -2,7 +2,7 @@
 
 Two-player movement prototype for Final Fantasy XV Windows Edition. Both PCs use the same mod and overlay. The host controls Noctis. The joining player controls Gladio with the game's own camera. Each copy moves its local companion toward the other player's position.
 
-> A DLL that replaces `LucisTogether.exe` is in testing. See [native/README.md](native/README.md).
+> A DLL that replaces `LucisTogether.exe` is in testing, along with mod 2.0, which lets either player control any party member. See [native/README.md](native/README.md). `Build.ps1` now builds mod 2.0. The rest of this page describes 1.9.1, whose overlay does not work with mod 2.0.
 
 ## Upgrading to 1.9.1
 

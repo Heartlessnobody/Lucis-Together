@@ -3,6 +3,7 @@
 import fcntl, heapq, math, os, random, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time
 here = os.path.dirname(os.path.abspath(__file__)); out = os.path.join(os.path.dirname(here), 'out')
 tmp = tempfile.mkdtemp(prefix='lt-net-'); KEY = 'AAECAwQFBgcICQoLDA0ODw=='; SECONDS = 60
+MOD = [] if os.environ.get('MOD') == '1.9.1' else ['--mod2', 1]
 env = {'HOME': os.environ['HOME'], 'PATH': os.environ['PATH'], 'WINEDEBUG': '-all', 'WINEDLLOVERRIDES': 'dinput8=n,b'}
 # One-way delay and jitter in ms, loss, chance that a loss starts a burst of 5, chance of a duplicate,
 # seconds without any traffic, second at which the joining side's port changes (a router forgetting it).
@@ -77,7 +78,7 @@ fcntl.ioctl(lo, 0x8914, struct.pack('16sH14x', b'lo', 0x49)) # up
 try: fcntl.ioctl(lo, 0x8916, struct.pack('16sHH4s8x', b'lo:9', socket.AF_INET, 0, socket.inet_aton('10.9.9.2')))
 except FileExistsError: pass
 name = chosen[0]; proxy = Proxy('10.9.9.2', '127.0.0.1', PROFILES[name], 5); proxy.start()
-runs = {name: (proxy, game(name + '-host', 'host', '127.0.0.1', '--jump', 30), game(name + '-join', 'join', '10.9.9.2', '--seed', 2))}
+runs = {name: (proxy, game(name + '-host', 'host', '127.0.0.1', '--jump', 30, *MOD), game(name + '-join', 'join', '10.9.9.2', '--seed', 2, *MOD))}
 failed = []
 for name, (proxy, h, j) in runs.items():
     for p, _ in (h, j): p.wait(timeout=SECONDS * 3)
