@@ -102,7 +102,7 @@ static class Tests {
                 Check(host.Move(h,gladio,337,null)==null && host.follow==PartyLink.State.Apart && host.away=="Friend 200 units ahead",host.away);
                 h.a[4]=180;host.Move(h,gladio,338,null);
                 Check(host.away=="Friend 200 units behind you",host.away);
-                q.a[2]=h.a[2]+55;host.Move(h,gladio,338,null);
+                q.a[2]=h.a[2]+90;host.Move(h,gladio,338,null);
                 Check(host.follow==PartyLink.State.Apart,"rejoined at the edge");
                 host.canPlace=true;q.a[2]=h.a[2]+30;q.a[1]=8;
                 var put=host.Move(h,gladio,338,null);

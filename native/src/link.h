@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include "ui_status.h"
 
 namespace lt {
 struct Vec { float x, y, z, w; };
@@ -139,7 +140,9 @@ public:
     bool jumps = true, turns = true;           // Jumps=0 and Turns=0 in the ini switch these off
     enum class State { Following, CatchingUp, Apart, Blocked } follow = State::Following;
     bool canPlace{};                           // the installed script has the place command
-    float reach = 60;                          // how far from the player the companion may go
+    // How far from the player the companion may go. In FFXV it walked and was placed
+    // correctly to 100 units. Past about 170 the ground was not loaded and it fell.
+    float reach = 100;
     float kick = 0.25f;                        // upward command for a one-unit jump
     enum Air { Follow, Coast, Straight } air = Follow; // horizontal control in flight; the others are for Mode=moves
     bool connected(int64_t now) const { return valid && now - last < Fresh; }
@@ -148,6 +151,7 @@ public:
         lastYaw = NAN; still = 0; gait = "Idle"; vx = vz = leap = 0; grounded = 0; rising = false;
     }
     void drop() { valid = false; forget(); }
+    void newCompanion() { release(); strayed = false; tries = 0; retryAt = -1; }         // another character now stands in for the peer
     // Returns true when this pose ends an interruption.
     bool receive(const Pose& q, int64_t now, bool first) {
         const bool resumed = !connected(now) && !first;
@@ -278,7 +282,15 @@ inline bool decodeInvite(const char* text, uint32_t& address, uint8_t key[16]) {
 }
 
 // ---- authenticated UDP ----------------------------------------------------
+// Who a player is. Sent beside the pose about once a second and at each change, in a message of its
+// own size, which 1.9.1 and older DLLs drop. Nothing depends on it arriving.
+// character: the one this player controls now, 0 to 3 as in characterName().
+// wants: the one they asked for, equal to character when not switching. 255: unknown.
+struct Info { char name[48] = ""; uint8_t character = 255, wants = 255; };
+
 class Link {
+    static constexpr uint32_t InfoMagic = 0x3149544c;           // "LTI1"
+    static constexpr int InfoSize = 123, InfoSigned = 91;
     static constexpr uint32_t Magic = 0x3931544c, PoseMagic = 0x31544c50;
     static constexpr int Size = 114, Signed = 82;
     static constexpr u_short Port = 41771;
@@ -287,16 +299,16 @@ class Link {
     bool haveEndpoint_{}, client_{};
     BCRYPT_ALG_HANDLE alg_{};
     uint8_t key_[16]{}, nonce_[16]{}, remote_[16]{};
-    int32_t received_{}, sent_{};
+    int32_t received_{}, sent_{}, infoReceived_{}; uint8_t said_[2]{255, 255};
     int64_t stamp_[16]{};
     // How many updates old an acknowledgement may be. Must stay below 16.
     static constexpr int Window = 12;
     static int64_t now() { return int64_t(GetTickCount64()); }
 
-    bool sign(const uint8_t* data, uint8_t out[32]) {
+    bool sign(const uint8_t* data, uint8_t out[32], int length = Signed) {
         BCRYPT_HASH_HANDLE h{};
         if (BCryptCreateHash(alg_, &h, nullptr, 0, key_, 16, 0) < 0) return false;
-        const bool ok = BCryptHashData(h, const_cast<uint8_t*>(data), Signed, 0) >= 0 &&
+        const bool ok = BCryptHashData(h, const_cast<uint8_t*>(data), ULONG(length), 0) >= 0 &&
                         BCryptFinishHash(h, out, 32, 0) >= 0;
         BCryptDestroyHash(h);
         return ok;
@@ -308,6 +320,26 @@ class Link {
         std::memcpy(b + 26, &PoseMagic, 4); std::memcpy(b + 30, nonce_, 16);
         std::memcpy(b + 46, &p.seq, 4); std::memcpy(b + 50, &p.ms, 8); std::memcpy(b + 58, p.a, 24);
         return sign(b, b + Signed);
+    }
+    // Tied to both sides' session numbers, so an old recording is refused.
+    bool packInfo(uint8_t b[InfoSize]) {
+        const uint8_t zero[16]{};
+        if (!std::memcmp(remote_, zero, 16)) return false;
+        std::memset(b, 0, InfoSize);
+        std::memcpy(b, &InfoMagic, 4); b[4] = client_; std::memcpy(b + 5, remote_, 16); std::memcpy(b + 21, nonce_, 16);
+        std::memcpy(b + 37, &sent_, 4); b[41] = me.character; b[42] = me.wants; std::memcpy(b + 43, me.name, 48);
+        return sign(b, b + InfoSigned, InfoSigned);
+    }
+    bool acceptInfo(const uint8_t* b) {
+        uint8_t mac[32]; uint32_t magic; int32_t seq;
+        if (!sign(b, mac, InfoSigned)) return false;
+        int bad = 0;
+        for (int i = 0; i < 32; i++) bad |= mac[i] ^ b[InfoSigned + i];
+        std::memcpy(&magic, b, 4); std::memcpy(&seq, b + 37, 4);
+        if (bad || magic != InfoMagic || (b[4] != 0) == client_ || std::memcmp(b + 5, nonce_, 16) || std::memcmp(b + 21, remote_, 16) || seq <= infoReceived_) return false;
+        infoReceived_ = seq; friendKnown = true; other.character = b[41] < 4 ? b[41] : 255; other.wants = b[42] < 4 ? b[42] : 255;
+        cleanName(reinterpret_cast<const char*>(b + 43), 48, other.name);
+        return true;
     }
     bool accept(const uint8_t* b, int size) {
         uint8_t mac[32];
@@ -325,7 +357,7 @@ class Link {
         if (!std::memcmp(b + 30, zero, 16)) return false;
         if (std::memcmp(b + 30, remote_, 16)) {
             if (connected()) return false;
-            std::memcpy(remote_, b + 30, 16); received_ = 0; motion.drop();
+            std::memcpy(remote_, b + 30, 16); received_ = infoReceived_ = 0; friendKnown = false; other = Info{}; motion.drop();
         }
         if (q.seq <= received_) return false;
         received_ = q.seq;
@@ -339,6 +371,7 @@ class Link {
 public:
     Motion motion;
     int count{}, rejected{}, resumes{}, ackMs = -1;
+    Info me{}, other{}; bool friendKnown{}; // other: only when friendKnown
     bool connected() const { return motion.connected(now()); }
     bool holding() const { return motion.holding(now()); }
     bool move(const Pose& local, const Pose& replica, int seq, const float* prior, float out[3]) { return motion.move(local, replica, seq, prior, now(), out); }
@@ -376,6 +409,12 @@ public:
                                   : sendto(socket_, reinterpret_cast<char*>(b), Size, 0,
                                            reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);
             if (n < 0 && WSAGetLastError() != WSAEWOULDBLOCK) motion.drop();
+            const bool news = me.character != said_[0] || me.wants != said_[1];
+            if ((news || sent_ % 10 == 0) && packInfo(b)) {
+                said_[0] = me.character; said_[1] = me.wants;
+                if (client_) send(socket_, reinterpret_cast<char*>(b), InfoSize, 0);
+                else sendto(socket_, reinterpret_cast<char*>(b), InfoSize, 0, reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);
+            }
         }
         for (int i = 0; i < 64; i++) {
             sockaddr_in from{}; int size = sizeof from;
@@ -390,6 +429,7 @@ public:
             if (client_) from = endpoint_;
             const bool same = from.sin_addr.s_addr == endpoint_.sin_addr.s_addr && from.sin_port == endpoint_.sin_port;
             if (!privateAddress(from.sin_addr.s_addr) || (!client_ && connected() && !same)) { rejected++; continue; }
+            if (n == InfoSize) { if (!acceptInfo(b)) rejected++; continue; }
             const int32_t before = received_; uint8_t peer[16]; std::memcpy(peer, remote_, 16);
             if (!accept(b, n)) rejected++;
             if (!client_ && (received_ != before || std::memcmp(peer, remote_, 16))) { endpoint_ = from; haveEndpoint_ = true; }

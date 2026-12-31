@@ -68,24 +68,26 @@ YOU BOTH NEED
 
   a. Start the game with Launch Game in Flagrum. If that shows an API
      error, use the shortcut described at the end of this file.
-     The Lucis Together lobby opens while the game is starting. Click
-     Hide, then load the spare save. F8 opens and closes the lobby.
+     The Lucis Together lobby opens while the game is starting. Close it
+     with the X, then load the spare save. F8 opens and closes the lobby.
      A notice "(Debug) Lucis Together 1.9.1 - Open the lobby to Host /
      Join" appears after loading. Close it and carry on.
-  b. HOST: press F8 and pick your network in the list. At home, pick your
-     Wi-Fi or Ethernet. Otherwise pick the line that names ZeroTier or
-     Tailscale. Check it, because the first line may be the wrong one.
-     Click Host, then Copy invite. Send the code to your friend privately.
-  c. FRIEND: press F8, paste the code and click Join. Click back into the
-     game. Changing to Gladio takes up to 20 seconds. A notice "(Debug)
-     LT A - requesting native change" is normal.
+  b. HOST: press F8. You can enter a name for your friend to see. Under
+     Network, use the arrows to pick yours. At home, pick your Wi-Fi or
+     Ethernet. Otherwise pick the one that names ZeroTier or Tailscale.
+     Check it, because the first one may be wrong. Click Host a session,
+     then Copy invite. Send the code to your friend privately.
+  c. FRIEND: copy the code, press F8 and click Paste invite and join.
+     Then click Return to game. Changing to Gladio takes up to 20 seconds.
+     A notice "(Debug) LT A - requesting native change" is normal.
   d. Walk close to each other. The panel at the top left should say
-     "Movement linked" on both PCs.
+     "Together with" and your friend's name on both PCs. The panel then
+     shrinks. It grows again when something changes.
 
   If Windows asks about FFXV and the network, click Allow. The host
   needs this.
 
-  After Disconnect, the host clicks Host again and sends a new code.
+  After Leave session, the host clicks Host a session again and sends a new code.
   The friend stays Gladio until the game restarts, and can join again.
 
 
@@ -102,9 +104,9 @@ IF SOMETHING GOES WRONG
   No lobby
       Click into the game and press F8. Use borderless mode. Check that
       dinput8.dll is next to ffxv_s.exe.
-  "Unsupported game build"
+  "This version of FFXV isn't supported"
       Update the game in Steam, or verify its files there.
-  "No script data"
+  "Can't find the mod in this save"
       The mod is not loaded. Check that it is enabled in Flagrum and that
       you started the game from Flagrum or with the shortcut below.
   Launch Game in Flagrum shows an API error, or the mod does not load
@@ -118,13 +120,14 @@ IF SOMETHING GOES WRONG
          Leave "Start in" as the folder that holds Flagrum.exe.
       4. Close Flagrum and the game. From now on start the game with this
          shortcut. The mod must stay enabled in Flagrum.
-  "Waiting for player packets" or "Waiting for host packets"
+  "Waiting for your friend" or "Contacting the host" does not go away
       Your PCs cannot reach each other. Check the network the host picked.
       On the host's PC, open Windows Security > Firewall > Allow an app,
       and allow FFXV (ffxv_s.exe). With ZeroTier or Tailscale, tick Public
       as well as Private if Private alone does not help.
-  "Move closer"
-      Walk towards each other. The panel shows the distance.
+  "Exploring apart"
+      Walk towards each other. The panel shows the distance and direction.
+      Up on its dial is the way your character faces.
   Jumps or turns look wrong
       Make a text file named LucisTogether.ini next to dinput8.dll with:
           [LucisTogether]

@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 
 MEMBERS = ['actorNoctisPin_', 'actorGladiolusPin_', 'actorPromptoPin_', 'actorIgnisPin_']
 IDLE = -4567123
-POS, OWN, STATUS, ECHO, INBOX, ROT = 6317421, 6517421, 6817421, 7423721, 7543381, 8439513
+POS, OWN, STATUS, ECHO, INBOX, ROT, FACING = 6317421, 6517421, 6817421, 7423721, 7543381, 8439513, 6917421
 MOVES = ('SequenceActionActorMove', 'SequenceActionActorRotationTarget')
 AI = 'SequenceActionExecAIModeWait'
 
@@ -133,8 +133,8 @@ class Sim:
         phase = self.tagged(INBOX)[0]; at = [i for i, v in self.slots.items() if v[3] == INBOX + phase]; assert len(at) == 1 and self.slots[at[0]][:3] == (0, IDLE, 0)
         self.slots[at[0]] = (float(x), float(y), float(z), float(INBOX + phase))
     def status(self):
-        phase, (features, party, who), _ = self.tagged(STATUS); assert features == 3
-        for tag in (POS, OWN, ROT, ECHO, INBOX): assert self.tagged(tag)[0] == phase, 'vectors out of step'
+        phase, (features, party, who), _ = self.tagged(STATUS); assert features == 11
+        for tag in (POS, OWN, ROT, FACING, ECHO, INBOX): assert self.tagged(tag)[0] == phase, 'vectors out of step'
         who = int(who); played = [k for k in range(4) if who >> k & 1]
         return [k for k in range(4) if int(party) >> k & 1], played[0] if played else None, (who >> 4) - 1
     def since(self, t): return [x[1:] for x in self.log if x[0] > t]
@@ -159,6 +159,7 @@ def main(path):
             if s.status()[2] != lane:
                 s.send(0, 999910 + lane); s.step(); before = s.tagged(POS)[0]; s.run(.1); assert s.tagged(POS)[0] != before
             assert s.status() == ([0, 1, 2, 3], player, lane), s.status()
+            assert s.tagged(ROT)[1][1] == 45 + player and s.tagged(FACING)[1][1] == 45 + lane, 'wrong rotation'
             t = s.now
             s.send(.3, 5000, .2); s.step(); s.send(0, 999998); s.step(); s.send(.1, 999997, .9); s.step(); s.send(.1, 2.25, 0); s.step()
             got = s.since(t)

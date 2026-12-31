@@ -38,13 +38,13 @@ def traces():
             slope = py if mode == 5 else 73.0
             if mode == 5: px += .5; slope = min(74.5, py + .12)       # running uphill is not a jump
             py = 73 + max(0, 1.05 * math.sin((i % 12) / 8 * math.pi)) if mode == 4 else slope
-            if case % 10 == 9 and 30 < i < 50: ox = px + rng.choice([20, 40, 100, 4000]); 
+            if case % 10 == 9 and 30 < i < 50: ox = px + rng.choice([20, 40, 150, 4000]); 
             now += 100 + rng.randint(-8, 12)
             if quiet: quiet -= 1
             elif rng.random() < .02: quiet = rng.choice([4, 8, 15])   # outages around the 400 and 1200 ms limits
             got = 0 if quiet or rng.random() < loss else 1
             if rng.random() < .004: got = 2                             # socket error
-            if case % 10 == 9 and i > 55: ox = px + 57                  # inside the reach, but not yet rejoined
+            if case % 10 == 9 and i > 55: ox = px + 92                  # inside the reach, but not yet rejoined
             if case % 10 == 8 and i == 5: rx += 30                       # left far behind
             frozen = case % 5 == 3 and 10 < i < 60                      # stuck behind something
             if not frozen: rx += max(-.9, min(.9, px - rx)); rz += max(-.9, min(.9, pz - rz)); ry += max(-.5, min(.5, (py - ry) * .8))
@@ -62,18 +62,19 @@ def track(a, b, col):
 subprocess.run(['mcs', '-out:' + tmp + '/Peer.exe', '-r:System.Core.dll', here + '/Peer.cs', root + '/src/PartyLink.cs', root + '/src/LinkWire.cs', root + '/src/Pose.cs'], check=True, stderr=subprocess.DEVNULL)
 def mono(*a, **k): return subprocess.Popen(['mono', tmp + '/Peer.exe', *a], stdout=subprocess.PIPE, text=True, **k)
 
-r = subprocess.run(['wine', out + '/rules.exe'], env=env, capture_output=True, text=True, timeout=60); check('PASS' in r.stdout, 'unit: ' + r.stdout.strip())
-rows = traces()
-def same(a, b):
-    a, b = a.split(), b.split()
-    if len(a) != len(b): return False
-    return all(x == y or (x[-1:].isdigit() and y[-1:].isdigit() and abs(float(x) - float(y)) < 2e-4) for x, y in zip(a, b))
-for script in ('trace', 'place'): # without and with the place command
-    native = subprocess.run(['wine', out + '/rules.exe', script], env=env, input=rows, capture_output=True, text=True, timeout=60).stdout.split('\n')
-    managed = subprocess.run(['mono', tmp + '/Peer.exe', script], input=rows, capture_output=True, text=True, timeout=60).stdout.split('\n')
-    bad = [i for i, (a, b) in enumerate(zip(native, managed)) if not same(a.strip(), b.strip())]
-    kinds = {l.split()[-1] if l[0] != 'n' else ' '.join(l.split()[:2]) for l in managed if l.strip()}
-    check(len(native) == len(managed) > 3000 and not bad and ('Placing' in kinds) == (script == 'place'), script + ': movement decisions equal src/PartyLink.cs on %d samples, covering %s' % (len(managed) - 1, sorted(kinds)))
+def unit():
+    r = subprocess.run(['wine', out + '/rules.exe'], env=env, capture_output=True, text=True, timeout=60); check('PASS' in r.stdout, 'unit: ' + r.stdout.strip())
+    rows = traces()
+    def same(a, b):
+        a, b = a.split(), b.split()
+        if len(a) != len(b): return False
+        return all(x == y or (x[-1:].isdigit() and y[-1:].isdigit() and abs(float(x) - float(y)) < 2e-4) for x, y in zip(a, b))
+    for script in ('trace', 'place'): # without and with the place command
+        native = subprocess.run(['wine', out + '/rules.exe', script], env=env, input=rows, capture_output=True, text=True, timeout=60).stdout.split('\n')
+        managed = subprocess.run(['mono', tmp + '/Peer.exe', script], input=rows, capture_output=True, text=True, timeout=60).stdout.split('\n')
+        bad = [i for i, (a, b) in enumerate(zip(native, managed)) if not same(a.strip(), b.strip())]
+        kinds = {l.split()[-1] if l[0] != 'n' else ' '.join(l.split()[:2]) for l in managed if l.strip()}
+        check(len(native) == len(managed) > 3000 and not bad and ('Placing' in kinds) == (script == 'place'), script + ': movement decisions equal src/PartyLink.cs on %d samples, covering %s' % (len(managed) - 1, sorted(kinds)))
     if bad: print(bad[:5], native[bad[0]], managed[bad[0]])
 
 def singles():
@@ -84,7 +85,12 @@ def singles():
         'locked': Game('locked', 'Mode=probe\nLOCK', '--seconds', 18), 'locked2': Game('locked2', 'Mode=probe\nLOCK', '--seconds', 18),
         'moves': Game('moves', 'Mode=moves', '--seconds', 72, '--walk', 0),
         'strong': Game('strong', 'Mode=moves', '--seconds', 72, '--walk', 0, '--lift', 270),
-        'roam': Game('roam', 'Mode=roam', '--seconds', 200, '--walk', 0, '--wall', 160, '--loaded', 210),
+        'roam': Game('roam', 'Mode=roam', '--seconds', 200, '--walk', 0, '--wall', 160, '--loaded', 210, '--mod2', 1),
+        'swap': Game('swap', 'Mode=swap', '--seconds', 90, '--walk', 0, '--mod2', 1),
+        'direct': Game('direct', 'Mode=swap', '--seconds', 95, '--walk', 0, '--mod2', 1, '--requests', 0),
+        'absent': Game('absent', 'Mode=swap', '--seconds', 60, '--walk', 0, '--mod2', 1, '--party', 11),
+        'oldmod': Game('oldmod', 'Mode=swap', '--seconds', 14, '--walk', 0),
+        'moves2': Game('moves2', 'Mode=moves', '--seconds', 72, '--walk', 0, '--mod2', 1),
         'demo': Game('demo', 'Mode=demo', '--seconds', 30, '--walk', 0, '--reload', 12, '--battle', 20),
     }
     for x in g.values(): x.done()
@@ -102,6 +108,12 @@ def singles():
     check(peaks[0] > 1.8 and all(.8 < p < 1.35 for p in peaks[2:]), 'moves: a stronger push than recorded is learned within two jumps: ' + ' '.join(map(str, peaks)))
     r = g['roam']; done = (re.search('ROAM DONE.*', r.log) or ['missing'])[0]; print('     ' + done)
     check('place PASS' in done and 'meeting again PASS' in done and 'PLACED' in r.log and 'DIRECT 200 units: ok' in r.log and 'FALLING' in r.log and ', 0 missed' in done, 'roam: walked out past a wall, was placed at every mark and came back')
+    x = g['swap']; print('     ' + '\n     '.join(re.findall('SWAPS? .*', x.log)))
+    check('SWAPS DONE: 4 of 4 changes, 12 of 12 companions, 0 missed, PASS' in x.log and x.log.count('game request') == 4, 'swap: plays all four, and all 12 companions follow commands')
+    x = g['direct']; check('SWAPS DONE: 4 of 4 changes, 12 of 12 companions, 0 missed, PASS' in x.log and x.log.count(', direct change') == 4 and x.text.count('ASK request') == 1, 'swap: finds the direct change when requests are ignored, then keeps using it')
+    x = g['absent']; check('SWAP Prompto refused: Prompto is not in your party' in x.log and 'SWAPS DONE: 3 of 4 changes' in x.log, 'swap: a missing party member is refused')
+    check('STOP: the 2.0 mod is not loaded' in g['oldmod'].log and g['oldmod'].end['commands'] == 0, 'swap: says when the old mod is loaded')
+    check('MOVES DONE: turns PASS, jumps PASS' in g['moves2'].log, 'moves: same result with mod 2.0')
     d = g['demo']; check(d.end['moved'] > 3 and d.log.count('Live script found') >= 2 and ' BATTLE' in d.log, 'demo: companion walked %.1f units, recovered after reload and battle' % d.end['moved'])
 
 
@@ -119,13 +131,27 @@ def linked(): # one at a time, and before lobby(): they share UDP port 41771
     peak = max(r[7] for r in j.rows); check(peak > 73.4 and abs(j.rows[-1][7] - 73) < .1, "host's jump seen by joiner: peak +%.2f, landed" % (peak - 73))
     check(not h.end['violations'] and not j.end['violations'], 'no write outside the inbox in either game')
 
-    h, j = pair('apart', ['--trek', 95, '--walk', 0], ['--walk', 0], 72)
+    h, j = pair('apart', ['--trek', 160, '--walk', 0, '--mod2', 1], ['--walk', 0, '--mod2', 1], 95)
     end = math.hypot(j.rows[-1][6] - h.rows[-1][2], j.rows[-1][8] - h.rows[-1][4]); far = max(r[2] for r in h.rows) - 100; follow = max(r[6] for r in j.rows) - 102
-    check(far > 90 and 50 < follow < 70 and end < .3, 'friend went %.0f units away and came back: companion went along for %.0f, stayed with the player, then rejoined to %.2f' % (far, follow, end))
-    h, j = pair('behind-wall', ['--trek', 25, '--walk', 0], ['--walk', 0, '--wall', 110], 45)
+    check(far > 150 and 90 < follow < 110 and end < .3, 'friend went %.0f units away and came back: companion went along for %.0f, stayed with the player, then rejoined to %.2f' % (far, follow, end))
+    h, j = pair('behind-wall', ['--trek', 25, '--walk', 0, '--mod2', 1], ['--walk', 0, '--wall', 110, '--mod2', 1], 45)
     check(j.end['placed'] >= 1 and max(r[6] for r in j.rows) > 120, 'companion stuck behind a wall was placed beside the friend')
-    h, j = pair('old-mod', ['--trek', 25, '--walk', 0, '--old', 1], ['--walk', 0, '--old', 1, '--wall', 110], 45)
+    h, j = pair('old-mod', ['--trek', 25, '--walk', 0], ['--walk', 0, '--wall', 110], 45)
     check(not h.end['violations'] and not j.end['violations'] and j.end['placed'] == 0, 'the 1.9.1 script never gets a place command')
+    def follows(a, b, what, last=8000):
+        e = sorted(d for t, d in track(a, b, 0) if t > a.rows[-1][0] - last); mid = e[len(e) // 2] if e else 99
+        check(mid < 1.0, '%s: median error %.2f units' % (what, mid))
+    def cast(g): return tuple(int(v) for v in g.rows[-1][10:12]) # who this copy plays, and its companion, in the game's numbering
+    def settled(name, a, b, want): check(cast(a) == want and cast(b) == want[::-1] and not a.end['violations'] and not b.end['violations'], '%s: host plays %d and joiner %d, each follows the other' % (name, *want))
+    new = ['--mod2', 1]
+    h = Game('cast-host', 'Mode=host\nCharacter=prompto\nInvite=' + INVITE, '--seconds', 40, *new); j = Game('cast-join', 'Mode=join\nCharacter=ignis\nInvite=' + INVITE, '--seconds', 40, '--seed', 2, *new)
+    h.done(); j.done(); settled('chosen characters', h, j, (2, 3)); follows(h, j, "host's Ignis"); follows(j, h, "joiner's Prompto")
+    h = Game('clash-host', 'Mode=host\nCharacter=ignis\nInvite=' + INVITE, '--seconds', 40, *new); j = Game('clash-join', 'Mode=join\nCharacter=ignis\nInvite=' + INVITE, '--seconds', 40, '--seed', 2, *new)
+    h.done(); j.done(); check(cast(h)[0] == 3 and cast(j)[0] != 3 and cast(h)[1] == cast(j)[0] and cast(j)[1] == 3, 'both want Ignis: host keeps him, joiner plays %d' % cast(j)[0]); follows(h, j, 'after the clash')
+    h = Game('menu-host', 'Mode=host\nInvite=' + INVITE, '--seconds', 45, '--menu-at', 22, '--menu-to', 2, *new); j = Game('menu-join', 'Mode=join\nInvite=' + INVITE, '--seconds', 45, '--seed', 2, '--menu-at', 30, '--menu-to', 2, *new)
+    h.done(); j.done(); settled("the game's own menu: a free character is kept, the friend's is given back", h, j, (2, 1)); check('PLAYING 2' in j.text and j.text.rstrip().count('PLAYING') >= 3, 'joiner took Prompto in the menu and was switched back'); follows(h, j, 'after menu changes')
+    h = Game('mixed-host', 'Mode=host\nCharacter=ignis\nInvite=' + INVITE, '--seconds', 40, *new); j = Game('mixed-join', 'Mode=join\nInvite=' + INVITE, '--seconds', 40, '--seed', 2)
+    h.done(); j.done(); check(cast(h) == (3, 1) and cast(j) == (1, 0), 'a joiner with the 1.9.1 mod still links with a host on 2.0'); follows(h, j, 'mixed mods')
 
     for role in ('join', 'host'): # shipped C# link as the other player
         mine = 'host' if role == 'join' else 'join'
@@ -140,12 +166,13 @@ def linked(): # one at a time, and before lobby(): they share UDP port 41771
     peak = max(r[7] for r in x.rows); held = [round(r[9]) % 360 for r in x.rows]; yaws = {a for a, b in zip(held, held[8:]) if a == b} # headings kept for 0.8 s
     check('PEER DONE' in t and peak > 73.9 and len({0, 90, 180, 270} & {round(y / 10) * 10 % 360 for y in yaws}) >= 3, 'live check script: jump +%.2f, headings %s' % (peak - 73, sorted(yaws)))
 
-def lobby():
+def lobby(new=()): # new: mod 2.0, and the characters are picked by clicking
     """Two games on two virtual screens, played with a mouse and keyboard only. No ini settings beyond the test flags."""
-    screens = [subprocess.Popen(['Xvfb', d, '-screen', '0', '1400x800x24'], stderr=subprocess.DEVNULL) for d in (':71', ':72')]
+    A, B = (':73', ':74') if new else (':71', ':72')
+    screens = [subprocess.Popen(['Xvfb', d, '-screen', '0', '1400x800x24'], stderr=subprocess.DEVNULL) for d in (A, B)]
     def x(d, *a): subprocess.run(['xdotool', *map(str, a)], env={'DISPLAY': d, 'PATH': os.environ['PATH']}, check=True, stdout=subprocess.DEVNULL)
-    def click(d, px, py): x(d, 'mousemove', 380 + px, 166 + py); time.sleep(.2); x(d, 'click', 1); time.sleep(.3)
-    def shot(d, name): subprocess.run(['import', '-display', d, '-window', 'root', os.path.join(out, name + '.png')], check=False)
+    def click(d, px, py): x(d, 'mousemove', 300 + px, 129 + py); time.sleep(.2); x(d, 'click', 1); time.sleep(.3)
+    def shot(d, name): name = 'picker-' + name if new else name; subprocess.run(['import', '-display', d, '-window', 'root', os.path.join(out, name + '.png')], check=False)
     def until(g, text, limit=25):
         end = time.time() + limit
         while time.time() < end:
@@ -154,32 +181,45 @@ def lobby():
         return False
     try:
         # A Wine prefix has one desktop, so each screen needs its own.
-        for d in ('71', '72'): subprocess.run(['cp', '-a', os.environ['HOME'] + '/.wine', tmp + '/wine' + d], check=True)
-        time.sleep(1); screens += [subprocess.Popen(['openbox', '--sm-disable'], env=dict(env, DISPLAY=d), stderr=subprocess.DEVNULL) for d in (':71', ':72')] # focus needs a window manager
-        h, j = (Game('lobby-' + n, '', '--seconds', 52, '--window', 720, '--seed', s, '--walk', 0, display=d) for n, d, s in (('host', ':71', 0), ('join', ':72', 2)))
+        for d in (A[1:], B[1:]): subprocess.run(['cp', '-a', os.environ['HOME'] + '/.wine', tmp + '/wine' + d], check=True)
+        time.sleep(1); screens += [subprocess.Popen(['openbox', '--sm-disable'], env=dict(env, DISPLAY=d), stderr=subprocess.DEVNULL) for d in (A, B)] # focus needs a window manager
+        h, j = (Game(('picker-' if new else 'lobby-') + n, '', '--seconds', 52, '--window', 720, '--seed', s, '--walk', 0, *new, display=d) for n, d, s in (('host', A, 0), ('join', B, 2)))
         time.sleep(6)
-        for d in (':71', ':72'): x(d, 'mousemove', 60, 650, 'click', 1) # the virtual desktop does not focus a new window by itself
-        check(until(h, 'LOBBY open') and until(j, 'LOBBY open'), 'lobby opens by itself once the game has focus'); time.sleep(.5); shot(':71', 'lobby-start')
-        click(':71', 200, 142); time.sleep(.8); shot(':71', 'lobby-list')      # LobbyList.ps1 checks the same on Windows, where it can fail
-        pixel = lambda name: subprocess.run(['convert', os.path.join(out, name + '.png'), '-crop', '300x8+500+326', '-format', '%[fx:mean]', 'info:'], capture_output=True, text=True).stdout
-        check(abs(float(pixel('lobby-list')) - float(pixel('lobby-start'))) > .02, 'open address list is visible'); x(':71', 'key', 'Return')
-        click(':72', 380, 270); time.sleep(.3); shot(':72', 'lobby-bad-invite')
+        for d in (A, B): x(d, 'mousemove', 60, 650, 'click', 1) # the virtual desktop does not focus a new window by itself
+        check(until(h, 'LOBBY open') and until(j, 'LOBBY open'), 'lobby opens by itself once the game has focus'); time.sleep(.5); shot(A, 'lobby-start')
+        click(B, 500, 348); time.sleep(.3); shot(B, 'lobby-no-invite')
         check('Joining' not in open(j.dir + '/LucisTogether.log').read(), 'join without an invite is refused')
-        click(':71', 140, 270); until(h, 'INVITE LT9-'); code = re.findall('INVITE (LT9-\\S+)', h.sofar())[-1]
-        click(':71', 140, 270)                                              # Copy invite
-        click(':72', 200, 218); x(':72', 'type', code); time.sleep(.3); click(':72', 380, 270)
-        check(until(j, 'SWITCHED'), 'typed invite joins as Gladio'); time.sleep(9); shot(':71', 'lobby-linked'); shot(':72', 'strip-linked')
-        x(':72', 'key', 'F8'); time.sleep(.6); opened = j.sofar().rstrip().count('LOBBY open') == 2; x(':72', 'key', 'F8'); time.sleep(.6)
-        check(opened and j.sofar().count('LOBBY closed') == 2, 'F8 opens and closes the lobby')
-        click(':71', 440, 358); time.sleep(1.5); shot(':71', 'lobby-disconnected')
+        click(A, 180, 172); x(A, 'type', 'Nyx'); click(B, 180, 172); x(B, 'type', 'Crowe'); time.sleep(.3)
+        x(A, 'key', 'Down', 'Down'); x(A, 'key', 'Return')                  # from the name to Host, with keys only
+        check(until(h, 'INVITE LT9-', 5), 'arrow keys and Enter start a session'); code = re.findall('INVITE (LT9-\\S+)', h.sofar())[-1]
+        x(A, 'key', 'Return'); time.sleep(.3); shot(A, 'lobby-hosting') # Copy invite has the focus
+        click(B, 500, 305); x(B, 'type', 'Join me: ' + code + ' bye'); time.sleep(.3); click(B, 500, 348)
+        check(until(j, 'PLAYING 1' if new else 'SWITCHED'), 'an invite with other words around it joins as Gladio'); time.sleep(6); shot(A, 'lobby-linked')
+        if new: # Prompto is the fourth tile here and player 2 in the game
+            click(A, 577, 350); check(until(h, 'PLAYING 2', 15), 'picker: host clicks Prompto and becomes him'); time.sleep(2.5); shot(A, 'swapped')
+            click(A, 261, 350); time.sleep(1); check(h.sofar().count('PLAYING') == 1, "picker: the friend's character cannot be taken")
+            shot(B, 'joiner'); click(B, 103, 350); check(until(j, 'PLAYING 0', 15), 'picker: joiner takes Noctis once he is free'); time.sleep(3); shot(B, 'joiner-swapped')
+            h.done(); j.done(); a, b = (tuple(int(v) for v in g.rows[-1][10:12]) for g in (h, j))
+            check(a == (2, 0) and b == (0, 2) and not h.end['violations'] and not j.end['violations'], 'picker: both games agree on who plays whom: %s %s' % (a, b)); return
+        x(B, 'key', 'F8'); time.sleep(.6); shot(B, 'panel-linked'); x(B, 'key', 'F8'); time.sleep(.6)
+        check(j.sofar().count('LOBBY open') == 2, 'F8 opens and closes the lobby')
+        click(A, 500, 410); time.sleep(.5); check('Disconnected' not in open(h.dir + '/LucisTogether.log').read(), 'leaving asks for a second press')
+        click(A, 500, 410); time.sleep(1.5); shot(A, 'lobby-disconnected'); shot(B, 'panel-lost')
+        saved = open(h.dir + '/LucisTogether.ini', 'rb').read(); check(b'Name=Nyx' in saved.replace(b'\0', b''), 'name is remembered')
         h.done(); j.done(); lh, lj = h.log, j.log
         check('Disconnected' in lh and 'Movement' not in lh and h.end['commands'] > 20 and j.end['commands'] > 20 and 'Peer live' in lj, 'linked through the lobby, then disconnected cleanly')
         check(code not in lh + lj and code.split('-')[2] not in lh + lj, 'invite never logged')
         check(not h.end['violations'] and not j.end['violations'], 'lobby games: no write outside the inbox')
     finally:
         for s in screens: s.terminate()
-        for d in ('71', '72'): shutil.rmtree(tmp + '/wine' + d, ignore_errors=True)
+        for d in (A[1:], B[1:]): shutil.rmtree(tmp + '/wine' + d, ignore_errors=True)
 
+MOD2 = ('--mod2', 1)
+parts = {'unit': unit, 'singles': singles, 'linked': linked, 'lobby': lobby, 'picker': lambda: lobby(MOD2)}
+if sys.argv[1:]: # only these parts
+    for a in sys.argv[1:]: parts[a]()
+    print('FAILED: ' + '; '.join(failed) if failed else 'PASSED: ' + ' '.join(sys.argv[1:])); sys.exit(bool(failed))
+unit()
 with ThreadPoolExecutor() as pool:
-    for f in [pool.submit(singles), pool.submit(lambda: (linked(), lobby()))]: f.result()
+    for f in [pool.submit(singles), pool.submit(lambda: (linked(), lobby(), lobby(MOD2)))]: f.result()
 print('\n%s (%s)' % ('FAILED: ' + '; '.join(failed) if failed else 'ALL PASSED', tmp)); sys.exit(bool(failed))
