@@ -2,7 +2,7 @@
 
 `dinput8.dll` replaces the separate `LucisTogether.exe`. FFXV loads it from the game folder, and it talks to the Flagrum mod from inside the game process. It works with the 1.9.1 mod, and with mod 2.0 either player can control any of the four characters.
 
-Tested in the real game (Steam build 6575095) with a scripted second player on the same PC: hosting, joining, the lobby, walking, turning and jumping. With mod 2.0 and no second player, all four characters could be played, all 12 companion pairs followed commands, and a companion walked and was placed up to 100 units away. Still open: two real PCs, turns on the joining side, and a player who swapped character stops responding outside the Hammerhead outpost.
+Tested in the real game (Steam build 6575095) with a scripted second player on the same PC: hosting, joining, joining again, the lobby, walking, turning and jumping, and with mod 2.0 changing character in a session, walking 250 units out of Hammerhead as Gladiolus and finishing a fight as him. With mod 2.0 and no second player, all four characters could be played, all 12 companion pairs followed commands, and a companion walked and was placed up to 100 units away. Still open: two real PCs, and characters other than Noctis may not jump.
 
 ## Install and remove
 
