@@ -52,6 +52,7 @@ void startLink(bool join) {
     bridge.start(join ? lt::Mode::Join : lt::Mode::Host, &link_, trace);
 }
 DWORD WINAPI bridgeThread(void*) { bridge.run(); return 0; }
+DWORD WINAPI menuThread(void*) { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); lt::menus.run(); return 0; }
 
 DWORD WINAPI work(void*) {
     using namespace lt;
@@ -79,7 +80,11 @@ DWORD WINAPI work(void*) {
     const bool window = !_stricmp(mode, "lobby");
     if (problem[0]) { log("STOP: %s", problem); if (!window) return 0; }
     else { AddVectoredExceptionHandler(1, onFault); timeBeginPeriod(1); }
-    if (window) { allowed = !problem[0]; lobby.run(self, problem, second, ini); return 0; }
+    if (window) {
+        allowed = !problem[0];
+        if (allowed && GetPrivateProfileIntW(L"LucisTogether", L"Menus", 1, ini)) if (HANDLE t = CreateThread(nullptr, 0, menuThread, nullptr, 0, nullptr)) CloseHandle(t);
+        lobby.run(self, problem, second, ini); return 0;
+    }
 
     if (!_stricmp(mode, "probe") || !_stricmp(mode, "demo") || !_stricmp(mode, "moves")) {
         bridge.start(!_stricmp(mode, "demo") ? Mode::Demo : !_stricmp(mode, "moves") ? Mode::Moves : Mode::Probe, nullptr, trace); bridge.run(); return 0;

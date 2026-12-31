@@ -4,6 +4,7 @@
 // words, ui_draw.h the drawing, ui_pad.h the controller and roster.h the party.
 #pragma once
 #include "bridge.h"
+#include "menus.h"
 #include "roster.h"
 #include "ui_draw.h"
 #include "ui_pad.h"
@@ -24,13 +25,13 @@ class Lobby {
     enum { InviteId = 10, NameId = 12, Tick = 1, PadTick = 2, Hotkey = 1, Tray = WM_APP + 1, Draw = WM_APP + 2, MenuOpen = 20, MenuEnd = 21 };
     enum Target { None = -1, HostB, JoinB, InviteE, NameE, NetB, BackB, CopyB, EndB, Pick0, Pick3 = Pick0 + 3, NetPrev, NetNext, Yes, No, Count };
     struct Address { std::string ip; std::wstring name; };
-    HINSTANCE module_{}; HWND window_{}, panel_{}, invite_{}, name_{}, game_{};
-    ui::Canvas ui_; ui::Sheet page_, strip_; Pad pad_;
+    HINSTANCE module_{}; HWND window_{}, panel_{}, entry_{}, invite_{}, name_{}, game_{};
+    ui::Canvas ui_; ui::Sheet page_, strip_, line_; Pad pad_;
     std::vector<Address> addresses_; int address_{};
     const wchar_t* ini_ = L""; std::string saved_;
     char blocked_[128]{}, box_[160]{}; bool asking_{};         // box_: text of the open dialog. asking_: it offers to leave
     View view_{}; int64_t since_{}, unsteady_{}, copiedAt_ = -9999, startedAt_{};
-    std::string drawn_, shown_;                                // what the panel and the menu last showed
+    std::string drawn_, shown_, lined_;                                // what the panel and the menu last showed
     float scale_ = 1, wide_ = 1280; bool open_{}, started_{}, join_{}, gladio_{}, hotkey_{}, loopback_{}, seen_{}, dirty_{};
     int focus_ = HostB; NOTIFYICONDATAW tray_{}; UINT taskbar_{};
 
@@ -206,6 +207,25 @@ class Lobby {
         })) drawn_ = key;
     }
 
+    // One more entry in the game's own main menu or Esc menu, under its last one.
+    void paintEntry(int menu) {
+        RECT r; POINT o{0, 0}, p; if (!GetClientRect(game_, &r) || r.bottom < 1) return;
+        ClientToScreen(game_, &o); const float s = float(r.bottom) / 720, W = 420, H = 34; const bool esc = menu == Menus::Esc;
+        const POINT at{o.x + int(54 * s), o.y + int((esc ? 329 : 524) * s)}; const RECT box{at.x, at.y, at.x + int(W * s), at.y + int(H * s)};
+        const bool here = GetCursorPos(&p) && PtInRect(&box, p); char note[80] = "";
+        if (started_) { if (view_.live) snprintf(note, sizeof note, "With %s", friendLabel(view_)); else snprintf(note, sizeof note, "%s", join_ ? "Joining" : "Waiting for a friend"); }
+        char key[200]; snprintf(key, sizeof key, "%d|%d|%s|%ld,%ld,%ld", menu, here, note, at.x, at.y, r.bottom);
+        if (lined_ == key) return;
+        if (line_.show(entry_, at, int(W * s), int(H * s), [&](Gdiplus::Graphics& g) {
+            ui_.begin(g, s); ui_.fill(ui_.box(0, 0, W, H), 0x02000000); const float m = 17; // nearly clear pixels still take the mouse
+            if (esc) ui_.row(10, m - RowH / 2, RowW, RowH);
+            if (here) ui_.glow(esc ? 14 : 30, m, esc ? RowW - 8 : 300);
+            ui_.text(esc ? "Co-op" : "CO-OP", esc ? 36 : 54, m, 90, ui::Menu, esc ? 14 : 15.5f, ui::White);
+            float x = esc ? 412 : 310; ui_.keycap(x, m, "F8", "", false); ui_.text(note, esc ? 100 : 118, m, x - (esc ? 100 : 118), ui::Menu, 12.5f, view_.live ? ui::Teal : ui::Soft, ui::Right);
+            if (here) ui_.hand(esc ? 32 : 34, m);
+        })) lined_ = key;
+    }
+
     // ---- actions --------------------------------------------------------
     void say(const char* text, bool asking = false) { snprintf(box_, sizeof box_, "%s", text); asking_ = asking; SetFocus(window_); focus_ = No; redraw(); }
     void closeBox() { const bool was = asking_; box_[0] = 0; asking_ = false; focus_ = was ? int(EndB) : started_ ? int(BackB) : gladio_ ? int(JoinB) : int(HostB); redraw(); }
@@ -270,7 +290,7 @@ class Lobby {
     }
     void disconnect() {
         if (!started_) return;
-        endSession(); started_ = false; view_ = View{}; view_.gladio = gladio_; SetWindowTextW(invite_, L""); SendMessageW(invite_, EM_SETREADONLY, FALSE, 0);
+        endSession(); menus.session(false); started_ = false; view_ = View{}; view_.gladio = gladio_; SetWindowTextW(invite_, L""); SendMessageW(invite_, EM_SETREADONLY, FALSE, 0);
         focus_ = gladio_ ? JoinB : HostB; redraw();
     }
     void copy() {
@@ -371,6 +391,7 @@ class Lobby {
         if (v.state == State::Checking && view_.state == State::Linked) { if (!unsteady_) unsteady_ = now(); if (now() - unsteady_ < 1000) v.state = State::Linked; }
         else unsteady_ = 0;
         if (v.state != view_.state) { since_ = now(); log("Status: %d", int(v.state)); }
+        if (v.live) menus.session(true);                         // from the first contact until the session ends
         if (v.live && !view_.live && focus_ == CopyB) focus_ = BackB; // the invite has done its job
         view_ = v;
     }
@@ -378,7 +399,7 @@ class Lobby {
         Find f{}; EnumWindows(consider, LPARAM(&f));
         if (f.area < 400 * 300) f.best = nullptr;     // splash screens and hidden helpers
         if (!f.best) { // loading or shutting down
-            game_ = nullptr; if (IsWindowVisible(window_)) ShowWindow(window_, SW_HIDE); ShowWindow(panel_, SW_HIDE);
+            game_ = nullptr; if (IsWindowVisible(window_)) ShowWindow(window_, SW_HIDE); ShowWindow(panel_, SW_HIDE); ShowWindow(entry_, SW_HIDE);
             if (tray_.hWnd) { Shell_NotifyIconW(NIM_DELETE, &tray_); tray_.hWnd = nullptr; }
             open_ = false; key(false); return;
         }
@@ -392,11 +413,13 @@ class Lobby {
         follow();
         if (!seen_ && focused) { seen_ = true; show(true); }     // first launch: offer the choice once
         if (focused && !open_) controller();                     // while open, its own timer reads faster
-        const bool lobby = open_ && focused && !minimized, panel = started_ && !open_ && focused && !minimized;
+        const bool lobby = open_ && focused && !minimized, clear = !open_ && focused && !minimized, panel = started_ && clear && !menus.open(), entry = clear && menus.top() && !blocked_[0];
         if (lobby) redraw();
         if (lobby != (IsWindowVisible(window_) != 0)) ShowWindow(window_, lobby ? SW_SHOWNOACTIVATE : SW_HIDE);
         if (panel) { paintPanel(); SetWindowPos(panel_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE); }
         if (panel != (IsWindowVisible(panel_) != 0)) ShowWindow(panel_, panel ? SW_SHOWNOACTIVATE : SW_HIDE);
+        if (entry) { paintEntry(menus.top()); SetWindowPos(entry_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE); }
+        if (entry != (IsWindowVisible(entry_) != 0)) ShowWindow(entry_, entry ? SW_SHOWNOACTIVATE : SW_HIDE);
     }
     void key(bool on) { // F8 belongs to us only while the game is in front
         if (on == hotkey_) return;
@@ -416,6 +439,7 @@ class Lobby {
     }
     void fromTray() { if (game_) { if (IsIconic(game_)) ShowWindowAsync(game_, SW_RESTORE); open_ = false; show(true); } }
     LRESULT handle(HWND w, UINT m, WPARAM a, LPARAM b) {
+        if (w == entry_ && entry_) { if (m == WM_MOUSEACTIVATE) return MA_NOACTIVATE; if (m == WM_LBUTTONUP && !open_) { ShowWindow(entry_, SW_HIDE); show(true); return 0; } }
         if (w != window_) return DefWindowProcW(w, m, a, b);
         if (m == taskbar_ && taskbar_ && game_) { addTray(); return 0; }
         switch (m) {
@@ -447,7 +471,8 @@ public:
         if (!RegisterClassExW(&c)) return;
         window_ = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED, c.lpszClassName, L"Lucis Together", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, module, this);
         panel_ = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE, c.lpszClassName, L"Lucis Together status", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, module, this);
-        if (!window_ || !panel_) { log("Lobby window failed (%lu)", GetLastError()); return; }
+        entry_ = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_NOACTIVATE, c.lpszClassName, L"Lucis Together entry", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, module, this);
+        if (!window_ || !panel_ || !entry_) { log("Lobby window failed (%lu)", GetLastError()); return; }
         // Windows does not draw children of such a window. These two keep the text and handle typing; paintRow shows it.
         for (HWND* e : {&name_, &invite_})
             *e = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 0, 0, 1, 1, window_, HMENU(INT_PTR(e == &name_ ? NameId : InviteId)), module, nullptr);

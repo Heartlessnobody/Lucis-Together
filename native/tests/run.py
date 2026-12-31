@@ -141,7 +141,7 @@ def lobby():
         # A Wine prefix has one desktop, so each screen needs its own.
         for d in ('71', '72'): subprocess.run(['cp', '-a', os.environ['HOME'] + '/.wine', tmp + '/wine' + d], check=True)
         time.sleep(1); screens += [subprocess.Popen(['openbox', '--sm-disable'], env=dict(env, DISPLAY=d), stderr=subprocess.DEVNULL) for d in (':71', ':72')] # focus needs a window manager
-        h, j = (Game('lobby-' + n, '', '--seconds', 52, '--window', 720, '--seed', s, '--walk', 0, display=d) for n, d, s in (('host', ':71', 0), ('join', ':72', 2)))
+        h, j = (Game('lobby-' + n, '', '--seconds', 52, '--window', 720, '--seed', s, '--walk', 0, '--menus', 0, display=d) for n, d, s in (('host', ':71', 0), ('join', ':72', 2)))
         time.sleep(6)
         for d in (':71', ':72'): x(d, 'mousemove', 60, 650, 'click', 1) # the virtual desktop does not focus a new window by itself
         check(until(h, 'LOBBY open') and until(j, 'LOBBY open'), 'lobby opens by itself once the game has focus'); time.sleep(.5); shot(':71', 'lobby-start')
@@ -161,12 +161,40 @@ def lobby():
         h.done(); j.done(); lh, lj = h.log, j.log
         check('Disconnected' in lh and 'Movement' not in lh and h.end['commands'] > 20 and j.end['commands'] > 20 and 'Peer live' in lj, 'linked through the lobby, then disconnected cleanly')
         check(code not in lh + lj and code.split('-')[2] not in lh + lj, 'invite never logged')
-        check(not h.end['violations'] and not j.end['violations'], 'lobby games: no write outside the inbox')
+        check(not h.end['violations'] and not j.end['violations'], 'lobby games: no write outside the inbox and the session flag')
+        flags = [re.findall(r'COOP%d (\d)' % i, g.text) for g in (h, j) for i in (0, 1)]
+        check(flags[:2] == [['1', '0']] * 2 and flags[2:] == [['1']] * 2, "menus keep the game running from the first contact until the session ends: %s" % flags)
     finally:
         for s in screens: s.terminate()
         for d in ('71', '72'): shutil.rmtree(tmp + '/wine' + d, ignore_errors=True)
 
-if sys.argv[1:] == ['lobby']: lobby(); print('FAILED' if failed else 'LOBBY PASSED'); sys.exit(bool(failed))
+def menus():
+    """The co-op entry inside the game's own menus, on a third screen."""
+    d = ':75'; screens = [subprocess.Popen(['Xvfb', d, '-screen', '0', '1400x800x24'], stderr=subprocess.DEVNULL)]
+    def x(*a): subprocess.run(['xdotool', *map(str, a)], env={'DISPLAY': d, 'PATH': os.environ['PATH']}, check=True, stdout=subprocess.DEVNULL)
+    def until(text, count=1, limit=30):
+        end = time.time() + limit
+        while time.time() < end:
+            if g.sofar().count(text) >= count: return True
+            time.sleep(.1)
+        return False
+    try:
+        subprocess.run(['cp', '-a', os.environ['HOME'] + '/.wine', tmp + '/wine75'], check=True)
+        time.sleep(1); screens.append(subprocess.Popen(['openbox', '--sm-disable'], env=dict(env, DISPLAY=d), stderr=subprocess.DEVNULL))
+        g = Game('menus', '', '--seconds', 40, '--window', 720, '--walk', 0, '--menus', 18, display=d)
+        time.sleep(6); x('mousemove', 60, 650, 'click', 1); check(until('LOBBY open'), 'menus: lobby opens'); x('key', 'F8'); check(until('LOBBY closed'), 'menus: lobby closed')
+        check(until('ENTRY shown'), 'menus: entry shows in the main menu'); shown = g.sofar(); check(shown.index('MENU open 1') < shown.index('ENTRY shown'), 'menus: not before the menu opens')
+        subprocess.run(['import', '-display', d, '-window', 'root', out + '/entry-main.png'], check=False)
+        check(until('ENTRY hidden', 1, 6) and until('ENTRY shown', 2, 6), 'menus: hidden on a sub page, back on the first page'); check(until('ENTRY hidden', 2, 6), 'menus: hidden when the menu closes')
+        check(until('ENTRY shown', 3, 12) and 'MENU open 2' in g.sofar(), 'menus: entry shows in the Esc menu'); x('mousemove', 200, 346); time.sleep(.4)
+        subprocess.run(['import', '-display', d, '-window', 'root', out + '/entry-esc.png'], check=False); x('click', 1)
+        check(until('LOBBY open', 2, 5), 'menus: a click on the entry opens the lobby'); g.done()
+        check(not g.end['violations'] and 'COOP' not in g.text, 'menus: nothing written without a session')
+    finally:
+        for s in screens: s.terminate()
+        shutil.rmtree(tmp + '/wine75', ignore_errors=True)
+
+if len(sys.argv) == 2 and sys.argv[1] in ('lobby', 'menus'): globals()[sys.argv[1]](); print('FAILED' if failed else 'PASSED'); sys.exit(bool(failed))
 with ThreadPoolExecutor() as pool:
-    for f in [pool.submit(singles), pool.submit(lambda: (linked(), lobby()))]: f.result()
+    for f in [pool.submit(singles), pool.submit(lambda: (linked(), lobby(), menus()))]: f.result()
 print('\n%s (%s)' % ('FAILED: ' + '; '.join(failed) if failed else 'ALL PASSED', tmp)); sys.exit(bool(failed))
