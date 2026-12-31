@@ -62,7 +62,7 @@ This needs the DLL from `native/out/` and the exact mod file named by its hash i
 sudo apt-get install mono-mcs mono-runtime libmono-system-core4.0-cil wine wine64 xvfb openbox xdotool imagemagick
 ```
 
-`run.py` can run one part at a time: `linked`, `lobby` or `menus`. Don't run two copies at once, because they share a network port.
+`run.py` can run chosen parts, such as `unit`, `linked`, `lobby` or `menus`. Don't run two copies at once, because they share a network port.
 
 GitHub runs these on every pull request:
 
