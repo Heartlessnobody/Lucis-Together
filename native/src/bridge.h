@@ -163,7 +163,8 @@ class Bridge {
     // ---- the shared fight. The script runs it in a loop of its own.
     Slot foe_[4]; bool haveFight_; int fightPhase_, fightPeers_; int64_t fightAt_, fightSeen_;
     Fight fight_; std::atomic<bool> fightKey_; Pose me_, replica_; bool posed_;
-    int trial_, trialKills_; int64_t trialAt_, trialNext_; FightMsg partner_; float trialFloor_, trialFrom_, pullFrom_[3]; bool trialOk_;
+    int64_t engageAt_; int engages_; bool wasBattling_;
+    int trial_, trialNear_; int64_t trialAt_, trialNext_, trialSeen_; FightMsg partner_; float trialFrom_, pullFrom_[3], pullTo_[3]; bool trialOk_;
 
     void bindFight() {              // keeps looking until all four vectors have been seen changing
         const Slot* found[4]{};
@@ -208,11 +209,15 @@ class Bridge {
                 const char* no = !live ? "Link with a friend first" : fight_.start(me_, mate);
                 if (no) { log("Fight refused: %s", no); tell(no); }
             }
+            // Outside battle the companion keeps copying the friend, so only pull it during one.
             // Only the friend's own character is ever moved, never one the game's AI plays for nobody.
-            go = fight_.tick(v, live && roster.steady() ? &replica_ : nullptr, roster.lane(), mate, t, o);
+            go = fight_.tick(v, live && roster.steady() && (me_.battle || mate->battle) ? &replica_ : nullptr, roster.lane(), mate, t, o);
             link_->sendFight(fight_.message());
             if (fight_.message().stage != stageSeen_ || fight_.active()) { stageSeen_ = fight_.message().stage; tell(fight_.text()); }
         }
+        // Hits land without battle mode, but the party's AI does not fight. Ask for it a few times.
+        if (fight_.message().stage != FightMsg::Alive) engages_ = 0, engageAt_ = t;
+        else if (!go && !me_.battle && v.health > 0 && engages_ < 5 && t - engageAt_ > 1500) { engageAt_ = t; engages_++; o = FightOrder{}; o.number = 9; go = true; }
         if (go && now() - t < 75) give(o, phase);
         reportFight(v, t);
     }
@@ -221,7 +226,8 @@ class Bridge {
     void give(const FightOrder& o, int phase) {
         // If the second write misses its update, the script drops the lone position.
         const bool ok = (!o.spotted || put(foe_[2], phase, o.spot[0], o.spot[1], o.spot[2])) && put(foe_[3], phase, o.value, float(o.number), 0);
-        if (o.number < 4 || !ok) log("Fight order %d value %.0f %s", o.number, o.value, ok ? "sent" : "missed");
+        if (o.number == 9) log("Fight order 9, start the battle, try %d %s", engages_, ok ? "sent" : "missed");
+        else if (o.number < 4 || !ok) log("Fight order %d value %.0f %s", o.number, o.value, ok ? "sent" : "missed");
     }
     void reportFight(const FightView& v, int64_t t) {
         if (t - fightReport_ < 1000 || (!v.present() && !fight_.active())) return;
@@ -236,10 +242,15 @@ class Bridge {
         const auto next = [&](int step) { trial_ = step; trialAt_ = t; };
         const auto fail = [&](const char* name, const char* why) { result(name, false, why); log("FIGHT DONE: FAIL"); trial_ = 99; return false; };
         if (trial_ == 99) return false;
+        if (trialSeen_ && t - trialSeen_ > 500) { trialAt_ += t - trialSeen_; trialNext_ += t - trialSeen_; log("Trial: the script was paused for %.1f s", double(t - trialSeen_) / 1000); } // a menu or quest screen
+        trialSeen_ = t;
+        if (me_.battle) wasBattling_ = true;
         if (trial_ == 0) {
-            if (!trialAt_) { trialAt_ = t; trialOk_ = true; log("Trial: waiting 5 s, then an enemy appears in front of you"); }
-            if (t - trialAt_ > 60000 && !me_.battle) return fail("start", "could not take the asked-for character");
-            if (t - trialAt_ < 5000 || me_.battle || !roster.steady()) return false;
+            if (!trialAt_) { trialAt_ = t; trialOk_ = true; log("Trial: %s", fightDelay ? "starts by itself" : "walk to open ground where weapons are allowed, then press F9"); }
+            const bool key = fightDelay ? t - trialAt_ >= fightDelay * 1000 : (GetAsyncKeyState(VK_F9) & 0x8000) != 0; // this test mode has no hotkeys
+            if (!key || me_.battle) return false;
+            if (!roster.steady()) { if (t - trialNext_ > 2000) { trialNext_ = t; log("Trial: not ready, playing %s and asked for %s", Roster::name(roster.me()), Roster::name(roster.want())); } return false; }
+            wasBattling_ = false;
             log("Trial: playing %s, companion %s", Roster::name(roster.me()), Roster::name(roster.lane()));
             if (v.present()) return fail("start", "an enemy was already there");
             fight_.start(me_, nullptr); next(1);
@@ -259,21 +270,28 @@ class Bridge {
         case 3:
             if (v.taken < partner_.dealt && t - trialAt_ < 3000) return go;
             snprintf(s, sizeof s, "asked for %.0f, script took %.0f, health %.0f, was %.0f", partner_.dealt, v.taken, v.health, trialFrom_);
-            result("friend-damage", v.taken >= partner_.dealt && v.health > 0 && v.health <= trialFrom_ - partner_.dealt + 1, s);
-            log("SHOT fight-2-hurt"); log("Trial: fight it now, for up to 60 s"); next(4); trialFloor_ = 0; return go;
+            result("friend-damage", v.taken >= partner_.dealt && v.health > 0 && v.health <= trialFrom_ - partner_.dealt + v.most * 0.02f, s); // it recovers a little between updates
+            log("SHOT fight-2-hurt"); log("Trial: fight it now, for up to 60 s"); next(4); return go;
         case 4: // the player and the companions fight. Their damage has to show up as ours
             if (m.stage == FightMsg::Dead) { result("own-damage", m.dealt > 0, fight_.text()); log("Trial: it fell before the companion test"); next(7); return go; }
             if ((m.dealt < v.most * 0.1f && t - trialAt_ < 60000) || t - trialAt_ < 8000) return go;
             snprintf(s, sizeof s, "%.0f in %.0f s, battle mode %s", m.dealt, double(t - trialAt_) / 1000, me_.battle ? "on" : "off");
-            result("own-damage", m.dealt > 0, s); log("SHOT fight-3-battle"); std::memcpy(pullFrom_, replica_.a, 12); trialKills_ = 0; next(5); return go;
-        case 5: { // hold the companion six units to one side of the player for 6 s
-            const float to[3]{me_.a[0] + 6, me_.a[1], me_.a[2]};
+            result("own-damage", m.dealt > 0, s); result("battle", wasBattling_, wasBattling_ ? "battle mode came on" : "battle mode never came on"); log("SHOT fight-3-battle");
+            // Six units from the player, on the side farthest from where the companion is now.
+            std::memcpy(pullFrom_, replica_.a, 12); trialNear_ = 0; trialNext_ = 0;
+            { float best = -1; for (int k = 0; k < 4; k++) {
+                const float p[3]{me_.a[0] + (k == 0 ? 6.f : k == 1 ? -6.f : 0.f), me_.a[1], me_.a[2] + (k == 2 ? 6.f : k == 3 ? -6.f : 0.f)}, x = p[0] - pullFrom_[0], z = p[2] - pullFrom_[2], r = x * x + z * z;
+                if (r > best) { best = r; std::memcpy(pullTo_, p, 12); } } }
+            next(5); return go;
+        case 5: { // bring the companion to that spot and keep it there, for 6 s
+            const float* to = pullTo_;
             const float x = to[0] - replica_.a[0], z = to[2] - replica_.a[2], far_ = std::sqrt(x * x + z * z);
-            if (far_ < 3) trialKills_++;
+            if (far_ < 3) trialNear_++;
             if (m.stage == FightMsg::Dead) { result("companion", false, "it fell during this test"); next(7); return go; }
             if (t - trialAt_ > 6000) {
-                snprintf(s, sizeof s, "from %.1f,%.1f to %.1f,%.1f, near the target in %d of about 60 updates", pullFrom_[0], pullFrom_[2], replica_.a[0], replica_.a[2], trialKills_);
-                result("companion", trialKills_ > 10, s); log("SHOT fight-4-companion"); trialFrom_ = m.dealt; next(6); return go;
+                const float mx = replica_.a[0] - pullFrom_[0], mz = replica_.a[2] - pullFrom_[2], moved = std::sqrt(mx * mx + mz * mz);
+                snprintf(s, sizeof s, "moved %.1f, from %.1f,%.1f to %.1f,%.1f, asked for %.1f,%.1f, near it in %d of about 60 updates", moved, pullFrom_[0], pullFrom_[2], replica_.a[0], replica_.a[2], to[0], to[2], trialNear_);
+                result("companion", trialNear_ > 10 && moved > 3, s); log("SHOT fight-4-companion"); trialFrom_ = m.dealt; next(6); return go;
             }
             if (go || t < trialNext_ || far_ < 1) return go;
             trialNext_ = t + 190; const float k = far_ > 1.4f ? 1.4f / far_ : 1;
@@ -546,7 +564,7 @@ class Bridge {
         log("Script vectors stopped updating. Searching again.");
     }
 public:
-    int prefer = Roster::Unknown;
+    int prefer = Roster::Unknown, fightDelay = 0; // fightDelay: seconds until the fight check starts by itself, 0 waits for F9
     // Everything here lives in zeroed static storage, so a session starts by clearing it.
     void start(Mode mode, Link* link, bool trace = false) {
         trace_ = trace || mode == Mode::Moves; tracer_.done = false; step_ = -1; stepAt_ = 0; want_ = NAN; topUp_ = 0; turnsOk_ = jumpsOk_ = true;
@@ -556,7 +574,7 @@ public:
         ready_ = havePending_ = wasLinked_ = wasBattle_ = false;
         seq_ = refresh_ = verified_ = commands_ = misses_ = demoStart_ = 0; stop_ = false;
         haveFight_ = posed_ = false; fightKey_ = false; fightPeers_ = 0; fightAt_ = fightReport_ = toldAt_ = 0; stageSeen_ = 0;
-        fight_.reset(mode != Mode::Join); trial_ = 0; trialAt_ = trialNext_ = 0; partner_ = FightMsg{}; told_[0] = 0;
+        fight_.reset(mode != Mode::Join); trial_ = 0; trialAt_ = trialNext_ = trialSeen_ = engageAt_ = 0; engages_ = 0; wasBattling_ = false; partner_ = FightMsg{}; told_[0] = 0;
         wait(State::Searching);
     }
     // The fight key or button. Starts a shared fight, or calls off the current one.

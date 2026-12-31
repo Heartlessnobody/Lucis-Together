@@ -28,9 +28,10 @@ static int trace() { // stdin: now got ms seq battle peer[6] own[3] ownYaw ownBa
 }
 // The script's half of the fight, as src/Combat.ps1 does it.
 struct World {
-    float health = 0, most = 0, taken = 0, at[3]{}; int64_t ready = -1; bool dying = false; int kills = 0, made = 0; float size = 1000;
+    float health = 0, most = 0, taken = 0, at[3]{}; int64_t ready = -1; bool dying = false; int kills = 0, made = 0; float size = 1000, regen = 0;
     FightView view() const { return {health, most, taken, {at[0], at[1], at[2]}}; }
     void run(const FightOrder& o, int64_t now, bool loads) {
+        if (health > 0) health = std::fmin(most, health + regen); // after the DLL read it, before its order runs
         if (o.number == 1 && most == 0 && ready < 0) { ready = now + 900; std::memcpy(at, o.spot, 12); taken = 0; if (!loads) ready = -1; }
         if (o.number == 2 && most > 0 && o.value > taken) { health -= o.value - taken; taken = o.value; if (health <= 0) { health = 0; kills++; } }
         if (o.number == 3) health = most = 0;
@@ -43,7 +44,7 @@ static int fights() {
     for (int game = 0; game < 400; game++) {
         Fight f[2]; World w[2]; f[0].reset(true); f[1].reset(false); w[1].size = game % 5 ? 1000 : 1500; // a guest with a stronger enemy
         Pose me[2]{}; me[1].a[0] = 3; FightMsg queue[2][8]; int64_t due[2][8]{}; int slot[2]{};
-        const int loss = dice(4) * 15, lag = 20 + dice(300); const bool heals = game % 3 == 0; double hurt[2]{};
+        const int loss = dice(4) * 15, lag = 20 + dice(300); const bool heals = game % 3 == 0; if (heals && game % 2) w[0].regen = w[1].regen = 5; double hurt[2]{}; // seen in the real game
         const bool byGuest = game % 2; int64_t now = 100000 + dice(100000);
         FightOrder o;
         const auto step = [&](bool hits) {
@@ -90,6 +91,16 @@ static int fights() {
         there.a[0] = 9; int pulls = 0;
         for (int i = 0; i < 40; i++) if (f.tick(w.view(), &mate, 1, &there, now += 100, o)) { CHECK(o.number == 5 && o.spotted && std::fabs(o.spot[0] - mate.a[0]) <= 1.41f); mate.a[0] = o.spot[0]; pulls++; }
         CHECK(pulls == 5 && there.a[0] - mate.a[0] < 2.6f);
+    }
+    for (float regen : {0.f, 5.f, 60.f}) { // the friend alone beats an enemy that keeps recovering, as in the first live test
+        Fight f; World w; FightOrder o; f.reset(true); Pose me{}; me.ms = 1000; int64_t now = 1000; f.start(me, nullptr);
+        for (int i = 0; i < 20; i++, now += 100) w.run(f.tick(w.view(), nullptr, -1, nullptr, now, o) ? o : FightOrder{}, now, true);
+        w.regen = regen; FightMsg mate = f.message(); mate.dealt = 250; mate.stage = FightMsg::Alive;
+        for (int i = 0; i < 60; i++, now += 100) { f.receive(mate, now); w.run(f.tick(w.view(), nullptr, -1, nullptr, now, o) ? o : FightOrder{}, now, true); }
+        CHECK(w.health > 740 && w.health <= 750 + 2 * regen && f.message().dealt == 0);
+        mate.dealt = w.most;
+        for (int i = 0; i < 20; i++, now += 100) { f.receive(mate, now); w.run(f.tick(w.view(), nullptr, -1, nullptr, now, o) ? o : FightOrder{}, now, true); }
+        CHECK(w.kills == 1 && f.message().stage == FightMsg::Dead && f.message().dealt == 0);
     }
     return 0;
 }

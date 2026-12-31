@@ -85,7 +85,7 @@ DWORD WINAPI work(void*) {
     if (window) { allowed = !problem[0]; lobby.run(self, problem, second, ini); return 0; }
 
     if (!_stricmp(mode, "probe") || !_stricmp(mode, "demo") || !_stricmp(mode, "moves") || !_stricmp(mode, "swap") || !_stricmp(mode, "fight")) {
-        bridge.prefer = prefer;
+        bridge.prefer = prefer; bridge.fightDelay = int(GetPrivateProfileIntW(L"LucisTogether", L"FightDelay", 0, ini));
         bridge.start(!_stricmp(mode, "demo") ? Mode::Demo : !_stricmp(mode, "moves") ? Mode::Moves : !_stricmp(mode, "swap") ? Mode::Swap : !_stricmp(mode, "fight") ? Mode::Fight : Mode::Probe, nullptr, trace); bridge.run(); return 0;
     }
     const bool join = !_stricmp(mode, "join");

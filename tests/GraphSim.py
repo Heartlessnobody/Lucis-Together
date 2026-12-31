@@ -28,7 +28,7 @@ class Sim:
                 for r in pin.findall('./connections_/reference'):
                     self.links[i, pin.tag].append((int(r.get('objectIndex')), r.get('relativePath')))
         self.slots = {i: VARIABLES[k] for i, k in self.kind.items() if k in VARIABLES and i >= 1155}
-        self.enemies = {}; self.loads = True   # number: [health, highest, position]; False: the game cannot create one
+        self.enemies = {}; self.area = None; self.loads = True   # number: [health, highest, position]; False: the game cannot create one
         self.closed = {i: self.text(i, 'closed_') == 'True' for i, k in self.kind.items() if k == 'SequenceActionGate' and i >= 1155}
         self.read = {}; self.created = None
         self.party = {k: [100. + 10 * k, 73., 200. + 10 * k] for k in range(4)}
@@ -143,6 +143,19 @@ class Sim:
             who = self.actor(*self.one(i, 'inValue_')); self.read[i] = self.enemies[who][['STATUS_HP', 'STATUS_HP_MAX'].index(self.text(i, 'kind_'))]; self.fire(i, 'out_')
         elif k == 'SequenceActionActorSetStatusInt':
             assert self.text(i, 'kind_') == 'STATUS_HP'; self.enemies[self.actor(*self.one(i, 'inValue_'))][0] = self.value(*self.one(i, 'int_')); self.fire(i, 'out_')
+        elif k == 'SequenceActionAISetForceTarget':
+            assert pin == 'inSet_'; self.log.append((self.now, 'target', self.actor(*self.one(i, 'inActor_')), self.actor(*self.one(i, 'inTargets_'))))
+        elif k == 'SequenceActionSetForceEncountGage': self.log.append((self.now, 'gauge', float(self.text(i, 'encountGage_'))))
+        elif 'DynamicBattleArea' in k:
+            assert 'UE_PLOT9_TRAP' == self.text(i, 'teritoryFixId_')
+            if k.endswith('Delete'): self.area = None; self.fire(i, 'out_')
+            elif k == 'SequenceActionSetDynamicBattleArea':
+                there = self.area is not None
+                if not there: self.area = [self.value(*self.one(i, 'dynamicBattleAreaPos_'))[:3]]; self.log.append((self.now, 'area', self.area[0]))
+                self.fire(i, 'failed_' if there else 'successed_')
+            else:
+                assert k == 'SequenceActionSetActorsInDynamicBattleArea' and self.area
+                who = self.actor(*self.one(i, 'actorListIn_')); self.area.append(who); self.log.append((self.now, 'join', who)); self.fire(i, 'successed_')
         elif k == 'SequenceActionActorSetDeath':
             who = self.actor(*self.one(i, 'inActor_')); self.enemies[who][0] = 0; self.log.append((self.now, 'kill', who)); self.fire(i, 'out_')
         elif k == 'SequenceActionActorDelete':
@@ -169,7 +182,7 @@ class Sim:
 def fights(path):
     s = Sim(path); s.run(5.06); state = lambda: s.tagged(FIGHT)[1]
     for tag in (PLACE, SPOT, COMMAND): assert s.tagged(tag)[0] == s.tagged(FIGHT)[0], 'fight vectors out of step'
-    assert state() == (0, 0, 0) and not s.fight(2, 50) and not s.fight(3) and not s.fight(8, 0, (1, 2, 3)) and not s.fight(9) and state() == (0, 0, 0)
+    assert state() == (0, 0, 0) and not s.fight(2, 50) and not s.fight(3) and not s.fight(8, 0, (1, 2, 3)) and not s.fight(9) and not s.fight(10) and state() == (0, 0, 0)
     assert [x[0] for x in s.fight(1, 0, (104, 73, 200))] == ['create'] and not s.fight(1, 0, (1, 1, 1)) # still loading
     s.run(1.5); assert len(s.enemies) == 1 and state() == (1000, 1000, 0) and s.tagged(PLACE)[1] == (104, 73, 200)
     assert not s.fight(1, 0, (1, 1, 1)); print('PASS fight: one enemy appears where asked, once')
@@ -180,12 +193,15 @@ def fights(path):
     s.battle = True
     for k, name in enumerate(('Noctis', 'Gladio', 'Prompto', 'Ignis')):
         got = s.fight(4 + k, 0, [a + b for a, b in zip(s.party[k], (1, 0, .5))])
-        assert got == ([] if k == s.player else [('move', k, (1, 0, .5))]), (name, got)
+        assert got == ([] if k == s.player else [('hold', k), ('move', k, (1, 0, .5))]), (name, got)
+    foe = next(iter(s.enemies)); begin = [('join', foe), ('target', foe, s.player), ('gauge', 100)]
+    assert sorted(s.fight(9), key=str) == sorted([('area', (104, 73, 200))] + begin, key=str) # the enemy joins a battle area where it appeared
+    assert sorted(s.fight(9), key=str) == sorted(begin, key=str)                              # asking again keeps the same area
     assert s.fight(8, 0, (105, 73, 200))[0][::2] == ('move', (1, 0, 0)); del s.party[2]; assert not s.fight(6, 0, (1, 1, 1))
     print('PASS fight: totals apply once, local hits are kept, companions move in battle and the player never does')
     assert [x[0] for x in s.fight(2, 893)] == ['kill'] and state() == (0, 1000, 893)
     s.enemies.clear(); s.run(.2); assert state()[:2] == (0, 0)
-    s.fight(1, 0, (1, 2, 3)); s.run(1.5); assert state() == (1000, 1000, 0); assert s.fight(3)[0][0] == 'delete'; s.run(.7); assert state() == (0, 0, 0)
+    s.fight(1, 0, (1, 2, 3)); assert s.area is None; s.run(1.5); assert state() == (1000, 1000, 0); assert ('area', (1, 2, 3)) in s.fight(9); assert s.fight(3)[0][0] == 'delete' and s.area is None; s.run(.7); assert state() == (0, 0, 0)
     s.loads = False; s.fight(1, 0, (1, 2, 3)); s.run(2); assert state() == (0, 0, 0); s.loads = True; s.fight(1, 0, (1, 2, 3)); s.run(1.5); assert state()[0] == 1000
     a = s.tagged(POS)[0]; s.run(.1); assert s.tagged(POS)[0] != a; print('PASS fight: kill, next enemy, removal and a failed load all recover')
 

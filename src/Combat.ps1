@@ -11,6 +11,8 @@
 #
 #   1 create the enemy at the command position      3 remove it
 #   2 raise the remote damage taken to X            8 move it to the command position
+#   9 start the battle: put a battle area around the enemy, add the enemy to it,
+#     target the player and fill the encounter gauge
 #   4 to 7 move Noctis, Gladio, Prompto or Ignis there, unless the player is that one
 #
 # Command 2 carries a running total, so repeating or losing one does no harm.
@@ -41,6 +43,11 @@ function New-FloatTest($left,$leftPin,$right,$rightPin,$operator){
 }
 $greater='value="4" type="enum">GREATER_THAN'
 $equal='value="0" type="enum">EQUAL_EQUAL'
+# The game's own scripts add every enemy they create to a battle area. Without one, an enemy
+# in the open field stands still and battle mode never starts. The game can make an area while
+# it runs, under any territory id. This id belongs to a test map, so the open world never uses it.
+$territory='<teritoryFixId_ type="Fixid" fixid="17066416">UE_PLOT9_TRAP</teritoryFixId_>'
+function New-AreaDelete{New-TestNode 'Black.Sequence.Action.Level.SequenceActionSetDynamicBattleAreaDelete' ($isolated+$territory)}
 function New-EnemyCheck{
   $op='value="2" type="enum">BOC_OPERATOR_NOT_NULL'
   $test=New-TestNode 'Black.Sequence.Operator.Compare.SequenceOperatorCompareObject' "<operatorType_ $op</operatorType_><operatorTypeLast_ $op</operatorTypeLast_>"
@@ -70,7 +77,7 @@ function New-FightMove($actor,$pin){
   return $move
 }
 $fightTests=@()
-foreach($number in 1..8){
+foreach($number in 1..9){
   $test=New-FloatTest $order y_ (New-Constant $number) out_ $equal
   if($fightTests){Connect-Pins $fightTests[-1] false_ $test in_}
   $fightTests+=$test
@@ -85,6 +92,7 @@ $keepSpot=New-VectorWrite $doSpot get_ $createAt
 $clearTaken=New-Assign $none out_ $taken 2 SVT_FLOAT
 Connect-Pins $createOnce out_ $clearTaken in_
 Connect-Pins $clearTaken out_ $keepSpot in_
+Connect-Pins $createOnce out_ (New-AreaDelete) in_
 $create=New-TestNode 'Black.Sequence.Actor.SequenceActionActorCreate' ($isolated+'<isUseRayCheck_ type="bool">False</isUseRayCheck_><isForceCreateActor_EvenRayCheckNG_ type="bool">False</isForceCreateActor_EvenRayCheckNG_><upperRayOffset type="float">2</upperRayOffset><lowerRayOffset type="float">3</lowerRayOffset><isSameActorRayCheckNG_ type="bool">True</isSameActorRayCheckNG_><isHoldLODLevel_ type="bool">False</isHoldLODLevel_><deleteActorsAtDestroy_ type="bool">True</deleteActorsAtDestroy_><setInactiveAtSpawn_ type="bool">False</setInactiveAtSpawn_><setFadeAtSpawn_ type="bool">False</setFadeAtSpawn_><failAtNoResource_ type="bool">False</failAtNoResource_><deleteWhenEnterTray_ type="bool">False</deleteWhenEnterTray_><useSystemTime_ type="bool">False</useSystemTime_><actoryType_ value="0" type="enum">NONE</actoryType_><CharaEntry_ type="string">'+$enemyEntry+'</CharaEntry_><defaultAIControllerType_ value="2" type="enum">CONTROLLER_TYPE_SEQUENCE_VS0</defaultAIControllerType_><overwriteInteractionParamId_ type="Fixid" fixid="16817363">NONE</overwriteInteractionParamId_><isOverwriteDefaultControllerType_ type="bool">False</isOverwriteDefaultControllerType_><overrideAIParamId_ type="Fixid" fixid="16822291">NONE</overrideAIParamId_><bAsync_ type="bool">False</bAsync_>')
 Connect-Pins $createAt get_ $create position_
 Connect-Pins $keepSpot out_ $create in_
@@ -126,14 +134,19 @@ Connect-Pins $fightTests[2] true_ $removable in_
 $remove=New-TestNode 'Black.Sequence.Action.Actor.SequenceActionActorDelete' ($isolated+'<fadeTime_ type="float">0.5</fadeTime_><interpMode_ value="2" type="enum">IM_SPLINE</interpMode_>')
 Connect-Pins $enemy get_ $remove actor_
 Connect-Pins $removable true_ $remove in_
+Connect-Pins $removable true_ (New-AreaDelete) in_
 # 4 to 7: companions
 $fightPulls=@()
 foreach($i in 0..3){
   $here=New-Branch $inParty[$i] resultPin_
   $played=New-Branch $isPlayer[$i] resultPin_
   $pull=New-FightMove $party $members[$i]
+  # Without this the companion's own AI walks it straight back. It ends by itself.
+  $hold=New-TestNode 'Black.Sequence.Action.Actor.AI.AIMode.SequenceActionExecAIModeWait' '<Isolated_ type="bool">False</Isolated_><bEndByDamage_ type="bool">True</bEndByDamage_><bEndByEncountGauge_ type="bool">False</bEndByEncountGauge_><bCancelByBattle_ type="bool">False</bCancelByBattle_><bReturnNormalModeWhenFinish_ type="bool">True</bReturnNormalModeWhenFinish_><bForceExec_ type="bool">True</bForceExec_><bWaitAction_ type="bool">False</bWaitAction_><bEnableNormalPosture_ type="bool">False</bEnableNormalPosture_><targetType_ value="1" type="enum">TURN_SELF_FRONT</targetType_><timeout_ type="float">0.5</timeout_><enableDistance_ type="float">0</enableDistance_><disableDistance_ type="float">0</disableDistance_><bOnceTurn_ type="bool">False</bOnceTurn_><bTurnOnly_ type="bool">False</bTurnOnly_><bKeepTargetAngle_ type="bool">False</bKeepTargetAngle_>'
+  Connect-Pins $party $members[$i] $hold actor_
   Connect-Pins $fightTests[3+$i] true_ $here in_
   Connect-Pins $here true_ $played in_
+  Connect-Pins $played false_ $hold in_
   Connect-Pins $played false_ $pull in_
   $fightPulls+=@{played=$played;pull=$pull;member=$members[$i]}
 }
@@ -142,6 +155,23 @@ $movable=New-EnemyCheck
 Connect-Pins $fightTests[7] true_ $movable in_
 $push=New-FightMove $enemy get_
 Connect-Pins $movable true_ $push in_
+# 9: start the battle. Making the area again fails when it is already there, so both ways lead on.
+$fightable=New-EnemyCheck
+Connect-Pins $fightTests[8] true_ $fightable in_
+$area=New-TestNode 'Black.Sequence.Action.Level.SequenceActionSetDynamicBattleArea' ($isolated+$territory+'<battleAreaConditionFixId_ type="Fixid" fixid="16874710">BA_DEFAULT</battleAreaConditionFixId_><battleAreaRadius_ type="float">40</battleAreaRadius_>')
+Connect-Pins $createAt get_ $area dynamicBattleAreaPos_
+Connect-Pins $fightable true_ $area in_
+$join=New-TestNode 'Black.Sequence.Action.Level.SequenceActionSetActorsInDynamicBattleArea' ($isolated+$territory)
+Connect-Pins $enemy get_ $join actorListIn_
+Connect-Pins $area successed_ $join in_
+Connect-Pins $area failed_ $join in_
+Connect-Pins $join failed_ (New-Notice 'LT fight - the enemy could not join the battle') in_
+$provoke=New-TestNode 'Black.Sequence.Action.Actor.AI.Recognition.SequenceActionAISetForceTarget' ($isolated+'<slot_ value="8" type="enum">TARGET_SLOT_TYPE_LEVEL</slot_><setBodyTarget_ type="bool">False</setBodyTarget_>')
+Connect-Pins $enemy get_ $provoke inActor_
+Connect-Pins $pc actor_ $provoke inTargets_
+Connect-Pins $fightable true_ $provoke inSet_
+$gauge=New-TestNode 'Black.Sequence.Action.Level.BattleArea.SequenceActionSetForceEncountGage' ($isolated+'<encountGage_ type="float">100</encountGage_><second_ type="float">0</second_><resultReset_ type="bool">False</resultReset_>')
+Connect-Pins $fightable true_ $gauge in_
 
 function New-FightPhase($phase){
   $exists=New-EnemyCheck

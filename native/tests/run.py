@@ -81,9 +81,10 @@ def singles():
         'locked': Game('locked', 'Mode=probe\nLOCK', '--seconds', 18), 'locked2': Game('locked2', 'Mode=probe\nLOCK', '--seconds', 18),
         'moves': Game('moves', 'Mode=moves', '--seconds', 72, '--walk', 0),
         'strong': Game('strong', 'Mode=moves', '--seconds', 72, '--walk', 0, '--lift', 270),
-        'fight': Game('fight', 'Mode=fight', '--seconds', 64, '--walk', 0, '--hits', 2, '--mod2', 1),
-        'fightas': Game('fightas', 'Mode=fight\nCharacter=Gladiolus', '--seconds', 66, '--walk', 0, '--hits', 2, '--mod2', 1),
-        'nofight': Game('nofight', 'Mode=fight', '--seconds', 14, '--walk', 0),
+        'fight': Game('fight', 'Mode=fight\nFightDelay=5', '--seconds', 64, '--walk', 0, '--hits', 2, '--mod2', 1),
+        'recovers': Game('recovers', 'Mode=fight\nFightDelay=5', '--seconds', 64, '--walk', 0, '--hits', 7, '--regen', 5, '--mod2', 1),
+        'fightas': Game('fightas', 'Mode=fight\nFightDelay=5\nCharacter=Gladiolus', '--seconds', 66, '--walk', 0, '--hits', 2, '--mod2', 1),
+        'nofight': Game('nofight', 'Mode=fight\nFightDelay=5', '--seconds', 14, '--walk', 0),
         'swap': Game('swap', 'Mode=swap', '--seconds', 90, '--walk', 0, '--mod2', 1),
         'direct': Game('direct', 'Mode=swap', '--seconds', 95, '--walk', 0, '--mod2', 1, '--requests', 0),
         'absent': Game('absent', 'Mode=swap', '--seconds', 60, '--walk', 0, '--mod2', 1, '--party', 11),
@@ -105,8 +106,9 @@ def singles():
     peaks = [float(x) for x in re.findall(r'JUMP (?:jump|run)\S+ peak=(\S+)', g['strong'].log)]
     check(peaks[0] > 1.8 and all(.8 < p < 1.35 for p in peaks[2:]), 'moves: a stronger push than recorded is learned within two jumps: ' + ' '.join(map(str, peaks)))
     f = g['fight']; trials = re.findall(r'TRIAL (\S+) (\w+): (.*)', f.log); print('     ' + '\n     '.join(' '.join(t) for t in trials))
-    check([t[0] for t in trials] == ['create', 'friend-damage', 'own-damage', 'companion', 'last-hit', 'end', 'second'] and 'FIGHT DONE: PASS' in f.log and f.log.count('SHOT') == 5, 'fight: the one-PC check passes against the stand-in')
+    check([t[0] for t in trials] == ['create', 'friend-damage', 'own-damage', 'battle', 'companion', 'last-hit', 'end', 'second'] and 'FIGHT DONE: PASS' in f.log and f.log.count('SHOT') == 5, 'fight: the one-PC check passes against the stand-in')
     check('FIGHT created=2 killed=1' in f.text and 'alive=0' in f.text and not f.end['violations'], 'fight: two enemies created, one beaten, one removed')
+    x = g['recovers']; check('FIGHT DONE: PASS' in x.log and 'killed=1' in x.text and not x.end['violations'], 'fight: an enemy that keeps recovering health still falls to the friend\'s last hit')
     x = g['fightas']; check('Trial: playing Gladiolus, companion Noctis' in x.log and 'FIGHT DONE: PASS' in x.log and not x.end['violations'], 'fight: the same check passes while playing Gladiolus')
     check('Shared fight ready' not in g['nofight'].log and not g['nofight'].end['violations'], 'fight: a mod without the fight is left alone')
     x = g['swap']; print('     ' + '\n     '.join(re.findall('SWAPS? .*', x.log)))

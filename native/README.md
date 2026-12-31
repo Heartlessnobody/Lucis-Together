@@ -53,7 +53,9 @@ Each game runs its own copy of the enemy, so attacks, animations and hits stay l
 
 The state travels in a second signed message (`LTC1`, 112 bytes, 10 per second) on the same socket and key. Players without it reject and ignore it. The script half is `src/Combat.ps1`. The rules are in `src/fight.h`.
 
-None of this has run in FFXV yet. Creating the enemy, its health changes and moving a companion in battle need `Mode=fight` in the real game first.
+The game only starts a battle with an enemy that belongs to a battle area, so the script makes one with a 40 unit radius around the enemy and adds the enemy to it. A companion's own AI is paused for half a second each time it is moved. An enemy recovers health slowly by itself, so the last hit is sent with twice its maximum health.
+
+In the first live test, on one PC, the enemy appeared, took hits and followed a friend's damage, and Noctis could defeat it. It never fought back, battle mode stayed off and the companion walked back to its own place. The battle area, the pause and the larger last hit are the answers to that. They pass in the stand-in game but have not run in FFXV yet.
 
 ## Routes compared
 
@@ -87,7 +89,7 @@ Trace=0               ; 1 logs every update and tries to read which way the comp
 - `probe` makes 100 round trips with no movement and no network.
 - `demo` walks Gladio around a small circle for a minute, with no network.
 - `moves` makes Gladio turn, walk and jump, then logs the result of each step. It needs no network and no second player.
-- `fight` creates one enemy, acts as a second player who hits it, and logs a PASS or FAIL for each step. Fight normally when the log asks. It needs the 2.0 mod, but no second player. `Character=Gladiolus` runs it as Gladiolus.
+- `fight` creates one enemy, acts as a second player who hits it, and logs a PASS or FAIL for each step. Stand on open ground away from an outpost and press F9 to start. `FightDelay=5` starts it by itself after 5 seconds instead. Fight normally when the log asks. It needs the 2.0 mod, but no second player. `Character=Gladiolus` runs it as Gladiolus.
 - `swap` needs mod 2.0. It plays each party member in turn and walks the other three a few steps with each. No network or second player.
 - `host` writes its code to `LucisTogether-invite.txt`. Keep that file private.
 - Results go to `LucisTogether.log`. The log never holds the invite. The desktop overlay and the DLL refuse to run together unless `SecondCopy=1`.

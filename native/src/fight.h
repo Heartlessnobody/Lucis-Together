@@ -109,6 +109,9 @@ public:
             if (left > 0) mine_.dealt += float(std::ceil(left));
             mine_.stage = FightMsg::Dead; say("Enemy defeated"); return false;
         }
+        // Both totals say it is beaten. It may recover health faster than exact totals can take it
+        // away, so ask for far more than it has left. Repeated until it is down.
+        if (left <= 0) { if (now - asked_ < 500) return false; asked_ = now; return order(2, v.taken + v.most * 2); }
         const double due = theirs() + healed_;
         if (due > v.taken) return order(2, float(due));
         if (same(now) && other_.stage == FightMsg::Ended) { mine_.stage = FightMsg::Ended; asked_ = -100000; say("Fight called off"); return false; }
