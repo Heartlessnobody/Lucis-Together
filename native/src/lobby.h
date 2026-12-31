@@ -13,16 +13,17 @@ namespace lt {
 // Supplied by dllmain.cpp.
 bool beginSession(bool join, const char* invite, char* error, int size);
 void endSession();
+void pressFight();   // starts the shared fight with the friend, or calls it off
 
 class Lobby {
     static constexpr COLORREF Bg = RGB(12, 21, 38), Aqua = RGB(111, 230, 214), Pale = RGB(176, 198, 219), Dark = RGB(31, 52, 76),
                               White = RGB(255, 255, 255), Wheat = RGB(245, 222, 179), Salmon = RGB(250, 128, 114);
-    enum { Edit = 10, Adapters = 11, Tick = 1, Hotkey = 1, Tray = WM_APP + 1, MenuOpen = 20, MenuEnd = 21 };
+    enum { Edit = 10, Adapters = 11, Tick = 1, Hotkey = 1, FightKey = 2, Tray = WM_APP + 1, MenuOpen = 20, MenuEnd = 21 };
     enum Button { None = -1, HostB, JoinB, CopyB, BackB, HideB, EndB, Count };
     HINSTANCE module_{}; HWND window_{}, strip_{}, edit_{}, combo_{}, game_{};
     HFONT big_{}, normal_{}, small_{}, code_{}; HBRUSH back_{}, field_{};
     std::vector<std::string> addresses_;
-    char message_[128] = "Use the same open area on both saves.", stage_[64]{}, details_[128]{}, blocked_[128]{};
+    char message_[128] = "Use the same open area on both saves.", stage_[64]{}, details_[128]{}, fight_[96]{}, blocked_[128]{};
     float scale_ = 1; bool open_{}, started_{}, join_{}, gladio_{}, linked_{}, hotkey_{}, loopback_{}, copied_{}, seen_{};
     Button hot_ = None; NOTIFYICONDATAW tray_{}; UINT taskbar_{};
 
@@ -59,7 +60,7 @@ class Lobby {
         if (w == strip_) {
             char title[96]; snprintf(title, sizeof title, "%s    /    %s", join_ ? "JOIN" : "HOST", stage_);
             put(dc, normal_, linked_ ? Aqua : Wheat, {px(12), px(6), all.right - px(6), px(28)}, title);
-            put(dc, small_, White, {px(12), px(30), all.right - px(6), px(52)}, details_);
+            put(dc, small_, White, {px(12), px(30), all.right - px(6), px(52)}, fight_[0] ? fight_ : details_);
         } else {
             fill({0, 0, all.right, px(3)}, Aqua);
             put(dc, small_, Aqua, line(20, 20, 400), "L U C I S    T O G E T H E R      /      2.0 alpha");
@@ -76,7 +77,7 @@ class Lobby {
             const bool bad = blocked_[0] != 0;
             put(dc, normal_, bad ? Salmon : linked_ ? Aqua : White, line(306, 24), bad ? blocked_ : started_ ? stage_ : message_);
             put(dc, small_, Pale, line(330, 18, 380), started_ ? details_ : "");
-            put(dc, small_, Pale, line(354, 20, 380), "F8 opens and closes this lobby.");
+            put(dc, small_, Pale, line(354, 20, 380), "F8 opens and closes this lobby. F9 starts a shared fight.");
         }
         BitBlt(screen, 0, 0, all.right, all.bottom, dc, 0, 0, SRCCOPY);
         SelectObject(dc, font); SelectObject(dc, old); DeleteObject(bmp); DeleteDC(dc); EndPaint(w, &ps);
@@ -201,7 +202,8 @@ class Lobby {
         DWORD owner = 0; if (front) GetWindowThreadProcessId(front, &owner);
         const bool focused = owner == GetCurrentProcessId(), minimized = IsIconic(game_) != 0;
         key(focused);
-        char stage[64], details[128]; bool linked, gladio;
+        char stage[64], details[128], fight[96]; bool linked, gladio;
+        status.getFight(fight); if (strcmp(fight, fight_)) { strcpy(fight_, fight); redraw(); }
         status.get(stage, details, linked, gladio);
         if (gladio) gladio_ = true;                    // the script cannot switch back until a restart
         if (strcmp(stage, stage_) || strcmp(details, details_) || linked != linked_) { strcpy(stage_, stage); strcpy(details_, details); linked_ = linked && started_; redraw(); }
@@ -211,9 +213,10 @@ class Lobby {
         if (lobby != (IsWindowVisible(window_) != 0)) ShowWindow(window_, lobby ? SW_SHOWNOACTIVATE : SW_HIDE);
         if (strip != (IsWindowVisible(strip_) != 0)) ShowWindow(strip_, strip ? SW_SHOWNOACTIVATE : SW_HIDE);
     }
-    void key(bool on) { // F8 belongs to us only while the game is in front
+    void key(bool on) { // F8 and F9 belong to us only while the game is in front
         if (on == hotkey_) return;
-        if (on) hotkey_ = RegisterHotKey(window_, Hotkey, MOD_NOREPEAT, VK_F8) != 0; else { UnregisterHotKey(window_, Hotkey); hotkey_ = false; }
+        if (on) { hotkey_ = RegisterHotKey(window_, Hotkey, MOD_NOREPEAT, VK_F8) != 0; if (hotkey_) RegisterHotKey(window_, FightKey, MOD_NOREPEAT, VK_F9); }
+        else { UnregisterHotKey(window_, Hotkey); UnregisterHotKey(window_, FightKey); hotkey_ = false; }
     }
     void addTray() {
         tray_ = {}; tray_.cbSize = sizeof tray_; tray_.hWnd = window_; tray_.uID = 1; tray_.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
@@ -234,7 +237,7 @@ class Lobby {
         case WM_PAINT: paint(w); return 0;
         case WM_ERASEBKGND: return 1;
         case WM_TIMER: tick(); return 0;
-        case WM_HOTKEY: show(!open_); return 0;
+        case WM_HOTKEY: if (a == Hotkey) show(!open_); else if (started_ && !open_) pressFight(); return 0;
         case WM_MOUSEMOVE: { const Button h = hit(GET_X_LPARAM(b), GET_Y_LPARAM(b)); if (h != hot_) { hot_ = h; redraw(); } return 0; }
         case WM_LBUTTONUP: if (w == window_) { const Button h = hit(GET_X_LPARAM(b), GET_Y_LPARAM(b)); if (h != None) press(h); } return 0;
         case WM_CTLCOLOREDIT: case WM_CTLCOLORSTATIC: case WM_CTLCOLORLISTBOX:

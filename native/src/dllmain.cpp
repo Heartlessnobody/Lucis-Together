@@ -81,11 +81,11 @@ DWORD WINAPI work(void*) {
     else { AddVectoredExceptionHandler(1, onFault); timeBeginPeriod(1); }
     if (window) { allowed = !problem[0]; lobby.run(self, problem, second); return 0; }
 
-    if (!_stricmp(mode, "probe") || !_stricmp(mode, "demo") || !_stricmp(mode, "moves")) {
-        bridge.start(!_stricmp(mode, "demo") ? Mode::Demo : !_stricmp(mode, "moves") ? Mode::Moves : Mode::Probe, nullptr, trace); bridge.run(); return 0;
+    if (!_stricmp(mode, "probe") || !_stricmp(mode, "demo") || !_stricmp(mode, "moves") || !_stricmp(mode, "fight")) {
+        bridge.start(!_stricmp(mode, "demo") ? Mode::Demo : !_stricmp(mode, "moves") ? Mode::Moves : !_stricmp(mode, "fight") ? Mode::Fight : Mode::Probe, nullptr, trace); bridge.run(); return 0;
     }
     const bool join = !_stricmp(mode, "join");
-    if (!join && _stricmp(mode, "host")) { log("STOP: Mode must be lobby, probe, demo, moves, host, join or off"); return 0; }
+    if (!join && _stricmp(mode, "host")) { log("STOP: Mode must be lobby, probe, demo, moves, fight, host, join or off"); return 0; }
     uint32_t ip = 0; uint8_t key[16];
     if (!decodeInvite(invite, ip, key)) {
         in_addr a{};
@@ -122,6 +122,7 @@ extern "C" HRESULT WINAPI DirectInput8Create(HINSTANCE instance, DWORD version, 
     return realCreate ? realCreate(instance, version, id, out, outer) : E_FAIL;
 }
 
+void lt::pressFight() { if (session) bridge.fightPressed(); }
 // Both run on the lobby's thread.
 bool lt::beginSession(bool join, const char* invite, char* error, int size) {
     uint32_t ip; uint8_t key[16];
@@ -143,7 +144,7 @@ void lt::endSession() {
     bridge.stop();
     WaitForSingleObject(session, INFINITE);                     // every bridge loop checks stop within a scan
     CloseHandle(session); session = nullptr;
-    link_.close(); log("Disconnected");
+    link_.close(); status.setFight(""); log("Disconnected");
 }
 
 BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {

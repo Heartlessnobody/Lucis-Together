@@ -56,6 +56,40 @@ struct Side { // five live slots, separated by canaries as neighbouring node fie
     }
 };
 
+// The fight loop of src/Combat.ps1, with a loading delay and an enemy that loses
+// `hits` health per update to this game's own party.
+struct Fight {
+    Side side; int phase = 0, loading = 0, dying = 0, created = 0, killed = 0, orders = 0, hits = 0; bool fresh = true, alive = false;
+    double health = 0, most = 0, taken = 0, local = 0; float at[3]{};
+    static constexpr float State = 7121521, Place = 7221637, Spot = 7321843, Order = 7331957, Idle = -4567123;
+    void open(int h, int m) { hits = h; most = m; side.create(0, false); }
+    void remove() { alive = false; health = taken = 0; dying = 0; }
+    void tick(Actor& own, Actor& puppet, bool joined) {
+        const Vec spot = side.get(2), in = side.get(3); const int n = int(in.y);
+        if (!fresh && (spot.w != Spot + (phase ^ 1) || in.w != Order + (phase ^ 1))) violation("fight tag", in);
+        if (!fresh && in.y != Idle) {
+            orders++;
+            if (n < 1 || n > 8 || in.y != float(n)) violation("fight order", in);
+            const bool placed = spot.y != Idle; if (placed != (n == 1 || n > 3)) violation("fight spot", spot);
+            if (n == 1 && !alive && !loading) { loading = 12; memcpy(at, &spot, 12); }
+            if (n == 2 && alive && in.x > taken) { health -= in.x - taken; taken = in.x; }
+            if (n == 3 && alive) remove();
+            if (n >= 4 && n <= 7) { // Noctis or Gladio, never the one the player controls
+                if (n - 4 == (joined ? 0 : 1)) { if (hypot(spot.x - puppet.x, spot.z - puppet.z) > 1.5) violation("fight step", spot); puppet.x = spot.x; puppet.y = spot.y; puppet.z = spot.z; }
+                else if (n - 4 == (joined ? 1 : 0)) violation("moved player", spot);
+            }
+            if (n == 8 && alive) memcpy(at, &spot, 12);
+        }
+        if (loading && !--loading) { alive = true; health = most; taken = 0; created++; printf("ENEMY created %.2f %.2f %.2f, player %.2f %.2f\n", at[0], at[1], at[2], own.x, own.z); }
+        if (alive && health > 0) { const double hit = fmin(hits, health); health -= hit; local += hit; }
+        if (alive && health <= 0) { health = 0; if (!dying++) { killed++; puts("ENEMY killed"); } else if (dying > 10) remove(); }
+        side.put(0, {float(health), alive ? float(most) : 0, float(taken), State + phase});
+        side.put(1, {alive ? at[0] : 0, alive ? at[1] : 0, alive ? at[2] : 0, Place + phase});
+        side.put(2, {0, Idle, 0, Spot + phase}); side.put(3, {0, Idle, 0, Order + phase});
+        phase ^= 1; fresh = false;
+    }
+};
+
 // A window for the lobby to sit on. Echoes the invite box so the test can read it.
 static DWORD WINAPI windowThread(void* size) {
     WNDCLASSW k{}; k.lpfnWndProc = DefWindowProcW; k.lpszClassName = L"FakeGame"; k.hbrBackground = HBRUSH(GetStockObject(DKGRAY_BRUSH)); RegisterClassW(&k);
@@ -96,6 +130,7 @@ int main(int c, char** v) {
 
     Actor noctis{100, 73, 200, 37}, gladio{102, 73, 200, 0};
     bool joined = false; Side side; side.create(6517421, misalign);
+    Fight fight; if (const int hits = option(c, v, "--hits", 0)) fight.open(hits, option(c, v, "--health", 1000));
     bool fresh = true; int phase = 0, ticks = 0, commands = 0, challenges = 0, switchAt = -1, reloadAt = reload * 10;
     float moveX = 0, moveY = 0, moveZ = 0; double moved = 0;
     for (int n = 0; n < seconds * 10; n++) {
@@ -105,7 +140,7 @@ int main(int c, char** v) {
             switchAt = -1; joined = true; side.check(); side.destroy(); side.create(6617421, misalign); phase = 0; fresh = true; printf("SWITCHED\n"); continue;
         }
         if (reloadAt && n == reloadAt) { side.check(); side.destroy(); printf("RELOAD\n"); Sleep(1500); side.create(joined ? 6617421 : 6517421, misalign); fresh = true; }
-        const bool fighting = battle && n >= battle * 10 && n < battle * 10 + 20;
+        const bool fighting = fight.alive || (battle && n >= battle * 10 && n < battle * 10 + 20);
         const Vec in = side.get(4);
         if (!fresh && (in.w != 7543381.f + (phase ^ 1) || !(in.x * in.x + in.z * in.z <= 0.8111f))) violation("inbox", in);
         side.put(0, {float(puppet.x), float(puppet.y), float(puppet.z), 6317421.f + phase});
@@ -132,7 +167,7 @@ int main(int c, char** v) {
         printf("T %lld %d %.4f %.4f %.4f %.2f %.4f %.4f %.4f %.2f\n", ((int64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime) / 10000,
                joined, own.x, own.y, own.z, own.yaw, puppet.x, puppet.y, puppet.z, puppet.yaw);
         for (int frame = 0; frame < 6; frame++) { // ~60 fps
-            Sleep(16); publish(noctis, gladio);
+            Sleep(16); publish(noctis, gladio); if (frame == 3 && fight.side.page) fight.tick(own, puppet, joined);
             puppet.x += moveX / 6; puppet.y += moveY / 6; puppet.z += moveZ / 6;
             moved += sqrt(moveX * moveX + moveZ * moveZ) / 6;
             if (walk && n > 130 && n < seconds * 10 - 30) { // stop near the end so both sides can settle
@@ -144,7 +179,7 @@ int main(int c, char** v) {
         }
         phase ^= 1;
     }
-    side.check();
+    side.check(); if (fight.side.page) { fight.side.check(); printf("FIGHT created=%d killed=%d orders=%d local=%.0f alive=%d\n", fight.created, fight.killed, fight.orders, fight.local, fight.alive); }
     for (auto& t : templates) t.check();
     for (auto& t : templates) for (int i = 0; i < 5; i++) if (t.get(i).w != (i == 1 ? t.tag : marks[i]) || t.get(i).x != 0) violation("template", t.get(i));
     printf("END joined=%d ticks=%d commands=%d challenges=%d moved=%.3f violations=%d\n", joined, ticks, commands, challenges, moved, violations);

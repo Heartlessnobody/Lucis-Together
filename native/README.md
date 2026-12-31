@@ -26,6 +26,16 @@ The desktop overlay already proved, in game, that the 1.9.1 graph's tagged vecto
 - F8 is a normal Windows hotkey, registered only while the game is in front. The DLL does not read other keys.
 - It speaks LT19, so a DLL player and an overlay player can link. Movement and connection rules match `src/PartyLink.cs`, including the fixes from pull request 1.
 
+## Shared fight
+
+This needs the 2.0 mod on both PCs. **F9**, on either side, puts the same enemy in both games. F9 again calls it off. Both players must be linked, outside battle and within 40 units of each other.
+
+Each game runs its own copy of the enemy, so attacks, animations and hits stay local. Only health is shared: each side sends the running total of damage dealt in its own game, and the enemy's health is its maximum minus both totals. A lost, repeated or late packet does no harm. The game's own AI fights for the friend's character, which is brought back when it strays more than 6 units from where the friend stands. The guest's enemy follows the host's when they drift more than 5 units apart.
+
+The state travels in a second signed message (`LTC1`, 112 bytes, 10 per second) on the same socket and key. Players without it reject and ignore it. The script half is `src/Combat.ps1`. The rules are in `src/fight.h`.
+
+None of this has run in FFXV yet. Creating the enemy, its health changes and moving a companion in battle need `Mode=fight` in the real game first.
+
 ## Routes compared
 
 | Route | Evidence | Verdict |
@@ -43,7 +53,7 @@ Normal play needs no settings. For tests, put `LucisTogether.ini` beside the DLL
 
 ```ini
 [LucisTogether]
-Mode=lobby            ; lobby (default), probe, demo, moves, host, join or off
+Mode=lobby            ; lobby (default), probe, demo, moves, fight, host, join or off
 Address=192.168.1.20  ; host mode only: this PC's private address
 Invite=               ; join mode: the host's LT9 code
 SecondCopy=0          ; 1 allows two games on one PC and offers 127.0.0.1
@@ -55,6 +65,7 @@ Trace=0               ; 1 logs every update and tries to read which way the comp
 - `probe` makes 100 round trips with no movement and no network.
 - `demo` walks Gladio around a small circle for a minute, with no network.
 - `moves` makes Gladio turn, walk and jump, then logs the result of each step. It needs no network and no second player.
+- `fight` creates one enemy, acts as a second player who hits it, and logs a PASS or FAIL for each step. Fight normally when the log asks. It needs the 2.0 mod, but no second player.
 - `host` writes its code to `LucisTogether-invite.txt`. Keep that file private.
 - Results go to `LucisTogether.log`. The log never holds the invite. The desktop overlay and the DLL refuse to run together unless `SecondCopy=1`.
 
@@ -64,7 +75,7 @@ Trace=0               ; 1 logs every update and tries to read which way the comp
 
 ## Build and test
 
-`./build.sh` needs mingw-w64. `python3 tests/run.py` needs wine, mono, mcs, Xvfb, openbox, xdotool and ImageMagick. The tests run the DLL in a stand-in `ffxv_s.exe` that follows the graph's data protocol. It has no AI, collision, animation or engine timing.
+`./build.sh` needs mingw-w64. `python3 tests/run.py` (add `rules`, `singles`, `linked` or `lobby` to run only those) needs wine, mono, mcs, Xvfb, openbox, xdotool and ImageMagick. The tests run the DLL in a stand-in `ffxv_s.exe` that follows the graph's data protocol. It has no AI, collision, animation or engine timing.
 
 The lobby test uses a real mouse and keyboard path on two virtual screens. GitHub builds the DLL on every push, scans it with Defender and runs the probe on Windows.
 

@@ -226,26 +226,37 @@ inline bool decodeInvite(const char* text, uint32_t& address, uint8_t key[16]) {
     return decodeKey(dash + 1, key);
 }
 
+// The shared fight's state, see fight.h. Sent beside the pose in its own signed
+// message, which players without it reject and ignore.
+struct FightMsg {
+    enum Stage : uint8_t { None, Loading, Alive, Dead, Ended }; // Ended: called off, not beaten
+    uint32_t round; uint8_t stage, asks;
+    float dealt, most;
+    float place[3], enemy[3];          // where it appears (host), where it is now
+};
+
 // ---- authenticated UDP ----------------------------------------------------
 class Link {
     static constexpr uint32_t Magic = 0x3931544c, PoseMagic = 0x31544c50;
     static constexpr int Size = 114, Signed = 82;
+    static constexpr uint32_t FightMagic = 0x3143544c; // LTC1
+    static constexpr int FightSize = 112, FightSigned = 80;
     static constexpr u_short Port = 41771;
     SOCKET socket_ = INVALID_SOCKET;
     sockaddr_in endpoint_{};
     bool haveEndpoint_{}, client_{};
     BCRYPT_ALG_HANDLE alg_{};
     uint8_t key_[16]{}, nonce_[16]{}, remote_[16]{};
-    int32_t received_{}, sent_{};
+    int32_t received_{}, sent_{}, fightReceived_{}, fightSent_{};
     int64_t stamp_[16]{};
     // How many updates old an acknowledgement may be. Must stay below 16.
     static constexpr int Window = 12;
     static int64_t now() { return int64_t(GetTickCount64()); }
 
-    bool sign(const uint8_t* data, uint8_t out[32]) {
+    bool sign(const uint8_t* data, uint8_t out[32], int length = Signed) {
         BCRYPT_HASH_HANDLE h{};
         if (BCryptCreateHash(alg_, &h, nullptr, 0, key_, 16, 0) < 0) return false;
-        const bool ok = BCryptHashData(h, const_cast<uint8_t*>(data), Signed, 0) >= 0 &&
+        const bool ok = BCryptHashData(h, const_cast<uint8_t*>(data), ULONG(length), 0) >= 0 &&
                         BCryptFinishHash(h, out, 32, 0) >= 0;
         BCryptDestroyHash(h);
         return ok;
@@ -274,7 +285,7 @@ class Link {
         if (!std::memcmp(b + 30, zero, 16)) return false;
         if (std::memcmp(b + 30, remote_, 16)) {
             if (connected()) return false;
-            std::memcpy(remote_, b + 30, 16); received_ = 0; motion.drop();
+            std::memcpy(remote_, b + 30, 16); received_ = fightReceived_ = 0; fight = {}; fightNew = false; peers++; motion.drop();
         }
         if (q.seq <= received_) return false;
         received_ = q.seq;
@@ -285,9 +296,26 @@ class Link {
         count++;
         return true;
     }
+    bool acceptFight(const uint8_t* b) {
+        uint8_t mac[32];
+        if (!sign(b, mac, FightSigned)) return false;
+        int bad = 0; for (int i = 0; i < 32; i++) bad |= mac[i] ^ b[FightSigned + i];
+        // Only from the player we already share poses with, and written for this session.
+        if (bad || (b[4] != 0) == client_ || !connected() || std::memcmp(b + 8, nonce_, 16) || std::memcmp(b + 24, remote_, 16)) return false;
+        int32_t seq; std::memcpy(&seq, b + 40, 4);
+        if (seq <= fightReceived_) return false;
+        FightMsg m{}; m.stage = b[5]; m.asks = b[6];
+        std::memcpy(&m.round, b + 44, 4); std::memcpy(&m.dealt, b + 48, 4); std::memcpy(&m.most, b + 52, 4);
+        std::memcpy(m.place, b + 56, 12); std::memcpy(m.enemy, b + 68, 12);
+        if (m.stage > FightMsg::Ended || !(m.dealt >= 0 && m.dealt < 1e9f && m.most >= 0 && m.most < 1e9f)) return false;
+        for (int i = 0; i < 3; i++) if (!(std::fabs(m.place[i]) < 1000000.f && std::fabs(m.enemy[i]) < 1000000.f)) return false;
+        fightReceived_ = seq; fight = m; fightNew = true;
+        return true;
+    }
 public:
+    FightMsg fight{}; bool fightNew{};         // the friend's latest fight state, taken by the bridge
     Motion motion;
-    int count{}, rejected{}, resumes{}, ackMs = -1;
+    int count{}, rejected{}, resumes{}, peers{}, ackMs = -1; // peers: sessions seen from the other side
     bool connected() const { return motion.connected(now()); }
     bool holding() const { return motion.holding(now()); }
     bool move(const Pose& local, const Pose& replica, int seq, const float* prior, float out[3]) { return motion.move(local, replica, seq, prior, now(), out); }
@@ -317,6 +345,17 @@ public:
         if (alg_) BCryptCloseAlgorithmProvider(alg_, 0);
         *this = Link{};
     }
+    void sendFight(const FightMsg& m) {
+        if (!haveEndpoint_ || !connected()) return;
+        uint8_t b[FightSize]{}; const int32_t seq = ++fightSent_;
+        std::memcpy(b, &FightMagic, 4); b[4] = client_; b[5] = m.stage; b[6] = m.asks;
+        std::memcpy(b + 8, remote_, 16); std::memcpy(b + 24, nonce_, 16); std::memcpy(b + 40, &seq, 4);
+        std::memcpy(b + 44, &m.round, 4); std::memcpy(b + 48, &m.dealt, 4); std::memcpy(b + 52, &m.most, 4);
+        std::memcpy(b + 56, m.place, 12); std::memcpy(b + 68, m.enemy, 12);
+        if (!sign(b, b + FightSigned, FightSigned)) return;
+        if (client_) send(socket_, reinterpret_cast<char*>(b), FightSize, 0);   // a lost one is replaced by the next
+        else sendto(socket_, reinterpret_cast<char*>(b), FightSize, 0, reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);
+    }
     void exchange(Pose own) {
         uint8_t b[256];
         own.seq = ++sent_; stamp_[sent_ % 16] = now();
@@ -339,6 +378,8 @@ public:
             if (client_) from = endpoint_;
             const bool same = from.sin_addr.s_addr == endpoint_.sin_addr.s_addr && from.sin_port == endpoint_.sin_port;
             if (!privateAddress(from.sin_addr.s_addr) || (!client_ && connected() && !same)) { rejected++; continue; }
+            uint32_t kind = 0; if (n >= 4) std::memcpy(&kind, b, 4);
+            if (n == FightSize && kind == FightMagic) { if (!same || !acceptFight(b)) rejected++; continue; }
             const int32_t before = received_; uint8_t peer[16]; std::memcpy(peer, remote_, 16);
             if (!accept(b, n)) rejected++;
             if (!client_ && (received_ != before || std::memcmp(peer, remote_, 16))) { endpoint_ = from; haveEndpoint_ = true; }
