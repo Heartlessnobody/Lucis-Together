@@ -76,25 +76,30 @@ static int rosterRules() {
     CHECK(r.steady() && !strcmp(r.way(), "game request")); r.pick(0, t + 6000); CHECK(r.command(t + 6000) == Roster::Ask); // the way that worked comes first
     for (int n = 60; n < 180; n++) { r.check(t + n * 100); const float y = r.command(t + n * 100); if (y != 0) r.sent(y, t + n * 100); }
     CHECK(r.want() == 1 && r.explain(why, 96, t + 18000) && strstr(why, "did not switch"));
-    r.begin(true); r.events(true); r.script(0, 1, 15, false, t); r.pick(3, t); CHECK(r.command(t) == Roster::Event + 3); r.sent(Roster::Event + 3, t); // the game's own switch
-    r.check(t + 9900); CHECK(r.command(t + 9900) == 0); r.check(t + 10000); CHECK(r.command(t + 10000) == Roster::Both + 3); r.sent(Roster::Both + 3, t + 10000);
-    r.check(t + 20000); CHECK(r.command(t + 20000) == Roster::Force + 3); r.sent(Roster::Force + 3, t + 20000); r.check(t + 21500); CHECK(r.command(t + 21500) == Roster::Event + 3); r.sent(Roster::Event + 3, t + 21500);
-    r.script(3, 1, 15, false, t + 23000); CHECK(r.me() == 3 && !r.steady()); r.script(3, 1, 15, false, t + 25000); CHECK(r.steady() && !strcmp(r.way(), "game switch"));
+    r.begin(true); r.events(true); r.script(0, 1, 15, false, t); r.pick(3, t); CHECK(r.command(t) == Roster::Force + 3); r.sent(Roster::Force + 3, t); // direct first, then the game's own switch
+    r.check(t + 1400); CHECK(r.command(t + 1400) == 0); r.check(t + 1500); CHECK(r.command(t + 1500) == Roster::Event + 3); r.sent(Roster::Event + 3, t + 1500);
+    r.check(t + 5500); CHECK(r.command(t + 5500) == Roster::Both + 3); r.sent(Roster::Both + 3, t + 5500); r.check(t + 9500); CHECK(r.command(t + 9500) == Roster::Force + 3); r.sent(Roster::Force + 3, t + 9500);
+    r.script(3, 1, 15, false, t + 10000); CHECK(r.me() == 3 && r.steady() && !strcmp(r.way(), "direct change"));
     r.only(2); r.pick(1, t + 26000); CHECK(r.command(t + 26000) == Roster::Force + 1); r.sent(Roster::Force + 1, t + 26000); r.check(t + 27500); CHECK(r.command(t + 27500) == Roster::Force + 1);
     r.begin(true); r.events(true); r.script(0, 1, 15, false, t); r.pick(1, t);                                          // the game undoes the change, after a long pause
     for (int go = 0; go < 3; go++) {
-        const float way[] = {Roster::Event, Roster::Both, Roster::Force};
+        const float way[] = {Roster::Force, Roster::Event, Roster::Both};
         t += 3000; r.script(0, 1, 15, false, t); CHECK(r.command(t) == way[go] + 1); r.sent(way[go] + 1, t);
         r.script(1, 1, 15, false, t + 400); CHECK(r.want() == 1); t += 90000; r.script(1, 1, 15, false, t); r.script(0, 1, 15, false, t + 100); CHECK(r.want() == (go < 2 ? 1 : 0));
     }
     CHECK(r.explain(why, 96, t + 200) && strstr(why, "put you back")); t = 1000;
-    r.begin(true); r.events(true); r.script(0, 1, 15, false, t); r.pick(1, t); r.sent(Roster::Event + 1, t); r.script(1, 1, 15, false, t + 400);
+    // As recorded: the direct change is ignored, the switch is undone after 1.4 s and the full change does nothing. It must give up.
+    { int me = 0, back = -1, changes = 0; r.begin(true); r.events(true); r.script(0, 1, 15, false, t); r.pick(3, t);
+      for (int n = 1; n < 900; n++) { const int64_t w = t + n * 100; if (n == back) me = 0; r.script(me, 1, 15, false, w); r.check(w); const float y = r.command(w); if (y != 0) { r.sent(y, w); if (y == Roster::Event + 3) { me = 3; back = n + 14; changes++; } } }
+      CHECK(changes >= 1 && changes <= 4 && r.want() == 0 && me == 0); }
+    r.begin(true); r.events(true); r.script(0, 1, 15, false, t); r.pick(1, t); r.sent(Roster::Force + 1, t); r.script(1, 1, 15, false, t + 400);
     for (int n = 0; n < 60; n++) r.script(1, 1, 15, false, t + 500 + n * 100);
     r.script(0, 1, 15, false, t + 7000); CHECK(r.want() == 0);                                                          // F5 later on is the player's own choice
     r.begin(true); r.events(true); r.only(Roster::Direct); r.script(0, 1, 15, false, t); r.peer(true, true, 3, 3, t); r.pick(1, t); r.script(0, 3, 15, false, t); // the same character again
     CHECK(!r.refresh(t) && r.command(t) == Roster::Force + 1); r.sent(Roster::Force + 1, t); r.script(1, 3, 15, false, t + 300); CHECK(r.steady() && r.refresh(t + 400) && r.refreshing() && !r.steady());
     CHECK(r.command(t + 400) == Roster::Force); r.sent(Roster::Force, t + 400); r.script(0, 3, 15, false, t + 700); CHECK(r.want() == 1 && r.refreshing() && r.command(t + 700) == Roster::Force + 1);
     r.sent(Roster::Force + 1, t + 700); r.script(1, 3, 15, false, t + 1000); CHECK(!r.refreshing() && r.steady() && r.want() == 1 && r.command(t + 1100) == 0 && !r.refresh(t + 2000));
+    r.begin(true); r.events(true); r.script(0, 1, 15, false, t); CHECK(!r.refresh(t));                                 // Noctis in front of a wall, never changed by the mod
     r.begin(false); r.script(0, 1, 15, false, t); r.peer(true, false, -1, -1, t); CHECK(r.want() == 1);                 // joiner starts as Gladio
     r.script(1, 1, 15, false, t); CHECK(r.command(t) == Roster::Lane); r.script(1, 0, 15, false, t);
     r.peer(true, false, -1, -1, t + 4000); CHECK(!r.can(0, why, 96, t + 4000) && r.theirs(t + 4000) == 0);               // an older host is Noctis

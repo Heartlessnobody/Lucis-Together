@@ -152,6 +152,7 @@ function New-ChangeEvent($k,$number,$mode,$camera) {
 }
 $mode=New-TestNode "$framework.Variable.SequenceVariableInt" '<value_ type="int">2</value_>'
 $camera=New-TestNode "$framework.Variable.SequenceVariableFixid" '<data_><table_ type="string">param</table_><prefix_ type="string">CONTROL_SEQUENCE_</prefix_><value_ type="Fixid" fixid="17194926">PLAYER_CHANGE_NORMAL</value_></data_>'
+$saves='value="0" type="enum">SAVE_PLAYER_NOCTIS','value="1" type="enum">SAVE_PLAYER_GLADIOLUS','value="3" type="enum">SAVE_PLAYER_PROMPTO','value="2" type="enum">SAVE_PLAYER_IGNIS'
 $takes=@(foreach($k in 0..3){
   $ask=New-Guard $k
   $number=New-TestNode "$framework.Variable.SequenceVariableInt" ('<value_ type="int">'+$k+'</value_>')
@@ -191,7 +192,24 @@ $takes=@(foreach($k in 0..3){
   Connect-Pins $full.go false_ $free in_
   Connect-Pins $free true_ $lead in_
   Connect-Pins $lead out_ $lock inPin_
-  @{ask=$ask;force=$force;begin=$begin;still=$still;last=$last;lock=$lock;full=$full;lead=$lead;free=$free;event=$event;number=$number;request=$request;direct=$direct}
+  # The party change is how FFXV's multiplayer mode plays someone else, and how chapter 13
+  # plays Gladio with Ignis: a new party with $k in the first place, then the same number for
+  # the player. The save numbers swap Prompto and Ignis. It names all four, so it needs all
+  # four present, or it would add someone the story has taken away.
+  $regroup=New-Guard $k
+  $idle=New-TestNode 'Black.Sequence.Control.GameFlag.SequenceActionControlIfGameFlagFixId' '<label_ type="Fixid" fixid="17190020">PLAYER_CHANGE_CHANGING</label_><value_ type="int">0</value_><operater_ value="0" type="enum">EQUAL</operater_>'
+  Connect-Pins $regroup.go false_ $idle in_
+  $from=$idle
+  foreach($j in 0..3){if($j -ne $k){$here=New-Branch $inParty[$j] resultPin_;Connect-Pins $from true_ $here in_;$from=$here}}
+  $order=@($k)+@(0,1,3,2|Where-Object {$_ -ne $k})
+  $slots='';foreach($i in 0..3){$slots+='<partySaveBankNumber'+($i+1)+'_ '+$saves[$order[$i]]+'</partySaveBankNumber'+($i+1)+'_>'}
+  $group=New-TestNode 'Black.Sequence.Actor.SequenceActionChangeParty' ($isolated+'<isUseRayCheck_ type="bool">False</isUseRayCheck_><UpperExtentOffset type="float">2</UpperExtentOffset><LowerExtentOffset type="float">3</LowerExtentOffset><isSpecifyParty_ type="bool">True</isSpecifyParty_>'+$slots+'<isSpecifyGuestParty_ type="bool">False</isSpecifyGuestParty_><partySaveBankNumber5_ value="-1" type="enum">SAVE_PLAYER_NONE</partySaveBankNumber5_><isNeedSetUserControlActor_ type="bool">True</isNeedSetUserControlActor_><drawMenu_ type="bool">False</drawMenu_><toReleasePartyOverride_ type="bool">True</toReleasePartyOverride_><joinToBattle_ type="bool">False</joinToBattle_><noRefreshParty_ type="bool">False</noRefreshParty_>')
+  $play=New-TestNode 'Black.Sequence.Action.Level.SequenceActionChangePlayer' ($isolated+'<playerBankNumber_ '+$saves[$k]+'</playerBankNumber_>')
+  $keep=New-TestNode 'Black.Sequence.Action.Level.System.SequenceActionSetPlayerChange' ($isolated+'<isEnable_ type="bool">'+($k -eq 0)+'</isEnable_><layer_ value="0" type="enum">PLAYER_CHANGE_LAYER_LEVEL</layer_>')
+  Connect-Pins $from true_ $group in_
+  Connect-Pins $group started_ $play in_
+  Connect-Pins $play out_ $keep inPin_
+  @{regroup=$regroup;group=$group;play=$play;ask=$ask;force=$force;begin=$begin;still=$still;last=$last;lock=$lock;full=$full;lead=$lead;free=$free;event=$event;number=$number;request=$request;direct=$direct}
 })
 
 function New-SumVector($first,$firstPin,$second,$secondPin) {
@@ -234,8 +252,8 @@ $echo=New-VectorSlot
 # Status vector, tag 6817421. X: feature bits. Y: party members present, one bit
 # each. Z: the controlled member's bit, plus 16 * (1 + the companion's number).
 # Feature bits: 1 = place command, 2 = character swap, 8 = the companion's rotation, tag 6917421,
-# 64 = the save block, 2048 = the go commands. 256 is added at run time on the main map (Leide, Duscae and Cleigne).
-$features=2171
+# 128 = the party change, 64 = the save block, 2048 = the go commands. 256 is added at run time on the main map (Leide, Duscae and Cleigne).
+$features=2299
 $status=New-VectorSlot
 $world=New-VectorSlot
 $map=New-TestNode 'Black.Sequence.Action.WorldMap.SequenceActionGetWorldMapType' $isolated
@@ -295,13 +313,15 @@ $idleCmp=New-CommandComparison 999998
 # 999900+k requests character k, 999905+k changes to k directly, 999910+k makes
 # k the companion that follows commands. None of them moves an actor.
 $controlLow=New-Threshold 999899 $true
-$controlHigh=New-Threshold 999930 $false
+$controlHigh=New-Threshold 999935 $false
 $guardCmp=New-CommandComparison 999925
 $allowCmp=New-CommandComparison 999926
 $shownCmp=New-CommandComparison 999927
 $askCmp=@(foreach($k in 0..3){New-CommandComparison (999900+$k)})
 $forceCmp=@(foreach($k in 0..3){New-CommandComparison (999905+$k)})
 $fullCmp=@(foreach($k in 0..3){New-CommandComparison (999920+$k)})
+# 999925 to 999929 belong to the travel commands.
+$groupCmp=@(foreach($k in 0..3){New-CommandComparison (999930+$k)})
 $eventCmp=@(foreach($k in 0..3){New-CommandComparison (999915+$k)})
 $laneCmp=@(foreach($k in 0..3){New-CommandComparison (999910+$k)})
 $airVector=New-TestNode "$framework.Variable.Conversion.SequenceConversionFloatToVector" ''
@@ -506,7 +526,7 @@ function New-Phase($phase) {
   }
   Connect-Pins $from false_ $delay in_
   foreach($j in 0..3){
-    foreach($way in @($askCmp[$j],$takes[$j].ask),@($forceCmp[$j],$takes[$j].force),@($eventCmp[$j],$takes[$j].begin),@($fullCmp[$j],$takes[$j].full)){
+    foreach($way in @($askCmp[$j],$takes[$j].ask),@($forceCmp[$j],$takes[$j].force),@($eventCmp[$j],$takes[$j].begin),@($fullCmp[$j],$takes[$j].full),@($groupCmp[$j],$takes[$j].regroup)){
       $isTake=New-Branch $way[0] out_
       Connect-Pins $from $pin $isTake in_
       Connect-Pins $isTake true_ $way[1].enter in_
@@ -649,6 +669,7 @@ foreach($k in 0..3){
   Assert-Links $take.event in_ @($take.last)
   Assert-Links $take.lock inPin_ @($take.still,$take.lead)
   Assert-Links $take.lead in_ @($take.free)
+  Assert-Links $take.play in_ @($take.group)
   $sent=$actual[[int]$take.event.objectIndex]
   $listens=$actual[519]
   if($sent.eventId_.fixid -ne $listens.eventId_.fixid -or $sent.arguments_.Arg0.value_.InnerText -ne "$k"){throw 'Wrong change event'}

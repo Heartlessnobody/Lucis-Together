@@ -58,7 +58,7 @@ class Bridge {
     Slot pos_, rot_, own_, inbox_, echo_, state_, face_; bool modded_; // modded_: mod 2.0, which reports its state
     Mode mode_; Link* link_; Motion demo_; std::atomic<bool> stop_;
     float ownTag_ = TagHost;
-    bool ready_, havePending_, canPlace_, canGo_, facing_, chain_, short_, events_, join_; int heldFor_; float held_[6], stood_[3]; float pending_[3];
+    bool ready_, havePending_, canPlace_, canGo_, facing_, chain_, short_, events_, parties_, join_; int heldFor_; float held_[6], stood_[3]; float pending_[3];
     Roam roam_;
     int seq_, refresh_, verified_, commands_, misses_, demoStart_;
     int64_t previous_, lastReport_; bool wasLinked_, wasBattle_;
@@ -66,7 +66,7 @@ class Bridge {
     Travel travel_; std::atomic<bool> asked_; Where where_; bool early_, fresh_; int goLeg_, goAt_; // early_: joined before a save was loaded
     float anchor_[3], target_[3]; bool trace_; Smooth smooth_;
     int step_, stepAt_; float want_, topUp_; int topAt_, upAt_, downAt_; bool turnsOk_, jumpsOk_;
-    int swapStep_, swapAt_, swaps_, pairs_, spots_, tried_, toward_; int swapShot_, taken_, goShown_; LeaveTest leave_; float away_[2];
+    int swapStep_, swapAt_, gone_, swaps_, pairs_, spots_, tried_, toward_; int swapShot_, taken_, goShown_; LeaveTest leave_; float away_[2];
     static int64_t now() { return int64_t(GetTickCount64()); }
 
     float tagOf(float w) const {
@@ -146,8 +146,9 @@ class Bridge {
                 modded_ = s != nullptr; if (s) state_ = *s;
                 facing_ = f && (features & 8); if (facing_) face_ = *f;
                 pos_ = *p; rot_ = *r; own_ = *o; echo_ = *e; inbox_ = *c; ownTag_ = own_.tag;
-                events_ = features & 32; canPlace_ = features & 1; canGo_ = features & 2048; where_ = Where::Unknown; demo_.canPlace = canPlace_; if (link_) link_->motion.canPlace = canPlace_;
+                events_ = features & 32; parties_ = features & 128; canPlace_ = features & 1; canGo_ = features & 2048; where_ = Where::Unknown; demo_.canPlace = canPlace_; if (link_) link_->motion.canPlace = canPlace_;
                 log("Script features: %d", features);
+                if (way == Roster::Party && !(features & 128)) { log("This mod has no party change. Using the usual ways"); way = -1; roster.only(-1); }
                 return true;
             }
         }
@@ -197,7 +198,7 @@ class Bridge {
         if (modded_) {
             const int bits = int(state_.v.z), lane = (bits >> 4) - 1; int me = Roster::Unknown;
             for (int k = 0; k < 4; k++) if (bits >> k & 1) me = k;
-            const int before = roster.me(); roster.events(events_);
+            const int before = roster.me(); roster.events(events_); roster.parties(parties_);
             if (roster.script(me, lane, unsigned(state_.v.y), own_.battle, started)) { if (link_) link_->motion.newCompanion(); demo_.newCompanion(); }
             if (roster.me() != before) log("Playing %s, companion %s, party %d", Roster::name(roster.me()), Roster::name(lane), int(state_.v.y));
             roster.check(started); if (!travel_.pending()) unstick(started);
@@ -250,8 +251,8 @@ class Bridge {
             if (away) travel_.sent(d[1], started);
             if (order != 0) {
                 roster.sent(order, started);
-                const int code = int(order - Roster::Ask); // five groups of five
-                log("Asked for %s: %s", code >= 20 ? "the full change to" : code >= 15 ? "the game's own switch to" : code >= 10 ? "companion" : code >= 5 ? "direct change to" : "change to", Roster::name(code % 5));
+                const int code = int(order - Roster::Ask); // groups of five
+                log("Asked for %s: %s", code >= 30 ? "the party change to" : code >= 20 ? "the full change to" : code >= 15 ? "the game's own switch to" : code >= 10 ? "companion" : code >= 5 ? "direct change to" : "change to", Roster::name(code % 5));
             }
         }
         else send(phase, 0, -float(1 + seq_ % 990000), 0);
@@ -370,7 +371,7 @@ class Bridge {
     // One-PC check with no second player. Plays each party member in turn. With each,
     // the other three take a few steps on command, away from the player.
     bool swapTest(const Pose& me, const Pose& replica, const float* prior, float d[3]) {
-        static constexpr int all[] = {Roster::Gladio, Roster::Ignis, Roster::Prompto, Roster::Noctis}, few[] = {Roster::Ignis, Roster::Gladio};
+        static constexpr int all[] = {Roster::Gladio, Roster::Ignis, Roster::Prompto, Roster::Noctis}, few[] = {Roster::Ignis, Roster::Noctis, Roster::Gladio};
         const int* order = short_ ? few : all;
         constexpr int Walk = 25;
         if (!modded_) { if (!swapStep_) { swapStep_ = -1; log("STOP: the 2.0 mod is not loaded. Enable it in Flagrum."); } return false; }
@@ -387,8 +388,14 @@ class Bridge {
             log("SWAP %s ok after %.1f s, %s", Roster::name(goal), double(n - 5) / 10, roster.way());
             tried_ = 0; toward_ = 0; swapAt_ = seq_; return false;
         }
+        if (roster.me() != goal && !roster.refreshing()) { // the game undid it. The mod may still get there another way
+            if (!gone_++) log("SWAP %s UNDONE: the game put %s back", Roster::name(goal), Roster::name(roster.me()));
+            if (roster.want() == goal && gone_ < 200) { toward_ = 0; swapAt_ = seq_; return false; }
+            log("SWAP %s FAILED: the game did not keep the character", Roster::name(goal)); swaps_--; return next(false);
+        }
+        if (gone_) { gone_ = 0; log("SWAP %s is back, %s", Roster::name(goal), roster.way()); }
         while (tried_ < 4 && (tried_ == goal || !(int(state_.v.y) >> tried_ & 1))) tried_++;
-        if (tried_ >= (short_ ? 1 : 4)) { if (short_ && stage) std::memcpy(anchor_, me.a, 12); return next(true); } // short: only Noctis follows
+        if (tried_ >= (short_ ? 1 : 4)) { if (short_ && stage == 2) std::memcpy(anchor_, me.a, 12); return next(true); } // short: only Noctis follows
         if (toward_ == 0) {                                // let the change settle, then take the next companion
             if (n < (swapShot_ == stage ? 5 : 20)) return false;
             if (swapShot_ != stage) log("SHOT swap-%d-%s", stage + 1, Roster::name(goal));
@@ -415,8 +422,8 @@ class Bridge {
         return demo_.move(me, replica, seq_, prior, me.ms, d) && roster.steady();
     }
     bool next(bool) {
-        swapAt_ = seq_; tried_ = -1; toward_ = 0;
-        const int changes = short_ ? 2 : 4, pairs = short_ ? 2 : 12;
+        swapAt_ = seq_; tried_ = -1; toward_ = gone_ = 0;
+        const int changes = short_ ? 3 : 4, pairs = short_ ? 2 : 12;
         if (++swapStep_ > changes) {
             swapStep_ = -1; log("SWAPS DONE: %d of %d changes, %d of %d companions, %d of %d turns, %d missed, %s", swaps_, changes, pairs_, pairs, spots_, pairs, misses_, swaps_ == changes && pairs_ == pairs && spots_ == pairs ? "PASS" : "NOT ALL");
             if (!short_) advance();
@@ -523,14 +530,14 @@ class Bridge {
         log("Script vectors stopped updating. Searching again.");
     }
 public:
-    int prefer = Roster::Unknown;
+    int prefer = Roster::Unknown, way = -1; // way: the only way to change character, for tests
     bool title = true; // Join was not chosen from the game's Esc menu, so there may be no save loaded yet
     void go() { asked_ = true; }                           // the player asks to be taken to the friend
     // Everything here lives in zeroed static storage, so a session starts by clearing it.
     void start(Mode mode, Link* link, bool trace = false) {
         trace_ = trace || mode == Mode::Moves; step_ = -1; stepAt_ = 0; want_ = NAN; topUp_ = 0; turnsOk_ = jumpsOk_ = true;
-        swapStep_ = swapAt_ = swaps_ = pairs_ = spots_ = tried_ = toward_ = 0; swapShot_ = -1; modded_ = events_ = join_ = false; heldFor_ = 0; leave_.begin();
-        if (mode >= Mode::Swap) roster.begin(mode != Mode::Join, prefer);
+        swapStep_ = swapAt_ = gone_ = swaps_ = pairs_ = spots_ = tried_ = toward_ = 0; swapShot_ = -1; modded_ = events_ = parties_ = join_ = false; heldFor_ = 0; leave_.begin();
+        if (mode >= Mode::Swap) { roster.begin(mode != Mode::Join, prefer); roster.only(way); }
         mode_ = mode; link_ = link; demo_ = Motion{}; roam_ = Roam{}; canPlace_ = facing_ = false; chain_ = short_ = false; previous_ = -1000; lastReport_ = 0; ownTag_ = TagHost;
         ready_ = havePending_ = wasLinked_ = wasBattle_ = placed_ = wasAway_ = false; last_ = Pose{}; beatAt_ = stalledAt_ = 0;
         seq_ = refresh_ = verified_ = commands_ = misses_ = demoStart_ = 0; stop_ = false;
