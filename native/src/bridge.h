@@ -163,7 +163,7 @@ class Bridge {
     // ---- the shared fight. The script runs it in a loop of its own.
     Slot foe_[4]; bool haveFight_; int fightPhase_, fightPeers_; int64_t fightAt_, fightSeen_;
     Fight fight_; std::atomic<bool> fightKey_; Pose me_, replica_; bool posed_;
-    int64_t engageAt_; int engages_; bool wasBattling_, begun_; int calms_; int64_t calmAt_;
+    int64_t engageAt_; int engages_; bool wasBattling_, begun_; float areaSeen_[2]; int calms_; int64_t calmAt_;
     int trial_, trialNear_; int64_t trialAt_, trialNext_, trialSeen_, trialGap_; FightMsg partner_; float trialFrom_, pullFrom_[3], pullTo_[3]; bool trialOk_;
 
     void bindFight() {              // keeps looking until all four vectors have been seen changing
@@ -194,6 +194,10 @@ class Bridge {
         const int phase = foe_[0].phase;
         for (Slot& s : foe_) if (!s.sample() || s.phase != phase) return;
         fightPhase_ = phase; fightSeen_ = t;
+        if (!foe_[0].v.y && (foe_[1].v.x != areaSeen_[0] || foe_[1].v.y != areaSeen_[1])) { // no enemy: how the last battle area went
+            areaSeen_[0] = foe_[1].v.x; areaSeen_[1] = foe_[1].v.y;
+            log("Battle area %s, enemy %s", areaSeen_[0] == 1 ? "made" : areaSeen_[0] == 2 ? "NOT made" : "not tried", areaSeen_[1] == 1 ? "joined it" : areaSeen_[1] == 2 ? "could NOT join it" : "never tried to join");
+        }
         const FightView v{foe_[0].v.x, foe_[0].v.y, foe_[0].v.z, {foe_[1].v.x, foe_[1].v.y, foe_[1].v.z}};
         if (!posed_) return;
         FightOrder o; bool go;

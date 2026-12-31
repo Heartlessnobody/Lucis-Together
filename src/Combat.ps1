@@ -5,7 +5,7 @@
 # the DLL and runs it. The DLL and the peers decide everything else.
 #
 #   7121521  health, highest health, remote damage taken so far (all 0: no enemy)
-#   7221637  enemy position
+#   7221637  enemy position. Without an enemy: how the last battle area went, see command 9
 #   7321843  command position
 #   7331957  command: X value, Y number
 #
@@ -166,9 +166,29 @@ Connect-Pins $createAt get_ $area dynamicBattleAreaPos_
 Connect-Pins $fightable true_ $area in_
 $join=New-TestNode 'Black.Sequence.Action.Level.SequenceActionSetActorsInDynamicBattleArea' ($isolated+$territory)
 Connect-Pins $enemy get_ $join actorListIn_
-Connect-Pins $area successed_ $join in_
-Connect-Pins $area failed_ $join in_
-Connect-Pins $join failed_ (New-Notice 'LT fight - the enemy could not join the battle') in_
+# Joining right after the area was made failed in the real game, so wait first and keep trying while
+# the enemy is there. The results (1 worked, 2 failed) go to the log once it is gone. No message
+# box, because one pauses the game.
+$areaResult=New-TestNode "$framework.Variable.SequenceVariableFloat" '<value_ type="float">0</value_>'
+$joinResult=New-TestNode "$framework.Variable.SequenceVariableFloat" '<value_ type="float">0</value_>'
+$joinOnce=New-ControlGate $false
+foreach($way in @{pin='successed_';number=1},@{pin='failed_';number=2}){
+  $note=New-Assign (New-Constant $way.number) out_ $areaResult 2 SVT_FLOAT
+  Connect-Pins $area $way.pin $note in_
+  Connect-Pins $area $way.pin $joinOnce activateAndClose_
+}
+$joinSoon=New-Delay '0.5'
+$joinable=New-EnemyCheck
+$joined=New-Assign (New-Constant 1) out_ $joinResult 2 SVT_FLOAT
+$missed=New-Assign (New-Constant 2) out_ $joinResult 2 SVT_FLOAT
+Connect-Pins $joinOnce out_ $joinSoon in_
+Connect-Pins $joinSoon out_ $joinable in_
+Connect-Pins $joinable true_ $join in_
+Connect-Pins $joinable false_ $joinOnce open_
+Connect-Pins $join successed_ $joined in_
+Connect-Pins $joined out_ $joinOnce open_
+Connect-Pins $join failed_ $missed in_
+Connect-Pins $missed out_ $joinSoon in_
 $provoke=New-TestNode 'Black.Sequence.Action.Actor.AI.Recognition.SequenceActionAISetForceTarget' ($isolated+'<slot_ value="8" type="enum">TARGET_SLOT_TYPE_LEVEL</slot_><setBodyTarget_ type="bool">False</setBodyTarget_>')
 Connect-Pins $enemy get_ $provoke inActor_
 Connect-Pins $pc actor_ $provoke inTargets_
@@ -201,7 +221,9 @@ function New-FightPhase($phase){
     $state=New-VectorWrite $join out_ $fightState
     if($live){$place=New-TaggedWrite $enemyPosition $fightPlace (7221637+$phase)}
     else{
-      $nowhere=New-ConstVector 0 0 0 (7221637+$phase)
+      $nowhere=New-TestNode "$framework.Variable.Conversion.SequenceConversionFloatToVector" ''
+      Connect-Pins $areaResult get_ $nowhere x_;Connect-Pins $joinResult get_ $nowhere y_
+      Connect-Pins $none out_ $nowhere z_;Connect-Pins (New-Constant (7221637+$phase)) out_ $nowhere w_
       $place=New-VectorWrite $nowhere out_ $fightPlace
     }
     Connect-Pins $state out_ $place in_

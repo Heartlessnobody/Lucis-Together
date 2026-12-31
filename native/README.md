@@ -53,9 +53,9 @@ Each game runs its own copy of the enemy, so attacks, animations and hits stay l
 
 The state travels in a second signed message (`LTC1`, 112 bytes, 10 per second) on the same socket and key. Players without it reject and ignore it. The script half is `src/Combat.ps1`. The rules are in `src/fight.h`.
 
-The game only starts a battle with an enemy that belongs to a battle area, so the script makes one with a 40 unit radius around the enemy and adds the enemy to it. A companion's own AI is paused for half a second each time it is moved. An enemy recovers health slowly by itself, so the last hit is sent with twice its maximum health.
+The script starts the battle by filling the encounter gauge. It also makes a battle area with a 40 unit radius around the enemy and keeps trying to add the enemy to it. The log says how that went once the enemy is gone. The game does not end a forced battle, so the DLL asks the script to end it when the enemy is gone. In battle a companion's own AI overrides small moves, so a companion more than 10 units from its friend is placed there in one jump. An enemy recovers health slowly by itself, so the last hit is sent with twice its maximum health.
 
-In the first live test, on one PC, the enemy appeared, took hits and followed a friend's damage, and Noctis could defeat it. It never fought back, battle mode stayed off and the companion walked back to its own place. The battle area, the pause and the larger last hit are the answers to that. They pass in the stand-in game but have not run in FFXV yet.
+Live tests on one PC showed that the enemy appears, takes hits, follows a friend's damage and can be defeated, and that a battle starts in which the whole party fights. They also showed that the enemy does not fight back, battle mode stayed on afterwards and companions did not move. The fixes for these pass in the stand-in game but have not run in FFXV yet.
 
 ## Routes compared
 
