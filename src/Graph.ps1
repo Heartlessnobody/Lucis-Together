@@ -33,7 +33,7 @@ function New-TestNode($type,$properties){
 }
 function Connect-Pins($left,$lp,$right,$rp){
   for($i=0;$i -lt 2;$i++){
-    $pin=$left.SelectSingleNode($lp)
+    $pin=$left.SelectSingleNode($lp.Replace('.','/'))
     if(!$pin){
       $pin=$x.CreateElement($lp)
       $pin.InnerXml='<connections_ />'
@@ -130,12 +130,28 @@ $once=New-ControlGate $false
 $wait=New-Delay 5
 Connect-Pins $start out_ $once activateAndClose_
 Connect-Pins $once out_ $wait in_
-Connect-Pins $once out_ (New-Notice 'Lucis Together 2.0 - Press F8 for the lobby') in_
+Connect-Pins $once out_ (New-Notice 'Lucis Together 2.0 - Press F10 for the co-op menu') in_
 
-# Two ways to take a character, both used by 1.9.1 to join as Gladio. The DLL asks
-# through the game's change request first and falls back to a direct change.
+# A Fixid is matched by its number, so new nodes must carry the one FFXV's own nodes use.
+# Three ways to take a character. The event starts the game's own switch in this same
+# script, as one of its quests does: that loads the character's playable body, moves and
+# weapons, and turns the old character back into a companion. The game's change request
+# should end up there too, but it can be ignored. The direct change only hands over
+# control, so it is kept for comparison.
+function New-ChangeEvent($k,$number,$mode,$camera) {
+  $types=@('Int','Int','Fixid')
+  $values=@(('<value_ type="int">'+$k+'</value_>'),'<value_ type="int">2</value_>','<value_><table_ type="string">param</table_><prefix_ type="string">CONTROL_SEQUENCE_</prefix_><value_ type="Fixid" fixid="17194926">PLAYER_CHANGE_NORMAL</value_></value_>')
+  $id=$objects.ChildNodes.Count; $path=$owner.path+".nodes_.[$id]"; $pins='';$arguments=''
+  foreach($i in 0..2){
+    $pins+='<arg'+$i+'_ dynamic="True" type="SQEX.Ebony.Framework.Node.GraphVariableInputPin"><pinName_ type="string">Arg'+$i+'</pinName_><connections_ /><isBrowsable_ type="bool">True</isBrowsable_><pinValueType_ type="string">'+$types[$i]+'</pinValueType_></arg'+$i+'_>'
+    $arguments+='<Arg'+$i+' dynamic="True" type="SQEX.Ebony.Framework.Sequence.Variable.Primitive.SequencePrimitive'+$types[$i]+'"><pDependencyPin_ objectIndex="'+$id+'" type="pointer" reference="True" relativePath="refInPorts_.arg'+$i+'_" object="'+$path+'">root.entities_.worldshare_buddy.'+$path+'.refInPorts_.arg'+$i+'_</pDependencyPin_>'+$values[$i]+'</Arg'+$i+'>'
+  }
+  $event=New-TestNode 'Black.Sequence.Event.Trigger.SequenceRemoteEventRequest' ('<refInPorts_>'+$pins+'</refInPorts_><eventId_ type="Fixid" fixid="17144314">WS_BUDDY_CHANGE_PLAYER</eventId_><arguments_>'+$arguments+'</arguments_><printLog_ type="bool">False</printLog_><notifyRange_ value="0" type="enum">LOCAL_MACHINE_REMOTE_EVENT</notifyRange_>')
+  $i=0; foreach($source in $number,$mode,$camera){Connect-Pins $source get_ $event "refInPorts_.arg$($i)_"; $i++}
+  return $event
+}
 $mode=New-TestNode "$framework.Variable.SequenceVariableInt" '<value_ type="int">2</value_>'
-$camera=New-TestNode "$framework.Variable.SequenceVariableFixid" '<data_><table_ type="string">param</table_><prefix_ type="string">CONTROL_SEQUENCE_</prefix_><value_ type="Fixid">PLAYER_CHANGE_NORMAL</value_></data_>'
+$camera=New-TestNode "$framework.Variable.SequenceVariableFixid" '<data_><table_ type="string">param</table_><prefix_ type="string">CONTROL_SEQUENCE_</prefix_><value_ type="Fixid" fixid="17194926">PLAYER_CHANGE_NORMAL</value_></data_>'
 $takes=@(foreach($k in 0..3){
   $ask=New-Guard $k
   $number=New-TestNode "$framework.Variable.SequenceVariableInt" ('<value_ type="int">'+$k+'</value_>')
@@ -148,7 +164,12 @@ $takes=@(foreach($k in 0..3){
   $direct=New-TestNode 'Black.Sequence.Action.Level.SequenceActionChangePlayer' ($isolated+'<playerBankNumber_ value="-1" type="enum">SAVE_PLAYER_NONE</playerBankNumber_>')
   Connect-Pins $party $members[$k] $direct newPlayer_
   Connect-Pins $force.go false_ $direct in_
-  @{ask=$ask;force=$force;number=$number;request=$request;direct=$direct}
+  $begin=New-Guard $k
+  $still=New-TestNode 'Black.Sequence.Control.GameFlag.SequenceActionControlIfGameFlagFixId' '<label_ type="Fixid" fixid="17190020">PLAYER_CHANGE_CHANGING</label_><value_ type="int">0</value_><operater_ value="0" type="enum">EQUAL</operater_>'
+  $event=New-ChangeEvent $k $number $mode $camera
+  Connect-Pins $begin.go false_ $still in_
+  Connect-Pins $still true_ $event in_
+  @{ask=$ask;force=$force;begin=$begin;still=$still;event=$event;number=$number;request=$request;direct=$direct}
 })
 
 function New-SumVector($first,$firstPin,$second,$secondPin) {
@@ -191,7 +212,7 @@ $echo=New-VectorSlot
 # Status vector, tag 6817421. X: feature bits. Y: party members present, one bit
 # each. Z: the controlled member's bit, plus 16 * (1 + the companion's number).
 # Feature bits: 1 = place command, 2 = character swap, 8 = the companion's rotation, tag 6917421.
-$features=11
+$features=27
 $status=New-VectorSlot
 $sum=New-VectorSlot
 $bits=@(foreach($k in 0..3){@{party=New-ConstVector 0 (1 -shl $k) 0;player=New-ConstVector 0 0 (1 -shl $k)}})
@@ -247,6 +268,7 @@ $controlLow=New-Threshold 999899 $true
 $controlHigh=New-Threshold 999920 $false
 $askCmp=@(foreach($k in 0..3){New-CommandComparison (999900+$k)})
 $forceCmp=@(foreach($k in 0..3){New-CommandComparison (999905+$k)})
+$eventCmp=@(foreach($k in 0..3){New-CommandComparison (999915+$k)})
 $laneCmp=@(foreach($k in 0..3){New-CommandComparison (999910+$k)})
 $airVector=New-TestNode "$framework.Variable.Conversion.SequenceConversionFloatToVector" ''
 foreach($axis in 'x_','y_','z_'){Connect-Pins $split $axis $airVector $axis}
@@ -346,7 +368,7 @@ function New-Phase($phase) {
   }
   Connect-Pins $from false_ $delay in_
   foreach($j in 0..3){
-    foreach($way in @($askCmp[$j],$takes[$j].ask),@($forceCmp[$j],$takes[$j].force)){
+    foreach($way in @($askCmp[$j],$takes[$j].ask),@($forceCmp[$j],$takes[$j].force),@($eventCmp[$j],$takes[$j].begin)){
       $isTake=New-Branch $way[0] out_
       Connect-Pins $from $pin $isTake in_
       Connect-Pins $isTake true_ $way[1].enter in_
@@ -438,9 +460,11 @@ $edges=0
 for($i=1155;$i -lt $actual.Count;$i++){
   $n=$actual[$i]
   foreach($link in $n.SelectNodes('.//connections_/reference')){
-    $p=$link.ParentNode.ParentNode.LocalName
+    $holder=$link.ParentNode.ParentNode
+    $p=$holder.LocalName
+    if($holder.ParentNode.LocalName -ne 'object'){$p="$($holder.ParentNode.LocalName).$p"}
     $peer=$actual[[int]$link.objectIndex]
-    $back=$peer.SelectNodes("$($link.relativePath)/connections_/reference[@objectIndex='$i' and @relativePath='$p']")
+    $back=$peer.SelectNodes("$($link.relativePath.Replace('.','/'))/connections_/reference[@objectIndex='$i' and @relativePath='$p']")
     if($peer.path -ne $link.object -or $back.Count -ne 1){throw "Invalid link $i $p"}
     $edges++
   }
@@ -459,6 +483,10 @@ foreach($k in 0..3){
   $lane=$lanes[$k];$take=$takes[$k]
   Assert-Links $take.request inPin_ @($take.ask.go)
   Assert-Links $take.direct in_ @($take.force.go)
+  Assert-Links $take.event in_ @($take.still)
+  $sent=$actual[[int]$take.event.objectIndex]
+  $listens=$actual[519]
+  if($sent.eventId_.fixid -ne $listens.eventId_.fixid -or $sent.arguments_.Arg0.value_.InnerText -ne "$k"){throw 'Wrong change event'}
   if($take.direct.newPlayer_.connections_.reference.relativePath -ne $members[$k] -or $take.number.value_.InnerText -ne "$k"){throw 'Wrong character'}
   foreach($i in 0,1){
     $phase=$lane.a,$lane.b | Select-Object -Index $i

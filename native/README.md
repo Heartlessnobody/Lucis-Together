@@ -66,6 +66,10 @@ The desktop overlay already proved, in game, that the 1.9.1 graph's tagged vecto
 
 Loading as `dinput8.dll` follows FFXV Native Environment Editor, which documents that name for the retail game. No code from it, FFXVLocalCoop or Drautos is used.
 
+## Changing character
+
+Mod 2.0 starts FFXV's own switch by sending the script event `WS_BUDDY_CHANGE_PLAYER`, as one of the game's quests does. That loads the character's playable body, moves and weapons and turns the old one back into a companion. If the game ignores it, the DLL tries the game's change request. The direct change used by 1.9.1 and earlier 2.0 builds only hands over control, and in a live test the character stopped answering outside Hammerhead. The DLL uses it only with a script that lacks the event. The event route has not run in the real game yet.
+
 ## Playing far apart
 
 The old 15-unit limit came from this mod, not from the game. The companion now follows the other player up to `Motion::reach` units from you. Farther out, it is a normal party member until you meet again. No height limit applies.
@@ -80,7 +84,7 @@ Normal play needs no settings. For tests, put `LucisTogether.ini` beside the DLL
 
 ```ini
 [LucisTogether]
-Mode=lobby            ; lobby (default), probe, demo, moves, roam, swap, smooth, all, host, join or off
+Mode=lobby            ; lobby (default), probe, demo, moves, roam, swap, leave, smooth, all, host, join or off
 Address=192.168.1.20  ; host mode only: this PC's private address
 Invite=               ; join mode: the host's LT9 code
 SecondCopy=0          ; 1 allows two games on one PC and offers 127.0.0.1
@@ -99,6 +103,7 @@ Trace=0               ; 1 logs every update, with the way the companion faces if
 - `moves` makes Gladio turn, walk and jump, then logs the result of each step. It needs no network and no second player.
 - `roam` leads Gladio away from Noctis, up to 800 units, and logs what the game does with him. It needs the 2.0 mod, takes up to five minutes, and needs no second player.
 - `swap` needs mod 2.0. It plays each party member in turn and walks the other three a few steps with each. No network or second player.
+- `leave` checks that a changed character still answers the keys outside an outpost. Each time you load a save, it becomes Gladiolus in the next way: the game's own switch, the game's change request, the direct change, and F6. Hold W and walk out. It logs where he stops or that he got 120 units away. With the 1.9.1 mod it checks that mod's join instead.
 - `all` runs `swap`, `smooth`, `moves` and `roam` one after the other, so one launch of the game answers everything.
 - `smooth` walks Gladio at four speeds behind a made-up second player with uneven arrivals. It logs how even each leg was, and how his position moved between frames. It needs no network and no second player.
 - `host` writes its code to `LucisTogether-invite.txt`. Keep that file private.
