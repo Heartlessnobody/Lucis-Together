@@ -140,8 +140,44 @@ static DWORD WINAPI menuThread(void* opens) { // each menu: closed, first page, 
     }
 }
 
+// The places of src/World.ps1, with ordinary enemies that a battle near the player holds.
+struct Places {
+    struct Foe { bool alive; float x, y, z, health, most, taken, id; int origin; int go; };
+    Side side; Foe wild[3]{}, *in[6]{}, made[6]{}; int phase = 0, loading = 0, goal = 0, moves = 0, hurts = 0, removed = 0, created = 0; float born = 0, index = 0, place = 0, id = 0, where[3]{}; bool fresh = true;
+    static float tag(int i) { return i < 30 ? 7611001.f + i % 5 * 10000 + i / 5 * 20 : 7661001.f + (i - 30) * 10000; }
+    void open() { side.create(0, false, 33); for (int k = 0; k < 3; k++) wild[k] = {true, 105.f + 3 * k, 73, 206, 800, 800, 0, 50925, 1, 0}; }
+    void tick(bool battle) {
+        for (int k = 0; k < 6; k++) {
+            const Vec spot = side.get(k * 5 + 3), act = side.get(k * 5 + 4); Foe* f = in[k];
+            if (!fresh && (spot.w != tag(k * 5 + 3) + (phase ^ 1) || act.w != tag(k * 5 + 4) + (phase ^ 1))) violation("place tag", spot);
+            if (fresh || !f) continue;
+            if (spot.y != -4567123) { f->x = spot.x; f->y = spot.y; f->z = spot.z; moves++; }
+            if (act.y == 1 && act.x > f->taken) { f->health -= act.x - f->taken; f->taken = act.x; hurts++; }
+            if (act.y == 2) { f->alive = false; removed++; }
+            if (act.y != -4567123 && act.y != 1 && act.y != 2) violation("place order", act);
+        }
+        const Vec o = side.get(30), s = side.get(31);
+        if (!fresh && o.y == 1) {
+            const int n = int(o.x); Foe* f = nullptr; int seen = 0; for (Foe& w : wild) if (battle && w.alive && seen++ == n) f = &w;
+            if (!f) index = -o.x - 1, place = 0;
+            else { index = o.x + 1; place = 0; for (int k = 0; k < 6; k++) if (in[k] == f) place = float(k + 1); for (int k = 0; k < 6 && !place; k++) if (!in[k]) { in[k] = f; f->origin = 1; place = float(k + 1); } }
+        }
+        if (!fresh && (o.y == 2 || o.y == 3)) { goal = int(o.z); if (goal < 0 || goal > 5 || in[goal] || loading) violation("create", o); id = o.y == 2 ? o.x : in[int(o.x)] ? in[int(o.x)]->id : 0; where[0] = s.x; where[1] = s.y; where[2] = s.z; made[goal].origin = int(o.y); loading = 10; born = 1; }
+        if (loading && !--loading) { made[goal] = {true, where[0], where[1], where[2], 800, 800, 0, id, made[goal].origin, 1}; in[goal] = &made[goal]; born = 2; created++; }
+        for (int k = 0; k < 6; k++) if (in[k] && (!in[k]->alive || in[k]->health <= 0)) in[k] = nullptr; else if (in[k] && in[k]->go) in[k]->x += .1f;
+        for (int k = 0; k < 6; k++) {
+            const Foe* f = in[k]; const float t = float(phase);
+            side.put(k * 5, f ? Vec{f->health, f->most, f->taken, tag(k * 5) + t} : Vec{0, 0, 0, tag(k * 5) + t});
+            side.put(k * 5 + 1, f ? Vec{f->x, f->y, f->z, tag(k * 5 + 1) + t} : Vec{0, 0, 0, tag(k * 5 + 1) + t});
+            side.put(k * 5 + 2, f ? Vec{f->id, 30, float(f->origin), tag(k * 5 + 2) + t} : Vec{0, 0, 0, tag(k * 5 + 2) + t});
+            side.put(k * 5 + 3, {0, -4567123, 0, tag(k * 5 + 3) + t}); side.put(k * 5 + 4, {0, -4567123, 0, tag(k * 5 + 4) + t});
+        }
+        side.put(32, {index, place, born, tag(32) + phase}); side.put(31, {0, -4567123, 0, tag(31) + phase}); side.put(30, {0, -4567123, 0, tag(30) + phase});
+        phase ^= 1; fresh = false;
+    }
+};
 int main(int c, char** v) {
-    lite = option(c, v, "--lite", 0); stealAt = option(c, v, "--steal", 0);
+    lite = option(c, v, "--lite", 0); const bool lasting = option(c, v, "--lasting", 0) != 0; stealAt = option(c, v, "--steal", 0);
     if (const int h = option(c, v, "--window", 0)) CreateThread(nullptr, 0, windowThread, reinterpret_cast<void*>(INT_PTR(h)), 0, nullptr);
     setvbuf(stdout, nullptr, _IONBF, 0);
     static const GUID anyId{};
@@ -180,6 +216,7 @@ int main(int c, char** v) {
     Actor cast[4] = {{100, 73, 200, 37}, {102, 73, 200, 0}, {101, 73, 202, 0}, {99, 73, 202, 0}};
     Actor &noctis = cast[0], &gladio = cast[1];
     bool joined = false; Side side; side.create(6517421, misalign, mod2 ? 7 : 5);
+    static Places places; if (option(c, v, "--world", 0)) places.open();
     Fight fight; if (const int hits = option(c, v, "--hits", 0)) fight.open(hits, option(c, v, "--health", 1000)); fight.regen = option(c, v, "--regen", 0); fight.stubborn = option(c, v, "--stubborn", 0); fight.shy = option(c, v, "--shy", 0); fight.drift = option(c, v, "--drift", 0); fight.seed = option(c, v, "--seed", 0); fight.ordinary = option(c, v, "--ordinary", 0);
     bool fresh = true; int phase = 0, ticks = 0, commands = 0, challenges = 0, placed = 0, switchAt = -1, reloadAt = reload * 10; const int leave = option(c, v, "--leave", 0) * 10; // load the save again this often, and walk out of the outpost
     float moveX = 0, moveY = 0, moveZ = 0, lastX = 0, lastZ = 0; double moved = 0; int gliding = 0;
@@ -196,7 +233,7 @@ int main(int c, char** v) {
         else if (undo > 1 && n >= undo) { undo = 0; player = 0; printf("PUT BACK\n"); }
         if (n == backAt) { player = backTo; printf("PUT BACK\n"); }
         if (n && n == option(c, v, "--stall", 0) * 10) { printf("STALL\n"); Sleep(DWORD(option(c, v, "--for", 6)) * 1000); printf("GO\n"); } // a menu stops the script
-        const bool fighting = fight.battle || (battle && n >= battle * 10 && n < battle * 10 + 20);
+        const bool fighting = fight.battle || (battle && n >= battle * 10 && (lasting || n < battle * 10 + 20));
         const Vec in = side.get(4);
         if (!fresh && (in.w != 7543381.f + (phase ^ 1) || !((mod2 && in.y > 1000000 && in.y <= 1040000) || in.x * in.x + in.z * in.z <= 0.8111f))) violation("inbox", in);
         side.put(0, {float(puppet.x), float(puppet.y), float(puppet.z), 6317421.f + phase});
@@ -256,6 +293,7 @@ int main(int c, char** v) {
                joined, own.x, own.y, own.z, own.yaw, puppet.x, puppet.y, puppet.z, puppet.yaw, mod2 ? player : joined, mod2 ? lane : !joined);
         for (int frame = 0; frame < 6; frame++) { // ~60 fps
             Sleep(16); if (frame == 3 && fight.side.page) fight.tick(own, cast, mod2 ? player : joined, fighting);
+            if (frame == 3 && places.side.page) places.tick(fighting);
             if (!wall || puppet.x + moveX / 6 < wall || puppet.x >= wall) puppet.x += moveX / 6;
             puppet.y += moveY / 6; puppet.z += moveZ / 6;
             moved += sqrt(moveX * moveX + moveZ * moveZ) / 6;
@@ -271,6 +309,7 @@ int main(int c, char** v) {
         phase ^= 1; if (lane != nextLane) gliding = 0; lane = nextLane;
         if (changeAt >= 0 && n >= changeAt) { player = changeTo; changeAt = -1; printf("PLAYING %d\n", player); }
     }
+    if (places.side.page) { places.side.check(); printf("PLACES moves=%d hurts=%d removed=%d created=%d\n", places.moves, places.hurts, places.removed, places.created); }
     side.check(); if (fight.side.page) { fight.side.check(); printf("FIGHT created=%d killed=%d orders=%d local=%.0f alive=%d\n", fight.created, fight.killed, fight.orders, fight.local, fight.alive); }
     for (auto& t : templates) t.check();
     for (auto& t : templates) for (int i = 0; i < 5; i++) if (t.get(i).w != (i == 1 ? t.tag : marks[i]) || t.get(i).x != 0) violation("template", t.get(i));

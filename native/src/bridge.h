@@ -15,7 +15,7 @@ namespace lt {
 constexpr float TagReplica = 6317421, TagHost = 6517421, TagJoin = 6617421, TagEcho = 7423721,
                 TagInbox = 7543381, TagRotation = 8439513, TagStatus = 6817421, TagFacing = 6917421, Idle = -4567123, Combat = 10000,
                 TagFight = 7121521, TagEnemy = 7221637, TagSpot = 7321843, TagOrder = 7331957, TagTeam = 7441871, TagAim = 7551233; // src/Combat.ps1
-enum class Mode { Probe, Demo, Moves, Roam, Smooth, Fight, Swap, Leave, Host, Join }; // from Fight on, characters can change
+enum class Mode { Probe, Demo, Moves, Roam, Smooth, Fight, World, Swap, Leave, Host, Join }; // from Fight on, characters can change
 inline bool fightTag(float t) { return t == TagFight || t == TagEnemy || t == TagSpot || t == TagOrder || t == TagTeam || t == TagAim; }
 
 inline FILE* logFile;
@@ -39,7 +39,7 @@ struct Slot {
         battle = own() && (w == tag + Combat || w == tag + Combat + 1);
         if (battle) w -= Combat;
         if (w != tag && w != tag + 1) return false;
-        const float limit = tag == TagInbox || tag == TagEcho ? 5000000.f : fightTag(tag) ? 1e9f : tag == TagReplica || own() ? 1000000.f : 3600.f;
+        const float limit = tag == TagInbox || tag == TagEcho ? 5000000.f : fightTag(tag) || (tag >= 7611001 && tag < 7690000) ? 1e9f : tag == TagReplica || own() ? 1000000.f : 3600.f;
         if (!(std::fabs(v.x) < limit && std::fabs(v.y) < limit && std::fabs(v.z) < limit)) return false;
         const int next = int(w - tag);
         if (phase >= 0 && next != phase) flips++;
@@ -50,6 +50,15 @@ struct Slot {
     bool idle() const { return v.x == 0 && v.y == Idle && v.z == 0; }
 };
 
+// Leaves an order in an empty inbox. The script empties it in the same update as it takes it.
+inline bool put(Slot& s, int phase, float x, float y, float z) {
+    alignas(16) Vec expected{0, Idle, 0, s.tag + float(phase)}, value{x, y, z, s.tag + float(phase)};
+    if (!(reinterpret_cast<uintptr_t>(s.at) & 15)) return lt_swap(s.at, &expected, &value) == 1;
+    return s.sample() && s.phase == phase && s.idle() && lt_store12(s.at, &value) == 1;
+}
+} // namespace lt
+#include "world.h"
+namespace lt {
 class Bridge {
     // Kept in the image's data section: the scan covers private memory only, so
     // our own copies of tagged vectors can never be mistaken for the graph's.
@@ -72,6 +81,7 @@ class Bridge {
 
     float tagOf(float w) const {
         for (float t : {TagReplica, TagEcho, TagInbox, TagRotation, TagStatus, TagFacing, TagFight, TagEnemy, TagSpot, TagOrder, TagTeam, TagAim}) if (w == t || w == t + 1) return t;
+        if (const float t = worldTag(w)) return t;
         for (float t : {TagHost, TagJoin})
             if ((t == ownTag_ || mode_ == Mode::Join) && (w == t || w == t + 1 || w == t + Combat || w == t + Combat + 1)) return t;
         return 0;
@@ -110,7 +120,7 @@ class Bridge {
         int kinds[6]{};
         for (int i = 0; i < slotCount_; i++) {
             const Slot& s = slots_[i];
-            if (fightTag(s.tag)) continue;
+            if (fightTag(s.tag) || worldTag(s.tag)) continue;
             kinds[s.own() ? 0 : s.tag == TagReplica ? 1 : s.tag == TagRotation ? 2 : s.tag == TagEcho ? 3 : s.tag == TagInbox ? 4 : 5]++;
         }
         log("Scan %llu MB in %lld ms: own=%d replica=%d rotation=%d echo=%d inbox=%d status=%d", static_cast<unsigned long long>(total >> 20),
@@ -179,7 +189,7 @@ class Bridge {
 
     // ---- the shared fight. The script runs it in a loop of its own.
     Slot foe_[6]; bool haveFight_, extras_; int fightPhase_, fightPeers_; int64_t fightAt_, fightSeen_;
-    Fight fight_; std::atomic<bool> fightKey_; Pose me_, replica_; bool posed_;
+    World world_; Fight fight_; std::atomic<bool> fightKey_; Pose me_, replica_; bool posed_;
     int64_t engageAt_; int engages_; bool wasBattling_, begun_; float areaSeen_[2]; int calms_; int64_t calmAt_;
     float hurt_, teamSeen_, mineSeen_, mineHurt_; int hurts_; int64_t battleAt_, hurtAt_; bool forced_, hurtTold_; float motion_, hitMotion_; int motions_; uint8_t aim_; // what the enemy did to this game's party
     int trial_, trialNear_; int64_t trialAt_, trialNext_, trialSeen_, trialGap_; FightMsg partner_; float trialFrom_, pullFrom_[3], pullTo_[3]; bool trialOk_;
@@ -202,11 +212,6 @@ class Bridge {
         haveFight_ = true; fightPhase_ = -1; fightSeen_ = now();
         log("Shared fight ready%s", extras_ ? "" : ", without party health and targets");
     }
-    static bool put(Slot& s, int phase, float x, float y, float z) {
-        alignas(16) Vec expected{0, Idle, 0, s.tag + float(phase)}, value{x, y, z, s.tag + float(phase)};
-        if (!(reinterpret_cast<uintptr_t>(s.at) & 15)) return lt_swap(s.at, &expected, &value) == 1;
-        return s.sample() && s.phase == phase && s.idle() && lt_store12(s.at, &value) == 1;
-    }
     void fightPoll() {
         const int64_t t = now();
         if (!haveFight_) { if (t - fightAt_ > 20) { fightAt_ = t; bindFight(); } if (!haveFight_) { if (fightKey_.exchange(false)) tell("This mod version has no shared fight. Update the Flagrum mod"); return; } }
@@ -223,6 +228,7 @@ class Bridge {
         const FightView v{foe_[0].v.x, foe_[0].v.y, foe_[0].v.z, {foe_[1].v.x, foe_[1].v.y, foe_[1].v.z}, foe_[5].v.y, foe_[5].v.z, uint8_t(foe_[0].v.y > 0 && foe_[5].v.x >= 1 && foe_[5].v.x <= 4 ? foe_[5].v.x : 0)};
         if (!posed_) return;
         FightOrder o; bool go;
+        if (mode_ == Mode::World) return;
         if (mode_ == Mode::Fight) go = trial(v, t, o);
         else {
             if (mode_ != Mode::Host && mode_ != Mode::Join) return;
@@ -450,7 +456,7 @@ class Bridge {
             if (roster.me() != before) log("Playing %s, companion %s, party %d", Roster::name(roster.me()), Roster::name(lane), int(state_.v.y));
             roster.check(started); unstick(started);
         } else roster.fixed(ownTag_ == TagJoin ? Roster::Gladio : Roster::Noctis);
-        if (mode_ == Mode::Fight) { const int c = prefer == Roster::Gladio ? Roster::Noctis : Roster::Gladio; roster.peer(true, true, c, c, started); } // the made-up friend
+        if (mode_ == Mode::Fight || mode_ == Mode::World) { const int c = prefer == Roster::Gladio ? Roster::Noctis : Roster::Gladio; roster.peer(true, true, c, c, started); } // the made-up friend
         if (mode_ == Mode::Leave && leave_.tick(me.a, roster.me(), modded_, own_.battle, seq_, started)) join_ = true;
         if ((mode_ == Mode::Join || join_) && !modded_ && ownTag_ == TagHost) {
             if (own_.battle) { havePending_ = false; wait(State::EndBattle); return; }
@@ -464,7 +470,7 @@ class Bridge {
         const float* prior = ready_ && havePending_ ? pending_ : nullptr;
         if (mode_ == Mode::Demo) go = demoMove(me, replica, prior, d);
         else if (mode_ == Mode::Moves) go = moves(me, replica, prior, d);
-        else if (mode_ == Mode::Fight) go = false; // fightPoll() runs the check, this only changes character
+        else if (mode_ == Mode::Fight || mode_ == Mode::World) go = false; // fightPoll() runs the check, this only changes character
         else if (mode_ == Mode::Roam) { go = roam_.tick(demo_, me, replica, seq_, prior, d, misses_); if (roam_.done()) advance(); }
         else if (mode_ == Mode::Swap) go = swapTest(me, replica, prior, d);
         else if (mode_ == Mode::Leave) go = false;
@@ -716,10 +722,10 @@ class Bridge {
     void follow(bool resumed = false) {
         int last = -1; int64_t changed = now();
         const float tag = own_.tag;
-        posed_ = false; if (!resumed) haveFight_ = false; else fightSeen_ = changed;
+        posed_ = false; if (!resumed) { haveFight_ = false; world_.drop(); } else fightSeen_ = changed;
         asleep_ = awake_ = false;
         while (!stop_ && now() - changed < 2500) {
-            fightPoll();
+            fightPoll(); if (mode_ == Mode::World) world_.poll(slots_, slotCount_, me_, posed_, now());
             if (!pos_.sample() || !rot_.sample()) break;
             if (pos_.phase == rot_.phase && pos_.phase != last) {
                 last = pos_.phase; changed = now(); seq_++;
@@ -747,7 +753,7 @@ public:
         seq_ = refresh_ = verified_ = commands_ = misses_ = demoStart_ = 0; stop_ = false;
         asleep_ = awake_ = false; haveFight_ = posed_ = false; fightKey_ = false; fightPeers_ = 0; fightAt_ = fightReport_ = toldAt_ = 0; stageSeen_ = 0;
         fight_.reset(mode != Mode::Join); trial_ = 0; trialAt_ = trialNext_ = trialSeen_ = engageAt_ = battleAt_ = hurtAt_ = 0; hurt_ = teamSeen_ = mineSeen_ = mineHurt_ = 0; hurts_ = 0; forced_ = hurtTold_ = false; motion_ = hitMotion_ = 0; motions_ = 0; aim_ = 0; surveyNext_ = 0; surveySize_ = -1; surveyAt_ = 0; std::memset(surveyed_, 0, sizeof surveyed_); engages_ = calms_ = 0; calmAt_ = 0; wasBattling_ = begun_ = false; partner_ = FightMsg{}; told_[0] = 0;
-        wait(State::Searching);
+        world_.reset(); wait(State::Searching);
     }
     // The fight key or button. Starts a shared fight, or calls off the current one.
     void fightPressed() { fightKey_ = true; }

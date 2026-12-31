@@ -125,6 +125,7 @@ def singles():
         'fight': Game('fight', 'Mode=fight\nFightDelay=9', '--seconds', 80, '--battle', 4, '--ordinary', 3, '--health', 1500, '--walk', 0, '--hits', 2, '--mod2', 1),
         'plainfight': Game('plainfight', 'Mode=fight\nFightDelay=9', '--seconds', 80, '--battle', 4, '--health', 1500, '--walk', 0, '--hits', 2, '--mod2', 1, '--lite', 1),
         'tipfight': Game('tipfight', 'Mode=fight\nFightDelay=5', '--seconds', 85, '--health', 1500, '--walk', 0, '--hits', 2, '--mod2', 1, '--stall', 20, '--for', 9),
+        'world': Game('world', 'Mode=world', '--seconds', 60, '--walk', 0, '--hits', 2, '--mod2', 1, '--world', 1, '--battle', 6, '--lasting', 1),
         'calm': Game('calm', 'Mode=fight\nFightDelay=5', '--seconds', 120, '--walk', 0, '--hits', 2, '--health', 4000, '--mod2', 1, '--shy', 2),
         'recovers': Game('recovers', 'Mode=fight\nFightDelay=5', '--seconds', 100, '--shy', 1, '--walk', 0, '--hits', 7, '--regen', 5, '--stubborn', 1, '--mod2', 1),
         'fightas': Game('fightas', 'Mode=fight\nFightDelay=5\nCharacter=Gladiolus', '--seconds', 80, '--walk', 0, '--hits', 2, '--health', 1500, '--mod2', 1),
@@ -161,6 +162,7 @@ def singles():
     check('FIGHT created=2 killed=1' in f.text and 'alive=0' in f.text and not f.end['violations'], 'fight: two enemies created, one beaten, one removed')
     x = g['plainfight']; check([t[0] for t in re.findall(r'TRIAL (\S+) (\w+): (.*)', x.log)] == ['create', 'friend-damage', 'own-damage', 'battle', 'companion', 'steer', 'last-hit', 'end', 'second'] and 'FIGHT DONE: PASS' in x.log and 'without party health and targets' in x.log and not x.end['violations'], 'fight: the plain script, which has fewer vectors, passes too')
     x = g['tipfight']; check('The script goes on' in x.log and x.log.count('Live script found') == 1 and 'FIGHT DONE: PASS' in x.log and not x.end['violations'], 'fight: a tip that stops the script for 9 s does not need a new search')
+    x = g['world']; print('     ' + '\n     '.join(re.findall('WORLD .*', x.log))); check(list(re.findall(r'WORLD (\w+) PASS:', x.log)) == ['places', 'move', 'damage', 'create', 'alive', 'copy', 'other', 'remove'] and 'WORLD DONE: PASS' in x.log and 'hurts=1 ' in x.text and 'created=3' in x.text and not x.end['violations'], 'world: the one-PC check of the game\'s own enemies passes against the stand-in')
     x = g['calm']; check('TRIAL attack FAIL: it never hurt anyone in the party' in x.log and 'Fight order 12' in x.log and 'FIGHT DONE: FAIL' in x.log and x.log.count(' FAIL: ') == 1, 'fight: an enemy that never attacks fails the check, and only that step')
     x = g['recovers']; check('FIGHT DONE: PASS' in x.log and 'only after we chose its target' in x.log and 'killed=1' in x.text and not x.end['violations'], 'fight: an enemy that keeps recovering health still falls to the friend\'s last hit')
     x = g['fightas']; check('Trial: playing Gladiolus, companion Noctis' in x.log and 'FIGHT DONE: PASS' in x.log and not x.end['violations'], 'fight: the same check passes while playing Gladiolus')

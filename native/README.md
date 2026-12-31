@@ -80,6 +80,8 @@ On two real PCs (alpha 7 base) one shared enemy worked: it appeared at the same 
 
 Only the enemy that F9 creates is shared. Ordinary enemies are separate in each game. The script can list those of the current battle (`Mode=fight` logs them), and the plan is to let the host share them and have the guest's game make copies by their character numbers. Scripted bosses need both games at the same point of the story.
 
+`Mode=world` is a one-PC check of what that plan needs. `src/World.ps1` gives up to six ordinary enemies a place each, where the DLL can read, move, hurt or remove them, and can create an enemy by its character number or clone one. The check (`src/world.h`) tries each in an ordinary battle and logs one `WORLD` line per step. It passes against the stand-in game. It has not run in the real game yet. No other mode uses it.
+
 ## Routes compared
 
 | Route | Evidence | Verdict |
