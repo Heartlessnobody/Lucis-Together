@@ -78,6 +78,18 @@ def unit():
         check(len(native) == len(managed) > 3000 and not bad and ('Placing' in kinds) == (script == 'place'), script + ': movement decisions equal src/PartyLink.cs on %d samples, covering %s' % (len(managed) - 1, sorted(kinds)))
         if bad: print(bad[:5], native[bad[0]], managed[bad[0]])
 
+def short():
+    """Mode=short, the one live check left before a release."""
+    g = {
+        'short': Game('short', 'Mode=short', '--seconds', 75, '--walk', 0, '--mod2', 1, '--out', 42),
+        'short-stuck': Game('short-stuck', 'Mode=short', '--seconds', 65, '--walk', 0, '--mod2', 1, '--features', 11, '--out', 35, '--stuck', 130),
+        'short-lost': Game('short-lost', 'Mode=short', '--seconds', 55, '--walk', 0, '--mod2', 1, '--menu-at', 48, '--menu-to', 0)}
+    for x in g.values(): x.done()
+    x = g['short']; print('     ' + '\n     '.join(re.findall('(?:SWAPS DONE|SHORT|LEAVE.*(?:STANDS|WALKED|LOST)).*', x.log)))
+    check('SWAPS DONE: 2 of 2 changes, 2 of 2 companions, 2 of 2 turns, 0 missed, PASS' in x.log and 'WALKED 12' in x.log and 'SHORT DONE: walked out' in x.log and not x.end['violations'], 'short: two changes, then the walk out as Gladio')
+    x = g['short-stuck']; check('STANDS STILL' in x.log and 'SHORT DONE' not in x.log and not x.end['violations'], 'short: says when Gladio stops answering')
+    x = g['short-lost']; check('Gladiolus was LOST, now playing Noctis' in x.log and 'SHORT DONE: NOT ALL' in x.log, 'short: says when the game gives Noctis back')
+
 def singles():
     g = {
         'probe': Game('probe', 'Mode=probe', '--seconds', 18, '--import', 1, '--ballast', 512),
@@ -285,12 +297,12 @@ def menus():
         shutil.rmtree(tmp + '/wine75', ignore_errors=True)
 
 MOD2 = ('--mod2', 1)
-parts = {'unit': unit, 'singles': singles, 'linked': linked, 'lobby': lobby, 'picker': lambda: lobby(MOD2), 'menus': menus, **LINKED}
+parts = {'unit': unit, 'singles': singles, 'short': short, 'linked': linked, 'lobby': lobby, 'picker': lambda: lobby(MOD2), 'menus': menus, **LINKED}
 if sys.argv[1:]: # only these parts
     if 'WINEPREFIX' in os.environ: loopback()
     for a in sys.argv[1:]: parts[a]()
     print('FAILED: ' + '; '.join(failed) if failed else 'PASSED: ' + ' '.join(sys.argv[1:])); sys.exit(bool(failed))
 unit()
 with ThreadPoolExecutor() as pool:
-    for f in [pool.submit(singles), pool.submit(lambda: (linked(), lobby(), lobby(MOD2), menus()))]: f.result()
+    for f in [pool.submit(singles), pool.submit(short), pool.submit(lambda: (linked(), lobby(), lobby(MOD2), menus()))]: f.result()
 print('\n%s (%s)' % ('FAILED: ' + '; '.join(failed) if failed else 'ALL PASSED', tmp)); sys.exit(bool(failed))

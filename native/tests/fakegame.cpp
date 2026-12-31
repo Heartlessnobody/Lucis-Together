@@ -118,7 +118,8 @@ int main(int c, char** v) {
 
     // --mod2: the four-lane script of mod 2.0. Members in the game's order.
     const bool mod2 = option(c, v, "--mod2", 0) != 0, requests = option(c, v, "--requests", 1) != 0, directs = option(c, v, "--direct", 1) != 0, events = option(c, v, "--events", 1) != 0;
-    const int features = option(c, v, "--features", 27), stuck = option(c, v, "--stuck", 0); bool whole = true; // stuck: past this x, a character taken directly stops answering
+    const int features = option(c, v, "--features", 27), stuck = option(c, v, "--stuck", 0), out = option(c, v, "--out", 0); // out: the second from which Gladio walks out
+    bool whole = true; // stuck: past this x, a character taken directly stops answering
     const int party = option(c, v, "--party", 15), menuAt = option(c, v, "--menu-at", 0), menuTo = option(c, v, "--menu-to", 0);
     int player = option(c, v, "--player", 0), stale = 0, lane = 1, changeAt = -1, changeTo = 0;
     Actor cast[4] = {{100, 73, 200, 37}, {102, 73, 200, 0}, {101, 73, 202, 0}, {99, 73, 202, 0}};
@@ -203,7 +204,7 @@ int main(int c, char** v) {
                 own.x += step * sin(a); own.z += step * cos(a); own.yaw = a * 57.29577951; own.yaw -= 360 * floor((own.yaw + 180) / 360);
             }
             if (trek && n > 150) { const double t = (n - 150 + frame / 6.0) * .55; own.x = (joined ? 102 : 100) + (joined ? 0 : t < trek ? t : fmax(0, 2 * trek - t)); }
-            if (leave && (mod2 ? player == 1 : joined) && (whole || own.x < stuck)) own.x += 0.12;
+            if (((leave || (out && n >= out * 10)) && (mod2 ? player == 1 : joined)) && (whole || !stuck || own.x < stuck)) own.x += 0.12;
             if (const int up = jump ? n - jump * 10 : -1, two = up - again * 10, air = again && two >= 0 ? two : up; air >= 0 && air < 8) own.y = 73 + 1.05 * sin((air + frame / 6.0) / 8 * 3.14159265);
             else if (jump) own.y = 73;
         }

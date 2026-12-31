@@ -10,13 +10,18 @@ namespace lt {
 void log(const char* format, ...);
 class LeaveTest {
     static constexpr float Far = 120;
-    int round_{}, start_{}, since_{}, stage_{}, still_{}, held_{}; bool stuck_{}; float from_[3]{}, last_[3]{}, far_{};
+    int round_{}, start_{}, since_{}, stage_{}, still_{}, held_{}; bool stuck_{}, single_{}; float from_[3]{}, last_[3]{}, far_{};
     static constexpr const char* names[] = {"game-switch", "game-request", "direct-change", "f6-key"};
     static float gap(const float* a, const float* b) { const float x = a[0] - b[0], z = a[2] - b[2]; return std::sqrt(x * x + z * z); }
-    const char* name(bool modded) const { return modded ? names[round_ - 1] : "1.9.1-join"; }
+    const char* name(bool modded) const { return single_ ? "walk-out" : modded ? names[round_ - 1] : "1.9.1-join"; }
 public:
     void begin() { *this = LeaveTest{}; }
     void loaded(int seq) { if (stage_ == 9) return; start_ = seq; if (stage_) held_ = stage_; stage_ = 0; } // the script came to life: a save was loaded, or a menu had stopped it
+    // Mode=short: Gladio is played already, so only watch the walk.
+    void watch(const float at[3], int seq) {
+        begin(); single_ = true; round_ = 1; stage_ = 2; since_ = seq; for (int i = 0; i < 3; i++) from_[i] = last_[i] = at[i];
+        log("SHORT: hold W and leave the outpost. Past the road, tap jump, then attack");
+    }
     void joined(int seq) { start_ = since_ = seq; stage_ = 1; }                   // 1.9.1: the script starts over when Gladio is taken
     // True when the 1.9.1 script should be told to join now.
     bool tick(const float at[3], int me, bool modded, bool battle, int seq, int64_t now) {
@@ -24,6 +29,7 @@ public:
         if (stage_ == 0) {
             if (seq - start_ < 30) return false;           // let the save settle
             if (modded && me == Roster::Gladio && (held_ == 1 || held_ == 2)) { stage_ = held_; still_ = 0; return false; } // still the same walk
+            if (single_) { if (me != Roster::Gladio) lost(me); else stage_ = 2; return false; }
             if (modded && me != Roster::Noctis) { if (seq - start_ == 30) log("LEAVE: load a save that starts as Noctis"); return false; }
             round_++; since_ = seq; stage_ = 1; held_ = 0;
             log("LEAVE %d %s: %s", round_, name(modded), modded && round_ == 4 ? "press F6 now, then hold W and leave the outpost" : "changing to Gladiolus. Then hold W and leave the outpost");
@@ -33,6 +39,7 @@ public:
             return false;
         }
         const int t = seq - since_;
+        if (single_ && me != Roster::Gladio) { lost(me); return false; }
         if (stage_ == 1) {
             if (me == Roster::Gladio) {
                 log("LEAVE %d %s: playing Gladiolus after %.1f s", round_, name(modded), double(t) / 10);
@@ -53,8 +60,10 @@ public:
         return false;
     }
 private:
+    void lost(int me) { stage_ = 9; log("LEAVE 1 walk-out: Gladiolus was LOST, now playing %s", Roster::name(me)); log("SHORT DONE: NOT ALL"); }
     void over(bool modded) {
         stage_ = 3;
+        if (single_) { stage_ = 9; log("SHORT DONE: walked out"); return; }
         if (!modded || round_ == 4) { stage_ = 9; log("LEAVE DONE"); } else log("LEAVE: load the save again for the next way");
     }
 };
