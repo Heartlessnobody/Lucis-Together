@@ -196,7 +196,7 @@ class Bridge {
         fightPhase_ = phase; fightSeen_ = t;
         if (!foe_[0].v.y && (foe_[1].v.x != areaSeen_[0] || foe_[1].v.y != areaSeen_[1])) { // no enemy: how the last battle area went
             areaSeen_[0] = foe_[1].v.x; areaSeen_[1] = foe_[1].v.y;
-            log("Battle area %s, enemy %s", areaSeen_[0] == 1 ? "made" : areaSeen_[0] == 2 ? "NOT made" : "not tried", areaSeen_[1] == 1 ? "joined it" : areaSeen_[1] == 2 ? "could NOT join it" : "never tried to join");
+            log("Battle area %s, enemy %s", areaSeen_[0] == 1 ? "made" : areaSeen_[0] == 2 ? "NOT made" : "not tried", areaSeen_[1] == 1 ? "joined it with the game's test battle id" : areaSeen_[1] == 2 ? "joined it with the airship id" : areaSeen_[1] == 3 ? "could NOT join it" : "never tried to join");
         }
         const FightView v{foe_[0].v.x, foe_[0].v.y, foe_[0].v.z, {foe_[1].v.x, foe_[1].v.y, foe_[1].v.z}};
         if (!posed_) return;

@@ -47,11 +47,18 @@ $greater='value="4" type="enum">GREATER_THAN'
 $equal='value="0" type="enum">EQUAL_EQUAL'
 # The game's own scripts add every enemy they create to a battle area. Without one, an enemy
 # in the open field stands still and battle mode never starts. The game can make an area while
-# it runs, under any territory id. This id belongs to a test map, so the open world never uses it.
-$territory='<teritoryFixId_ type="Fixid" fixid="17066416">UE_PLOT9_TRAP</teritoryFixId_>'
-$areaId=New-TestNode "$framework.Variable.SequenceVariableFixid" '<data_><table_ type="string">param</table_><value_ type="Fixid" fixid="17066416">UE_PLOT9_TRAP</value_></data_>'
+# it runs, but only under an id meant for that. Two ids are tried in turn: the one the game's own
+# test battle looks up in its parameter table, and the one its airship reinforcements use.
+$tableId=New-TestNode 'Black.Sequence.Variable.SequenceVariableParamTable' '<refOutPorts_><parameter0_ dynamic="True" type="SQEX.Ebony.Framework.Node.GraphVariableOutputPin"><pinName_ type="string">Parameter0</pinName_><connections_ /><isBrowsable_ type="bool">True</isBrowsable_><pinValueType_ type="string">Fixid</pinValueType_></parameter0_></refOutPorts_><tagId_ type="Fixid" fixid="17072966">TERITORY_LAYOUT</tagId_><elementId_ type="Fixid" />'
+$pointer=$x.CreateElement('arguments_')
+$pointer.InnerXml='<Parameter0 dynamic="True" type="SQEX.Ebony.Framework.Sequence.Variable.Primitive.SequencePrimitiveFixid"><pDependencyPin_ objectIndex="'+$tableId.objectIndex+'" type="pointer" reference="True" relativePath="refOutPorts_.parameter0_" object="'+$tableId.path+'">root.entities_.worldshare_buddy.'+$tableId.path+'.refOutPorts_.parameter0_</pDependencyPin_><value_><table_ type="string">param</table_><value_ type="Fixid" /></value_></Parameter0>'
+[void]$tableId.AppendChild($pointer)
+$testBattle=New-TestNode "$framework.Variable.SequenceConstFixid" '<data_><table_ type="string">param</table_><prefix_ type="string">SEQUENCE_TABLE_</prefix_><value_ type="Fixid" fixid="17073028">DYNAMIC_BATTLE_TEST</value_></data_>'
+Connect-Pins $testBattle out_ $tableId variableElementId_
+$airshipId=New-TestNode "$framework.Variable.SequenceConstFixid" '<data_><table_ type="string">param</table_><value_ type="Fixid" fixid="16983270">REINFORCEMENT_DYNAMIC_BA_00</value_></data_>'
+$areaId=New-TestNode "$framework.Variable.SequenceVariableFixid" '<data_><table_ type="string">param</table_><value_ type="Fixid" /></data_>'
 function New-AreaNode($kind,$properties){
-  $node=New-TestNode "Black.Sequence.Action.Level.SequenceAction$kind" ($isolated+$territory+$properties)
+  $node=New-TestNode "Black.Sequence.Action.Level.SequenceAction$kind" ($isolated+'<teritoryFixId_ type="Fixid" />'+$properties)
   Connect-Pins $areaId get_ $node battleAreaFixidIn_
   return $node
 }
@@ -181,7 +188,15 @@ function New-Shift($height){
 }
 $lower=New-Shift -50
 $raise=New-Shift 50
-Connect-Pins $fightable true_ $lower in_
+$second=New-TestNode "$framework.Variable.SequenceVariableFloat" '<value_ type="float">0</value_>'
+$which=New-FloatTest $second get_ $none out_ $greater
+Connect-Pins $fightable true_ $which in_
+$useAirship=New-Assign $airshipId out_ $areaId 8 SVT_FIXID
+$useTable=New-Assign $tableId refOutPorts_.parameter0_ $areaId 8 SVT_FIXID
+Connect-Pins $which true_ $useAirship in_
+Connect-Pins $which false_ $useTable in_
+Connect-Pins $useAirship out_ $lower in_
+Connect-Pins $useTable out_ $lower in_
 Connect-Pins $lower out_ $area in_
 Connect-Pins $area successed_ $raise in_
 Connect-Pins $area failed_ $raise in_
@@ -193,21 +208,36 @@ Connect-Pins $noFoes out_ $addFoe in_
 $join=New-AreaNode SetActorsInDynamicBattleArea ''
 Connect-Pins $foes getContainer_ $join actorListIn_
 Connect-Pins $addFoe out_ $join in_
-# Joining right after the area was made failed in the real game, so wait first and keep trying while
-# the enemy is there. The results (1 worked, 2 failed) go to the log once it is gone. No message
-# box, because one pauses the game.
+# Joining right after the area was made failed in the real game, so wait first. After a failure,
+# delete the area and try the other id, up to six times in all. The results go to the log once the
+# enemy is gone: area 1 made, 2 failed; join 1 or 2 with the first or second id, 3 failed. There is
+# no message box, because one pauses the game.
 $areaResult=New-TestNode "$framework.Variable.SequenceVariableFloat" '<value_ type="float">0</value_>'
 $joinResult=New-TestNode "$framework.Variable.SequenceVariableFloat" '<value_ type="float">0</value_>'
+$tries=New-TestNode "$framework.Variable.SequenceVariableFloat" '<value_ type="float">0</value_>'
 $joinOnce=New-ControlGate $false
 foreach($way in @{pin='successed_';number=1},@{pin='failed_';number=2}){
   $note=New-Assign (New-Constant $way.number) out_ $areaResult 2 SVT_FLOAT
   Connect-Pins $area $way.pin $note in_
   Connect-Pins $area $way.pin $joinOnce activateAndClose_
 }
+function New-Minus($left,$leftPin,$right,$rightPin){
+  $minus=New-TestNode "$framework.Variable.SequenceOperatorSubtract" ''
+  Connect-Pins $left $leftPin $minus in1_
+  Connect-Pins $right $rightPin $minus in2_
+  return $minus
+}
+$minusOne=New-Constant -1
 $joinSoon=New-Delay '0.5'
 $joinable=New-EnemyCheck
-$joined=New-Assign (New-Constant 1) out_ $joinResult 2 SVT_FLOAT
-$missed=New-Assign (New-Constant 2) out_ $joinResult 2 SVT_FLOAT
+$joined=New-Assign (New-Minus $second get_ $minusOne out_) out_ $joinResult 2 SVT_FLOAT
+$missed=New-Assign (New-Constant 3) out_ $joinResult 2 SVT_FLOAT
+$other=New-Assign (New-Minus (New-Constant 1) out_ $second get_) out_ $second 2 SVT_FLOAT
+$count=New-Assign (New-Minus $tries get_ $minusOne out_) out_ $tries 2 SVT_FLOAT
+$again=New-FloatTest (New-Constant 6) out_ $tries get_ $greater
+$dropArea=New-AreaDelete
+$retry=New-Delay '0.5'
+$still=New-EnemyCheck
 Connect-Pins $joinOnce out_ $joinSoon in_
 Connect-Pins $joinSoon out_ $joinable in_
 Connect-Pins $joinable true_ $noFoes in_
@@ -215,7 +245,15 @@ Connect-Pins $joinable false_ $joinOnce open_
 Connect-Pins $join successed_ $joined in_
 Connect-Pins $joined out_ $joinOnce open_
 Connect-Pins $join failed_ $missed in_
-Connect-Pins $missed out_ $joinSoon in_
+Connect-Pins $missed out_ $dropArea in_
+Connect-Pins $missed out_ $count in_
+Connect-Pins $count out_ $other in_
+Connect-Pins $other out_ $joinOnce open_
+Connect-Pins $other out_ $again in_
+Connect-Pins $again true_ $retry in_
+Connect-Pins $retry out_ $still in_
+Connect-Pins $still true_ $which in_
+Connect-Pins $createOnce out_ (New-Assign $none out_ $tries 2 SVT_FLOAT) in_
 $provoke=New-TestNode 'Black.Sequence.Action.Actor.AI.Recognition.SequenceActionAISetForceTarget' ($isolated+'<slot_ value="8" type="enum">TARGET_SLOT_TYPE_LEVEL</slot_><setBodyTarget_ type="bool">False</setBodyTarget_>')
 Connect-Pins $enemy get_ $provoke inActor_
 Connect-Pins $pc actor_ $provoke inTargets_
@@ -229,7 +267,7 @@ Connect-Pins $fightTests[9] true_ $calm in_
 Connect-Pins $fightTests[9] true_ (New-AreaDelete) in_
 $calmer=New-EmptyGauge 'True'
 Connect-Pins $fightTests[10] true_ $calmer in_
-$forget=New-TestNode 'Black.Sequence.Action.Level.SequenceActionSetBattleAreaInfoClearAll' ($isolated+'<prefixType_ value="0" type="enum">PREFIX_TYPE_BATTLE_AREA</prefixType_>'+$territory)
+$forget=New-TestNode 'Black.Sequence.Action.Level.SequenceActionSetBattleAreaInfoClearAll' ($isolated+'<prefixType_ value="0" type="enum">PREFIX_TYPE_BATTLE_AREA</prefixType_><teritoryFixId_ type="Fixid" fixid="16983270">REINFORCEMENT_DYNAMIC_BA_00</teritoryFixId_>')
 Connect-Pins $fightTests[10] true_ $forget in_
 Connect-Pins $fightTests[10] true_ (New-AreaDelete) in_
 
