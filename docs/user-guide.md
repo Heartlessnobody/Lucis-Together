@@ -6,7 +6,7 @@ This guide takes two players from nothing installed to walking around together.
 
 ## Before you start
 
-**There is no public download yet.** Use this guide if someone from the project gave you a test ZIP, or if you [built the files yourself](development.md).
+Test builds are on the [Releases page](https://github.com/Heartlessnobody/Lucis-Together/releases). You can also [build the files yourself](development.md).
 
 The mod has been tested in the real game on one PC with a scripted second player. If you play on two real PCs, you are among the first to try it.
 
@@ -96,11 +96,11 @@ The co-op menu has been seen to list a ZeroTier address. A full session over eit
 
 ## 4. Meet in the game
 
-1. Both of you start the game and load your spare save. In alpha 6 the co-op menu opens over the title screen. Close it with **F10** first.
+1. Both of you start the game and load your spare save. A small **F10 Play together** hint shows at the top right. In alpha 6 the co-op menu opens over the title screen instead. Close it with **F10** first.
 2. Close any tutorial tips with **E**. On a new save, a QUESTS screen opens by itself after about 10 seconds. Close it with **Esc**.
-3. Stand at the same spot in both games. Tell each other which landmark you are at.
+3. Stand at the same spot in both games. Inside Hammerhead is fine. Tell each other which landmark you are at.
 
-There are enemies about 100 metres past the guard rail outside Hammerhead. If you don't want a fight, stay near the road.
+There are enemies about 100 metres past the guard rail outside Hammerhead. Stay near the road to avoid them.
 
 ## 5. Host and join
 

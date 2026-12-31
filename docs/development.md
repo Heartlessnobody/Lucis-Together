@@ -54,6 +54,7 @@ This needs the DLL from `native/out/` and the exact mod file named by its hash i
 | --- | --- | --- |
 | `sh tests/sim.sh` | Two simulated players on 10 good and bad networks | `mono-mcs` and `mono-runtime` |
 | `python3 native/tests/run.py` | The DLL in a stand-in game: script, network, menu and movement | The DLL built, plus the packages below |
+| `sudo python3 native/tests/network.py` | The DLL between two stand-in games on eight kinds of network | The same as `run.py`, and root |
 | `./BuildUI.ps1` | Compiles the retired overlay and runs its offline tests | Windows |
 | `./tests/NetSim.ps1` | The same simulator as `sim.sh` | Windows |
 
@@ -61,7 +62,7 @@ This needs the DLL from `native/out/` and the exact mod file named by its hash i
 sudo apt-get install mono-mcs mono-runtime libmono-system-core4.0-cil wine wine64 xvfb openbox xdotool imagemagick
 ```
 
-`run.py` can run one part at a time: `linked`, `lobby` or `menus`. Don't run two copies at once, because they share a network port.
+`run.py` can run chosen parts, such as `unit`, `linked`, `lobby` or `menus`. Don't run two copies at once, because they share a network port.
 
 GitHub runs these on every pull request:
 

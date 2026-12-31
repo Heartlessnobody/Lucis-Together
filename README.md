@@ -1,57 +1,110 @@
 # Lucis Together
 
-Lucis Together is a two-player co-op mod for **Final Fantasy XV Windows Edition**. Each of you runs your own copy of the game, plays any of the four friends, and sees the other move in both games.
+Two-player co-op for **Final Fantasy XV Windows Edition** on Steam. Each of you runs your own copy of the game, plays one of the four friends, and sees the other move in both games.
 
-> **This is an early test version with no public download yet.** You can walk around together and switch characters. You can't fight or do quests together. It has been tested in the real game on one PC with a scripted second player, not yet on two real PCs.
+**Status: early alpha (2.0 alpha 7).** It works in the real game on one PC with a simulated second player. Nobody has tried it on two real PCs yet.
+
+[Download](https://github.com/Heartlessnobody/Lucis-Together/releases) · [Install](#install-and-play) · [What doesn't work yet](#what-doesnt-yet) · [User guide](docs/user-guide.md) · [Troubleshooting](docs/user-guide.md#troubleshooting)
 
 ![The co-op menu during a session: a list of options, four connection steps with ticks, and the two players' names on Noctis and Gladiolus](docs/images/menu-session.png)
 
-## Start here
-
-| You want to | Read |
-| --- | --- |
-| Install the mod and play with a friend | [User guide](docs/user-guide.md) |
-| Fix a problem | [Troubleshooting](docs/user-guide.md#troubleshooting) |
-| Understand how it works | [How it works](docs/how-it-works.md) |
-| Build, test or change it | [Development](docs/development.md) |
-| Look up every DLL setting and test mode | [DLL reference](native/README.md) |
-
 ## What works
 
-| Feature | State |
-| --- | --- |
-| Seeing each other stand, walk, run, turn and jump | Works in the real game with a scripted second player |
-| Connecting with an invite code over UDP | Works in the real game on one PC. Not yet tried between two PCs |
-| Playing any of the four characters | Works in the real game, when all four are in the party. Gladiolus has fought with his own weapon. **Characters other than Noctis may not jump** |
-| Distance | Up to about 100 units apart. Tested in the real game without a second player |
-| Being in a game menu | The link stays up, and your friend reads that you are in a menu |
-| Fights, enemies, quests, items and saves | Not shared. Each game keeps its own |
+- **Seeing each other** stand, walk, run, turn and jump.
+- **Four characters.** Either player can switch between Noctis, Gladiolus, Ignis and Prompto, outside battle.
+- **Distance.** You can go about 100 units apart. Farther than that, the game's AI plays your friend's character until you meet again.
+- **Co-op menu** on F10, for mouse, keyboard or controller, with an invite code to connect.
+- **Game menus.** The link stays up while one of you is in a menu, and the other can read that.
 
-## In development
+## What doesn't yet
 
-These are not in a finished build:
+- Fights, enemies, quests, items and saves are not shared. Each game keeps its own.
+- Characters other than Noctis may not jump.
+- Party members nobody plays can stand in different places on your two screens.
+- Two real PCs, ZeroTier and Tailscale are untested.
 
-- **Fighting one enemy together** ([pull request 7](https://github.com/Heartlessnobody/Lucis-Together/pull/7))
-- **Joining from the main menu, in the host's world** ([pull request 15](https://github.com/Heartlessnobody/Lucis-Together/pull/15))
-- **Playing the whole story together** ([pull request 16](https://github.com/Heartlessnobody/Lucis-Together/pull/16))
+## Install and play
 
-## What you need
+One of you is the **host** and starts as Noctis. The **friend** joins and starts as Gladiolus. These are the short steps. The [user guide](docs/user-guide.md) explains each one.
 
-- Two Windows PCs, each with its own Steam copy of the game (build 6575095)
-- [Flagrum](https://github.com/Kizari/Flagrum) 1.6.5, the FFXV mod manager, on both PCs
-- The same home network, or a private network app such as ZeroTier or Tailscale
+### What you need (both PCs)
 
-The mod has two parts: a Flagrum mod that changes one game script, and `dinput8.dll`, which goes in the game folder and connects the two games. An older version used a separate program, `LucisTogether.exe`. That program is [retired](docs/desktop-overlay.md), and its downloads were removed after antivirus warnings.
+- Your own Steam copy of the game, build 6575095
+- [Flagrum](https://github.com/Kizari/Flagrum/releases) 1.6.5, the FFXV mod manager
+- The same Lucis Together ZIP
+- A spare save at Hammerhead, as Noctis, with all four characters in the party
+- Windowed or borderless display mode
+
+### Install or update (both PCs)
+
+1. Back up **Documents > My Games > FINAL FANTASY XV**.
+2. Close the game. Unzip the [download](https://github.com/Heartlessnobody/Lucis-Together/releases).
+3. In Flagrum, delete any older Lucis Together mod. Then install and enable `LucisTogether-2.0.fmod`.
+4. Copy `dinput8.dll` into the game folder, next to `ffxv_s.exe`. If a different mod's `dinput8.dll` is there, stop.
+
+### Play together
+
+1. Both start the game [through Flagrum](docs/user-guide.md#start-the-game-with-your-mods) and load the spare save.
+2. Both stand at the same spot, and close the quest screen if it opens.
+3. **Host:** press **F10**, pick your network, choose **Host a session**, then **Copy invite**. Send the code privately.
+4. **Friend:** copy the code, press **F10** and choose **Join a friend**.
+5. Close the menu. The bar at the bottom right shows your friend's name and distance.
+
+To switch character, press **F10** and pick one that nobody plays.
+
+### In different homes
+
+Use a free private network app, such as [ZeroTier or Tailscale](docs/user-guide.md#3-connect-your-pcs). On the same home network you need nothing extra. Don't open ports on your router.
+
+### If something goes wrong
+
+- **No co-op menu:** click into the game and press F10. Check that `dinput8.dll` is next to `ffxv_s.exe`.
+- **"Can't find the mod in this save":** enable the mod in Flagrum and start the game through Flagrum.
+- **"Waiting for your friend" stays:** check the network the host picked, and allow FFXV in Windows Firewall on the host's PC.
+- **Your character doesn't move:** hold a direction for a few seconds. If that doesn't help, load the save again.
+- **Your antivirus reports a file:** stop, and report it. Don't turn protection off.
+
+There are more fixes in [Troubleshooting](docs/user-guide.md#troubleshooting).
 
 ## Reporting a problem
 
-[Open an issue](https://github.com/Heartlessnobody/Lucis-Together/issues) and say what you did, what you saw, and which build you have. `LucisTogether.log` from the game folder helps. It holds positions and timings, not your invite code. Check that your screenshots show no invite code either.
+[Open an issue](https://github.com/Heartlessnobody/Lucis-Together/issues). Say what you did, what you saw and which build you have. Attach `LucisTogether.log` from both game folders. It holds positions and timings, not your invite code. Check that your screenshots show no invite code either.
 
-## Credits and legal
+## Saves
 
-This is an unofficial fan project. It is not made or endorsed by Square Enix, and FINAL FANTASY is their trademark. You need your own copy of the game, and no game files or art are included here.
+- **Don't save during a test.** Switching character changes the party in your save.
+- The game autosaves by itself and deletes its oldest autosaves, so make a backup every time. You can also turn autosave off in the game's options.
+- To undo a session, [restore your backup](docs/user-guide.md#1-back-up-your-saves).
 
-You may use, change and share this project's own code and documentation under the [MIT License](LICENSE). Keep the licence text with any copy. It does not cover:
+## Progress
 
-- FINAL FANTASY XV itself, including its files, scripts, art and names. The built Flagrum mod contains a changed copy of one of the game's scripts, so the licence doesn't cover that part of it.
+| Part | State |
+| --- | --- |
+| Walking around together | In alpha 7 |
+| Switching characters | In alpha 7 |
+| Test on two real PCs | Next |
+| Fighting one enemy together | In development, [pull request 7](https://github.com/Heartlessnobody/Lucis-Together/pull/7) |
+| Joining from the main menu, in the host's world | In development, [pull request 15](https://github.com/Heartlessnobody/Lucis-Together/pull/15) |
+| Playing the story together | In development, [pull request 16](https://github.com/Heartlessnobody/Lucis-Together/pull/16) |
+
+## For developers
+
+- `native/`: the DLL, its tests and its [reference](native/README.md) with every setting and test mode
+- `src/`: the scripts that build the Flagrum mod, and the code of the [retired overlay](docs/desktop-overlay.md), which the tests still use
+- `tests/`: the script and network simulators
+- [How it works](docs/how-it-works.md): the game script, the DLL and the network messages
+- [Development](docs/development.md): building, testing and rules for changes
+
+## License
+
+The project's own code and documentation are under the [MIT License](LICENSE). It does not cover:
+
+- FINAL FANTASY XV itself, including its files, scripts, art and names. The built Flagrum mod contains a changed copy of one of the game's scripts, so the license doesn't cover that part of it.
 - The Outfit font used in the menu, which has its own [SIL Open Font License](native/assets/Outfit-OFL.txt).
+
+## Credits
+
+- [Flagrum](https://github.com/Kizari/Flagrum), which builds and loads the mod
+- [Outfit](https://github.com/Outfitio/Outfit-Fonts), the menu's font
+
+This is an unofficial fan project. It is not made or endorsed by Square Enix, and FINAL FANTASY is their trademark. You need your own copy of the game.
