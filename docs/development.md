@@ -38,15 +38,15 @@ You need Windows x64, PowerShell 7, the .NET Framework 4.x C# compiler, the game
 ./Build.ps1 -GameDir 'D:\SteamLibrary\steamapps\common\FINAL FANTASY XV' -FlagrumDir 'D:\Flagrum\app' -WriterPath 'D:\FlagrumSource\XmlBinary2Writer.cs'
 ```
 
-The mod goes to `dist/LucisTogether-1.9.1.fmod`. The script also builds the retired overlay and a ZIP of it. Don't give that ZIP to players.
+The mod goes to `dist/LucisTogether-2.0.fmod`. The script also builds the retired overlay and a ZIP of it. Don't give that ZIP to players.
 
 ## Pack the players' ZIP
 
 ```sh
-python3 native/package.py LucisTogether-1.9.1.fmod LucisTogether.zip
+python3 native/package.py LucisTogether-2.0.fmod LucisTogether.zip
 ```
 
-This needs the DLL from `native/out/` and the exact mod file that was released as 1.9.1. It refuses any other file.
+This needs the DLL from `native/out/` and the exact mod file named by its hash in `package.py`. It refuses any other file. If you rebuilt the mod, update that hash.
 
 ## Test without the game
 
@@ -88,6 +88,7 @@ Use a spare save, back up your saves, and never save during a test. Keep `LiveTe
 | `demo` | Gladiolus walks a small circle |
 | `moves` | Turns, walks and jumps, with a result for each step |
 | `smooth` | Checks for even walking at several speeds |
+| `short` | Changes character three times and walks out of the outpost as Gladiolus |
 | `lobby` | The normal co-op menu |
 
 None of these needs a second player. The script never replaces a `dinput8.dll` it didn't install.
