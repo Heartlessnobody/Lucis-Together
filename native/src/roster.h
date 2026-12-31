@@ -21,13 +21,14 @@ public:
     enum Way { Switch, Request, Direct, Full };
 private:
     static constexpr int Tries = 4;
-    // Switch: FFXV's own switch, started by its script event. In a live test the game undid it.
-    // Mod 2.0 now locks the game's changes during it. Full: Direct and then Switch, in one command.
-    // Direct: control only, without the character's body, moves and weapons. He walks, but may stop
-    // answering when the player leaves an outpost, see refresh(). Request: the game's change
-    // request, which it ignored every time. Older scripts have only Direct and Request.
-    int64_t patience() const { return way_ == Direct ? 1500 : events_ ? 10000 : 4000; } // Switch loads files first
-    Way other() const { return only_ >= 0 ? Way(only_) : !events_ ? (way_ == Direct ? Request : Direct) : way_ == Switch ? Full : way_ == Full ? Direct : Switch; }
+    // Direct: control only, without the character's body, moves and weapons. It goes first, because in
+    // every live test it took 0.2 s and stayed. He may stop answering when the player leaves an
+    // outpost, see refresh(). Switch: FFXV's own switch, started by its script event. The game undid it
+    // after 1.4 s in both live tests with the lock. Full: Direct and then Switch, in one command. It did
+    // nothing there. Request: the game's change request, ignored every time. Only older scripts lack
+    // Switch and Full.
+    int64_t patience() const { return way_ == Direct ? 1500 : 4000; }
+    Way other() const { return only_ >= 0 ? Way(only_) : !events_ ? (way_ == Direct ? Request : Direct) : way_ == Direct ? Switch : way_ == Switch ? Full : Direct; }
     mutable SRWLOCK lock_ = SRWLOCK_INIT;
     struct Guard { SRWLOCK* l; explicit Guard(SRWLOCK& x) : l(&x) { AcquireSRWLockExclusive(l); } ~Guard() { ReleaseSRWLockExclusive(l); } };
     bool active_{}, modded_{}, host_{}, battle_{}, heard_{}, linked_{};
@@ -78,7 +79,7 @@ public:
         linkedAt_ = asked_ = laneAt_ = rest_ = noteAt_ = 0; tries_ = 0; note_[0] = 0;
     }
     // Whether the script can start the game's own switch. Call before script().
-    void events(bool on) { Guard g(lock_); if (on != events_) { events_ = on; way_ = on ? Switch : Direct; } if (only_ >= 0) way_ = Way(only_); }
+    void events(bool on) { Guard g(lock_); if (on != events_) { events_ = on; way_ = Direct; } if (only_ >= 0) way_ = Way(only_); }
     void only(int way) { Guard g(lock_); only_ = way; if (way >= 0) way_ = Way(way); } // for tests: no other way is tried
     void end() { Guard g(lock_); active_ = linked_ = false; }
     // The 1.9.1 script: fixed characters.
@@ -88,7 +89,7 @@ public:
         Guard g(lock_);
         modded_ = true; party_ = party; battle_ = battle; calm_ = now >= calmAt_;
         const bool changed = lane != lane_; lane_ = lane;
-        if (++age_ == 50) undone_ = 0;                     // counted in updates: a pause may last minutes
+        if (++age_ >= 50 && me_ == want_ && via_ < 0) undone_ = 0; // he stayed. Counted in updates: a pause may last minutes
         if (me < 0 || me == me_) return changed;
         const int before = me_; me_ = me;
         if (via_ >= 0) {                                   // on the way out of and back into the same character
@@ -134,10 +135,10 @@ public:
         return 0;
     }
     // Takes the same character again directly, through someone else for a moment. A direct change made
-    // outside an outpost works there. One made inside stops answering outside. False if not possible now.
+    // outside an outpost works there. One made inside stops answering outside. False if not possible now, or if the mod did not put him there.
     bool refresh(int64_t now) {
         Guard g(lock_);
-        if (!modded_ || way_ != Direct || battle_ || me_ < 0 || me_ != want_ || via_ >= 0 || now < again_) return false;
+        if (!modded_ || way_ != Direct || got_ != me_ || battle_ || me_ < 0 || me_ != want_ || via_ >= 0 || now < again_) return false;
         for (int c = 0; c < 4; c++) if (in(c) && c != me_ && (via_ < 0 || c != lane_)) { via_ = c; if (c != lane_) break; }
         if (via_ < 0) return false;
         again_ = now + 20000; asked_ = 0; tries_ = 0; moved_ = false; return true;

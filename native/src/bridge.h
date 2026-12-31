@@ -65,7 +65,7 @@ class Bridge {
     Pose last_; int64_t beatAt_, stalledAt_; bool placed_, wasAway_; // last_: what the friend was told last. placed_: the friend has sent a real position
     float anchor_[3], target_[3]; bool trace_; Smooth smooth_;
     int step_, stepAt_; float want_, topUp_; int topAt_, upAt_, downAt_; bool turnsOk_, jumpsOk_;
-    int swapStep_, swapAt_, swaps_, pairs_, spots_, tried_, toward_; int swapShot_; LeaveTest leave_; float away_[2];
+    int swapStep_, swapAt_, gone_, swaps_, pairs_, spots_, tried_, toward_; int swapShot_; LeaveTest leave_; float away_[2];
     static int64_t now() { return int64_t(GetTickCount64()); }
 
     float tagOf(float w) const {
@@ -326,6 +326,12 @@ class Bridge {
             log("SWAP %s ok after %.1f s, %s", Roster::name(goal), double(n - 5) / 10, roster.way());
             tried_ = 0; toward_ = 0; swapAt_ = seq_; return false;
         }
+        if (roster.me() != goal && !roster.refreshing()) { // the game undid it. The mod may still get there another way
+            if (!gone_++) log("SWAP %s UNDONE: the game put %s back", Roster::name(goal), Roster::name(roster.me()));
+            if (roster.want() == goal && gone_ < 200) { toward_ = 0; swapAt_ = seq_; return false; }
+            log("SWAP %s FAILED: the game did not keep the character", Roster::name(goal)); swaps_--; return next(false);
+        }
+        if (gone_) { gone_ = 0; log("SWAP %s is back, %s", Roster::name(goal), roster.way()); }
         while (tried_ < 4 && (tried_ == goal || !(int(state_.v.y) >> tried_ & 1))) tried_++;
         if (tried_ >= (short_ ? 1 : 4)) { if (short_ && stage) std::memcpy(anchor_, me.a, 12); return next(true); } // short: only Noctis follows
         if (toward_ == 0) {                                // let the change settle, then take the next companion
@@ -354,7 +360,7 @@ class Bridge {
         return demo_.move(me, replica, seq_, prior, me.ms, d) && roster.steady();
     }
     bool next(bool) {
-        swapAt_ = seq_; tried_ = -1; toward_ = 0;
+        swapAt_ = seq_; tried_ = -1; toward_ = gone_ = 0;
         const int changes = short_ ? 2 : 4, pairs = short_ ? 2 : 12;
         if (++swapStep_ > changes) {
             swapStep_ = -1; log("SWAPS DONE: %d of %d changes, %d of %d companions, %d of %d turns, %d missed, %s", swaps_, changes, pairs_, pairs, spots_, pairs, misses_, swaps_ == changes && pairs_ == pairs && spots_ == pairs ? "PASS" : "NOT ALL");
@@ -466,7 +472,7 @@ public:
     // Everything here lives in zeroed static storage, so a session starts by clearing it.
     void start(Mode mode, Link* link, bool trace = false) {
         trace_ = trace || mode == Mode::Moves; step_ = -1; stepAt_ = 0; want_ = NAN; topUp_ = 0; turnsOk_ = jumpsOk_ = true;
-        swapStep_ = swapAt_ = swaps_ = pairs_ = spots_ = tried_ = toward_ = 0; swapShot_ = -1; modded_ = events_ = join_ = false; heldFor_ = 0; leave_.begin();
+        swapStep_ = swapAt_ = gone_ = swaps_ = pairs_ = spots_ = tried_ = toward_ = 0; swapShot_ = -1; modded_ = events_ = join_ = false; heldFor_ = 0; leave_.begin();
         if (mode >= Mode::Swap) roster.begin(mode != Mode::Join, prefer);
         mode_ = mode; link_ = link; demo_ = Motion{}; roam_ = Roam{}; canPlace_ = facing_ = false; chain_ = short_ = false; previous_ = -1000; lastReport_ = 0; ownTag_ = TagHost;
         ready_ = havePending_ = wasLinked_ = wasBattle_ = placed_ = wasAway_ = false; last_ = Pose{}; beatAt_ = stalledAt_ = 0;
