@@ -6,7 +6,8 @@ MOD = '4f04b52b578f2c5295aba0d0051bca151acd3001ca6930759720bf9114694b54'
 mod = open(sys.argv[1], 'rb').read()
 if hashlib.sha256(mod).hexdigest() != MOD: sys.exit('This is not the released 1.9.1 mod.')
 text = open(os.path.join(here, 'PLAYER.txt'), encoding='ascii').read().replace('\n', '\r\n').encode()
-files = {'READ ME FIRST.txt': text, 'dinput8.dll': open(os.path.join(here, 'out/dinput8.dll'), 'rb').read(), 'LucisTogether-1.9.1.fmod': mod}
+files = {'READ ME FIRST.txt': text, 'dinput8.dll': open(os.path.join(here, 'out/dinput8.dll'), 'rb').read(), 'LucisTogether-1.9.1.fmod': mod,
+         'Font licence.txt': open(os.path.join(here, 'assets/Outfit-OFL.txt'), 'rb').read()}
 with zipfile.ZipFile(sys.argv[2], 'w', zipfile.ZIP_DEFLATED) as z:
     for name, data in files.items(): z.writestr(zipfile.ZipInfo(name, (2026, 12, 31, 0, 0, 0)), data, zipfile.ZIP_DEFLATED)
 with zipfile.ZipFile(sys.argv[2]) as z:

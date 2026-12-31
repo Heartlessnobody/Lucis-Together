@@ -9,4 +9,4 @@ ${WINDRES:-x86_64-w64-mingw32-windres} src/version.rc -o out/version.o
 $CXX $FLAGS -shared src/dllmain.cpp out/version.o src/dinput8.def -o out/dinput8.dll -Wl,--out-implib,out/libdinput8proxy.a -lws2_32 -lbcrypt -lwinmm -liphlpapi -lgdi32 -lgdiplus -lole32 -lshell32
 $CXX $FLAGS tests/fakegame.cpp -o out/ffxv_s.exe out/libdinput8proxy.a -lgdi32
 $CXX $FLAGS -Isrc tests/rules.cpp -o out/rules.exe -lws2_32 -lbcrypt
-$CXX $FLAGS -municode -Isrc tests/preview.cpp -o out/preview.exe -lws2_32 -lbcrypt -liphlpapi -lgdi32 -lgdiplus -lole32 -lshell32
+$CXX $FLAGS -municode -Isrc tests/preview.cpp out/version.o -o out/preview.exe -lws2_32 -lbcrypt -liphlpapi -lgdi32 -lgdiplus -lole32 -lshell32
