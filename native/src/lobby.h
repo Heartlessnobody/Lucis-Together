@@ -21,7 +21,7 @@ void endSession();
 
 class Lobby {
     // Positions are those of FFXV's menus on a 1280x720 screen. Everything scales with the game's height.
-    static constexpr float RowX = 64, RowY = 96, RowW = 402, RowH = 27.5f, RowStep = 31.3f, PlateY = 540;
+    static constexpr float RowX = 64, RowY = 142, RowW = 402, RowH = 27.5f, RowStep = 31.3f, PlateY = 540;
     enum { InviteId = 10, NameId = 12, Tick = 1, PadTick = 2, Hotkey = 1, Tray = WM_APP + 1, Draw = WM_APP + 2, MenuOpen = 20, MenuEnd = 21 };
     enum Target { None = -1, HostB, JoinB, InviteE, NameE, NetB, BackB, CopyB, EndB, Pick0, Pick3 = Pick0 + 3, NetPrev, NetNext, Yes, No, Count };
     struct Address { std::string ip; std::wstring name; };
@@ -134,9 +134,9 @@ class Lobby {
     }
     void paintFriend() { // like the map's compass with a place name below
         const float x = wide_ - 214, y = 190; char away[64]; distanceText(view_, away, sizeof away); const ui::ARGB c = ui::toneColour(tone(view_.state));
-        ui_.dial(x, y, 66, view_.live, view_.bearing, view_.metres, c == ui::White ? ui::Teal : c);
+        ui_.dial(x, y, 66, view_.live && view_.placed, view_.bearing, view_.metres, c == ui::White ? ui::Teal : c);
         ui_.text(friendLabel(view_), x - 150, y + 86, 300, ui::Menu, 16, ui::White, ui::Centre); ui_.arrows(x - 110, y + 99, 220);
-        ui_.text(view_.live ? away : "No signal", x - 150, y + 112, 300, ui::Menu, 13.5f, view_.live ? ui::White : ui::Red, ui::Centre);
+        ui_.text(view_.live ? view_.placed ? away : "Connecting" : "No signal", x - 150, y + 112, 300, ui::Menu, 13.5f, view_.live ? ui::White : ui::Red, ui::Centre);
     }
     void paintPlates() {
         const int mine = myCharacter(), theirs = friendCharacter();
@@ -157,7 +157,7 @@ class Lobby {
     }
     // Everything the menu shows, to skip drawing when nothing changed.
     std::string content() const {
-        char k[512]; snprintf(k, sizeof k, "%d|%d|%d|%s|%d|%d|%d|%d|%d|%d|%d|%d|%s|%d|%d|%d|%d|%d|", focus_, started_, address_, box_, int(view_.state), int(view_.metres), int(view_.climb), int(view_.bearing / 4), signalBars(view_), view_.live,
+        char k[512]; snprintf(k, sizeof k, "%d|%d|%d|%s|%d|%d|%d|%d|%d|%d|%d|%d|%s|%d|%d|%d|%d|%d|", focus_, started_, address_, box_, int(view_.state), int(view_.metres), int(view_.climb), int(view_.bearing / 4), signalBars(view_), view_.live + 2 * view_.placed,
             now() - copiedAt_ < 4000, writing() ? int(now() / 500 % 2) : 2, view_.friendName, myCharacter(), friendCharacter(), pad_.present(), gladio_, started_ ? int((now() - startedAt_) / 1000) : 0);
         return k + textOf(name_) + "|" + textOf(invite_) + advice(view_, waited());
     }
@@ -165,7 +165,7 @@ class Lobby {
         ui_.begin(g, scale_); char title[96] = "PLAY TOGETHER"; std::string below = help(focus_);
         if (blocked_[0]) snprintf(title, sizeof title, "CO-OP IS OFF"); else if (started_) headline(view_, title, sizeof title);
         ui_.page(wide_, "CO-OP", nullptr, below.c_str());
-        ui_.text(title, RowX, 78, RowW, ui::Menu, 14, blocked_[0] ? ui::Red : started_ && ui::toneColour(tone(view_.state)) != ui::White ? ui::toneColour(tone(view_.state)) : ui::Gold);
+        ui_.text(title, RowX, RowY - 18, RowW, ui::Menu, 14, blocked_[0] ? ui::Red : started_ && ui::toneColour(tone(view_.state)) != ui::White ? ui::toneColour(tone(view_.state)) : ui::Gold);
         const auto list = rows(); for (int t : list) paintRow(t);
         if (started_) {
             const float y = RowY + RowStep * float(list.size()) + 14; ui_.text(advice(view_, waited()), RowX + 2, y, RowW, ui::Menu, 13, ui::Soft, ui::Left, true, 40); paintSteps(y + 42);
@@ -201,9 +201,9 @@ class Lobby {
             ui_.begin(g, s); const ui::ARGB c = ui::toneColour(feel); const float y = 32, x = right - bar;
             if (!news.empty()) { const float w = std::fmin(W - 8, ui_.width(news.c_str(), ui::Menu, 13) + 40); ui_.shade(ui_.box(right - w, 3, w, 21), 0x00202E5C, 0xD0202E5C, true); ui_.text(news.c_str(), right - w, 13.5f, w - 8, ui::Menu, 13, c, ui::Right); }
             ui_.shade(ui_.box(x, y, bar, 25), 0xC04A66A8, 0x9080A0D8, true); ui_.rule(x, y, bar, 0x70FFFFFF);
-            ui_.text(who, x + 9, y + 10, 100, ui::Menu, 13, ui::White); ui_.text(view_.live ? away : "--", x + 90, y + 10, bar - 98, ui::Menu, 14, ui::White, ui::Right);
+            ui_.text(who, x + 9, y + 10, 100, ui::Menu, 13, ui::White); ui_.text(view_.live && view_.placed ? away : "--", x + 90, y + 10, bar - 98, ui::Menu, 14, ui::White, ui::Right);
             ui_.fill(ui_.box(x + 9, y + 19, bar - 17, 2.6f), 0xA0101830); ui_.fill(ui_.box(x + 9, y + 19, (bar - 17) * float(n) / 4, 2.6f), n > 2 ? ui::White : n ? ui::Amber : ui::Red);
-            ui_.dial(x - 19, y + 12.5f, 14, view_.live, view_.bearing, view_.metres, c == ui::White ? ui::Teal : c);
+            ui_.dial(x - 19, y + 12.5f, 14, view_.live && view_.placed, view_.bearing, view_.metres, c == ui::White ? ui::Teal : c);
         })) drawn_ = key;
     }
 
@@ -413,7 +413,9 @@ class Lobby {
         follow();
         if (!seen_ && focused) { seen_ = true; show(true); }     // first launch: offer the choice once
         if (focused && !open_) controller();                     // while open, its own timer reads faster
-        const bool lobby = open_ && focused && !minimized, clear = !open_ && focused && !minimized, panel = started_ && clear && !menus.open(), entry = clear && menus.top() && !blocked_[0];
+        const bool lobby = open_ && focused && !minimized, clear = !open_ && focused && !minimized, panel = started_ && clear && !menus.open() && !(view_.state == State::Stopped && view_.live && waited() < 60), entry = clear && menus.top() && !blocked_[0];
+        // A click on the game's title bar or a switch back from another app gives the game the keyboard. Take it back.
+        if (lobby && front == game_ && !(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) { SetForegroundWindow(window_); SetFocus(window_); }
         if (lobby) redraw();
         if (lobby != (IsWindowVisible(window_) != 0)) ShowWindow(window_, lobby ? SW_SHOWNOACTIVATE : SW_HIDE);
         if (panel) { paintPanel(); SetWindowPos(panel_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE); }

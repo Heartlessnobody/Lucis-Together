@@ -58,6 +58,7 @@ class Bridge {
     bool ready_, havePending_; float pending_[3];
     int seq_, refresh_, verified_, commands_, misses_, demoStart_;
     int64_t previous_, lastReport_; bool wasLinked_, wasBattle_;
+    Pose last_; int64_t beatAt_, stalledAt_; bool placed_, wasAway_; // last_: what the friend was told last. placed_: the friend has sent a real position
     float anchor_[3], target_[3]; bool trace_; Tracer tracer_;
     int step_, stepAt_; float want_, topUp_; int topAt_, upAt_, downAt_; bool turnsOk_, jumpsOk_;
     static int64_t now() { return int64_t(GetTickCount64()); }
@@ -91,7 +92,7 @@ class Bridge {
         slotCount_ = 0;
         const int64_t begin = now();
         const uint64_t total = walkMemory(buffer_, Chunk, stop_, [this](uint8_t* from, size_t size) {
-            const int before = slotCount_;
+            beat(); const int before = slotCount_;
             candidates(size, from);
             // A vector on a chunk seam is seen twice. Keep one.
             if (before && slotCount_ > before && slots_[before].at == slots_[before - 1].at)
@@ -119,7 +120,7 @@ class Bridge {
     // Compiled templates carry the same tags but never change phase.
     bool confirm() {
         for (int i = 0; i < 200 && !stop_; i++) {
-            Sleep(10);
+            Sleep(10); beat();
             int kept = 0;
             for (int j = 0; j < slotCount_; j++) if (slots_[j].sample()) { if (kept != j) slots_[kept] = slots_[j]; kept++; }
             slotCount_ = kept;
@@ -185,7 +186,7 @@ class Bridge {
         if (mode_ == Mode::Demo) go = demoMove(me, replica, prior, d);
         else if (mode_ == Mode::Moves) go = moves(me, replica, prior, d);
         else {
-            link_->me.character = link_->me.wants = ownTag_ == TagJoin; link_->exchange(me); go = link_->move(me, replica, seq_, prior, d); show(me, go);
+            link_->me.character = link_->me.wants = ownTag_ == TagJoin; link_->exchange(me); last_ = me; beatAt_ = started; go = link_->move(me, replica, seq_, prior, d); show(me, go);
             if (link_->motion.valid) want_ = wrap(link_->motion.other.a[4]);
         }
         if (trace_) traceTick(me, replica, go ? d : nullptr);
@@ -196,14 +197,26 @@ class Bridge {
         else send(phase, 0, -float(1 + seq_ % 990000), 0);
     }
     void wait(State s) { View v; v.state = s; v.join = mode_ == Mode::Join; v.gladio = ownTag_ == TagJoin; status.set(v); }
+    // The game's own menus and loading screens stop the script. Keep telling the friend where this
+    // player stands, or the connection would look lost. Called from every loop that waits for the script.
+    void beat() {
+        const int64_t t = now(); if (!link_ || !last_.ms) return;
+        if (last_.seq) { if (t - previous_ < 350) return; last_.seq = 0; stalledAt_ = t; } // seq is unused on the way out, so it marks the start
+        else if (t - beatAt_ < 100) return;
+        previous_ = beatAt_ = last_.ms = t; // the next update continues instead of restarting the link
+        ready_ = havePending_ = false; link_->me.wants = Info::Away; link_->exchange(last_);
+        if (t - stalledAt_ < 1200) return;
+        View v = status.get(); v.state = State::Stopped; v.live = link_->connected(); status.set(v);
+    }
     void show(const Pose& me, bool go) {
         const Motion& m = link_->motion; const Pose& q = m.other;
-        const bool live = link_->connected();
-        View v; v.join = mode_ == Mode::Join; v.gladio = ownTag_ == TagJoin; v.live = live; v.ack = link_->ackMs;
-        v.state = me.battle ? State::MyBattle : live && q.battle ? State::FriendBattle : link_->holding() && go ? State::Holding :
-            !live ? (link_->count ? State::Lost : State::Waiting) : !go ? State::Apart :
+        const bool live = link_->connected(), away = live && link_->friendKnown && link_->other.away;
+        if (live && (std::fabs(q.a[0]) > .01f || std::fabs(q.a[1]) > .01f || std::fabs(q.a[2]) > .01f)) placed_ = true; // a client that is still loading sends zeros
+        View v; v.join = mode_ == Mode::Join; v.gladio = ownTag_ == TagJoin; v.live = live; v.placed = placed_; v.ack = link_->ackMs;
+        v.state = me.battle ? State::MyBattle : live && q.battle ? State::FriendBattle : away ? State::FriendAway : link_->holding() && go ? State::Holding :
+            !live ? (placed_ ? State::Lost : State::Waiting) : !placed_ ? State::Checking : !go ? State::Apart :
             ready_ && commands_ > 0 ? State::Linked : State::Checking;
-        if (live) {
+        if (live && placed_) {
             const float dx = q.a[0] - me.a[0], dz = q.a[2] - me.a[2];
             v.metres = std::sqrt(dx * dx + dz * dz); v.climb = q.a[1] - me.a[1]; v.bearing = bearingTo(dx, dz, me.a[4]);
         }
@@ -211,6 +224,7 @@ class Bridge {
         if (link_->friendKnown) std::memcpy(v.friendName, link_->other.name, sizeof v.friendName);
         status.set(v);
         if (live != wasLinked_) { wasLinked_ = live; if (live) log("Peer live, reconnects=%d", link_->resumes); else log("Peer quiet for 400 ms"); }
+        if (away != wasAway_) { wasAway_ = away; log(away ? "Friend is in a menu or loading" : "Friend is back"); }
         if (me.battle != wasBattle_) { wasBattle_ = me.battle; log(me.battle ? "Native battle started" : "Native battle ended"); }
     }
     // One-PC check: walk the companion around a 1.5 unit circle beside its starting point.
@@ -311,11 +325,11 @@ class Bridge {
                 tick(last, changed);
                 if (ownTag_ != tag) break;
             }
-            Sleep(2);
+            beat(); Sleep(2);
         }
         ready_ = havePending_ = false;
         if (stop_) return;
-        if (ownTag_ == tag) wait(State::Stopped);
+        if (ownTag_ == tag) { if (last_.ms) beat(); else wait(State::Stopped); }
         log("Script vectors stopped updating. Searching again.");
     }
 public:
@@ -323,7 +337,7 @@ public:
     void start(Mode mode, Link* link, bool trace = false) {
         trace_ = trace || mode == Mode::Moves; tracer_.done = false; step_ = -1; stepAt_ = 0; want_ = NAN; topUp_ = 0; turnsOk_ = jumpsOk_ = true;
         mode_ = mode; link_ = link; demo_ = Motion{}; previous_ = -1000; lastReport_ = 0; ownTag_ = TagHost;
-        ready_ = havePending_ = wasLinked_ = wasBattle_ = false;
+        ready_ = havePending_ = wasLinked_ = wasBattle_ = placed_ = wasAway_ = false; last_ = Pose{}; beatAt_ = stalledAt_ = 0;
         seq_ = refresh_ = verified_ = commands_ = misses_ = demoStart_ = 0; stop_ = false;
         wait(State::Searching);
     }
@@ -339,6 +353,6 @@ public:
         tracer_.stop();
     }
 private:
-    void pause(int ms) { for (; ms > 0 && !stop_; ms -= 50) Sleep(50); }
+    void pause(int ms) { for (; ms > 0 && !stop_; ms -= 50) { Sleep(50); beat(); } }
 };
 } // namespace lt

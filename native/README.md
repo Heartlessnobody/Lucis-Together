@@ -21,6 +21,7 @@ To remove it, close the game and delete `dinput8.dll` and the `LucisTogether*` f
 - The menu works with the mouse, the arrow keys, Tab and Enter, or an Xbox-style (XInput) controller. Press both sticks in for half a second to open or close it. The game is not blocked from seeing the same buttons. `Controller=0` turns this off.
 - It shows each step of connecting and says what to do when one fails.
 - While you play, a bar above the party's health bars at the bottom right shows your friend's name, distance, direction and signal. A line above it appears when something changes. Up on its dial is the way your character faces, not the camera.
+- The game's main menu, map and loading screens stop the script. The DLL then keeps sending the player's last position, so the link stays up, the companion stands still and the friend reads "is in a menu". Versions without this just see the player stand still.
 - Names travel in a second signed message about once a second. 1.9.1 and older DLLs ignore it, and then the lobby says "Your friend".
 - The lobby reads the clipboard only when you choose **Join a friend** with the Invite row empty. **Leave session** asks before it ends.
 
@@ -29,7 +30,7 @@ To remove it, close the game and delete `dinput8.dll` and the `LucisTogether*` f
 A second Flagrum mod, still in testing, changes the scripts of the main menu, map, quest list, map photos and Esc menu. With it:
 
 - A **Co-op** entry appears under the last entry of the main menu and the Esc menu while their first page shows. Click it or press **F10**. The game's own cursor cannot reach it, because the DLL draws it over the menu.
-- The game keeps running behind those menus from the first contact with the friend until the session ends. Otherwise they pause it as usual.
+- The scripts no longer raise the game's pause counter from the first contact with the friend until the session ends. In a live test this alone did not keep the co-op script running behind the main menu and map, so something else stops it too.
 
 The scripts write a tagged vector while a menu is open and only read a second one that says whether a session runs. `src/menus.h` finds both with the same kind of scan as below. It scans up to six times in the first five minutes, again when a session starts, and stops once it has seen a menu open. The only thing it writes is the x of that second vector, 0 or 1. Without the mod it finds nothing and writes nothing. It is off unless `Menus=1`.
 
