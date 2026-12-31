@@ -141,7 +141,7 @@ int main(int c, char** v) {
     bool whole = true; int undo = option(c, v, "--undo", 0); // stuck: past this x, a character taken directly stops answering
     // --picky: the first way to set the party brings no bodies. --bare: story scripts take the bodies too. Otherwise the people they remove stay where they are, as FFXV's own party change leaves them.
     // --solo: the second from which the story leaves only --solo-party. --insist: how often it takes them out again.
-    const bool bare = option(c, v, "--bare", 0), picky = option(c, v, "--picky", 0); bool bring = true; int party = option(c, v, "--party", 15), here = party, partyTo = 0, partyAt = -1, insist = option(c, v, "--insist", 0), insistAt = -1; const int story = option(c, v, "--solo", 0), storyParty = option(c, v, "--solo-party", 1);
+    const bool bare = option(c, v, "--bare", 0), picky = option(c, v, "--picky", 0); bool bring = true; int besideAt[4]{}; int party = option(c, v, "--party", 15), here = party, partyTo = 0, partyAt = -1, insist = option(c, v, "--insist", 0), insistAt = -1; const int story = option(c, v, "--solo", 0), storyParty = option(c, v, "--solo-party", 1);
     const int menuAt = option(c, v, "--menu-at", 0), menuTo = option(c, v, "--menu-to", 0), deaf = option(c, v, "--deaf", 0); // deaf: the second from which every change is ignored
     int player = option(c, v, "--player", 0), stale = 0, lane = 1, changeAt = -1, changeTo = 0;
     Actor cast[4] = {{100, 73, 200, 37}, {102, 73, 200, 0}, {101, 73, 202, 0}, {99, 73, 202, 0}};
@@ -210,7 +210,9 @@ int main(int c, char** v) {
             printf("ASK %s %d\n", group ? "party" : full ? "full" : event ? "switch" : direct ? "direct" : "request", to);
         }
         if (story && n == story * 10) { party = storyParty; if (bare) here = party; printf("STORY %d\n", party); }
-        if (partyAt >= 0 && n >= partyAt) { party = partyTo; if (bring) here |= party; partyAt = -1; printf("PARTY %d\n", party); if (insist && n > story * 10) { insist--; insistAt = n + 20; } }
+        for (int i = 0; i < 4; i++) if (besideAt[i] && n >= besideAt[i]) { besideAt[i] = 0; if (i != player) { cast[i].x = own.x + 1.6; cast[i].y = own.y; cast[i].z = own.z; } }
+        if (partyAt >= 0 && n >= partyAt) { party = partyTo; if (bring) for (int i = 0; i < 4; i++) if (party & ~here & 1 << i) { cast[i].x = own.x + 151; cast[i].y = own.y; cast[i].z = own.z - 28; besideAt[i] = n + 8; printf("FAR %d\n", i); } if (bring) here |= party; partyAt = -1; // as seen: he comes back far away, and the script places him beside the player
+            printf("PARTY %d\n", party); if (insist && n > story * 10) { insist--; insistAt = n + 20; } }
         if (insistAt >= 0 && n >= insistAt) { insistAt = -1; party = storyParty; if (bare) here = party; printf("STORY %d\n", party); }
         if (menuAt && n == menuAt * 10) { changeTo = menuTo; changeAt = n; } // the game's own character menu
         if (code >= 0 || go) {}

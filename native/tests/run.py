@@ -130,9 +130,9 @@ def singles():
         'leave1': Game('leave1', 'Mode=leave', '--seconds', 45, '--walk', 0, '--leave', 60, '--stuck', 130),
         'go': Game('go', 'Mode=go', '--seconds', 290, '--walk', 0, '--mod2', 1, '--features', 2555),
         'go-stuck': Game('go-stuck', 'Mode=go', '--seconds', 390, '--walk', 0, '--mod2', 1, '--features', 2555, '--refuse', 2),
-        'party': Game('party', 'Mode=party', '--seconds', 95, '--walk', 0, '--mod2', 1, '--features', 2811),
-        'party1': Game('party1', 'Mode=party', '--seconds', 55, '--walk', 0, '--mod2', 1, '--features', 2811, '--party', 1),
-        'picky': Game('picky', 'Mode=party', '--seconds', 135, '--walk', 0, '--mod2', 1, '--features', 2811, '--picky', 1),
+        'party': Game('party', 'Mode=party', '--seconds', 130, '--walk', 0, '--mod2', 1, '--features', 2811),
+        'party1': Game('party1', 'Mode=party', '--seconds', 80, '--walk', 0, '--mod2', 1, '--features', 2811, '--party', 1),
+        'picky': Game('picky', 'Mode=party', '--seconds', 180, '--walk', 0, '--mod2', 1, '--features', 2811, '--picky', 1),
         'party0': Game('party0', 'Mode=party', '--seconds', 14, '--walk', 0, '--mod2', 1),
         'absent': Game('absent', 'Mode=swap', '--seconds', 80, '--walk', 0, '--mod2', 1, '--party', 11),
         'oldmod': Game('oldmod', 'Mode=swap', '--seconds', 14, '--walk', 0),
@@ -165,7 +165,7 @@ def singles():
     x = g['leave1']; check('LEAVE 1 1.9.1-join: WALKED' in x.log and 'LEAVE DONE' in x.log, 'leave: follows the 1.9.1 join')
     for name, end in (('party', 15), ('party1', 1), ('picky', 15)):
         x = g[name]; print('     ' + '\n     '.join(re.findall(r'PARTY.*', x.log))); check('PASS' in x.log and x.end['party'] == x.end['here'] == end and x.end['saving'] and not x.end['violations'], '%s: members go and come back, and the first party is there at the end' % name)
-    check(g['picky'].log.count('the other way, ok') == 2 and 'the other way' not in g['party'].log, 'party: the second way brings back whoever the first did not')
+    check(g['picky'].log.count('the other way, ok') == 3 and 'the other way' not in g['party'].log, 'party: the second way brings back whoever the first did not')
     check('STOP: this mod cannot change the party' in g['party0'].log and 'SET' not in g['party0'].text, 'party: refuses a mod without the commands')
     x = g['go']; print('     ' + '\n     '.join(re.findall(r'GO.*', x.log))); check(x.end['trips'] == 3 and x.log.count(', ok') == 3 and 'playing Gladiolus' in x.log and 'GO DONE' in x.log and not x.end['violations'], 'go: three trips on one PC, then a change of character')
     x = g['go-stuck']; check('TRAVEL FAILED' in x.log and 'STOP: trip 1 found no ground' in x.log and 'GO 2' not in x.log and x.end['saving'] == 1, 'go: stops after a trip that fails')

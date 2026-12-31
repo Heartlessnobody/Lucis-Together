@@ -29,7 +29,7 @@ private:
     static constexpr int Tries = 3;
     int first_ = Roster::Noctis, second_ = Roster::Gladio, tries_{}, back_ = Roster::Unknown;
     unsigned story_{}, asked_{}, kept_{}, added_{}, gone_{}; bool changed_{}, stopped_{}, ending_{}, look_{}; // while changed_: story_ is the party as the story left it, kept_ the one it should have now, added_ who had no body before. gone_: whose body still has to go
-    int64_t since_{}, sentAt_{}, doneAt_{}, noteAt_{}; char note_[96]{};
+    int64_t since_{}, sentAt_{}, doneAt_{}, noteAt_{}, backAt_{}; char note_[96]{};
     static const char* missing(unsigned have, unsigned need) { for (int c = 0; c < 4; c++) if ((need & ~have) >> c & 1) return Roster::name(c); return "nobody"; }
     void say(int64_t t, const char* format, const char* who) { snprintf(note_, sizeof note_, format, who); noteAt_ = t; }
     unsigned need() const { return 1u | 1u << first_ | 1u << second_; }
@@ -58,7 +58,7 @@ public:
                 sentAt_ = 0; doneAt_ = t; since_ = 0; kept_ = s.list;
                 if (back) { changed_ = false; gone_ = added_ & s.here & ~s.list & ~(1u << s.me); }
                 if (ending_) return 0;
-                back_ = second_; say(t, "%s is back in the party", Roster::name(second_));
+                back_ = second_; backAt_ = t; say(t, "%s is back in the party", Roster::name(second_));
             } else if (t - sentAt_ < (ending_ && !back ? 1500 : Patience)) return 0; // the session waits only a few seconds
             else { log("PARTY: asked for %u, the game has %u, standing here %u", asked_, s.list, s.here); sentAt_ = 0; if (s.list == asked_) kept_ = s.list; if (back || kept_ == story_) changed_ = false; }
             return 0;
@@ -85,8 +85,9 @@ public:
     bool pending() const { return changed_ || gone_; }
     // The session ends. True while there is still something to put back.
     bool finish() { if (pending()) ending_ = true; return pending(); }
-    // The character that came back, once, so that the player who had him takes him again.
-    int returned() { const int c = back_; back_ = Roster::Unknown; return c; }
+    // The character that came back, once, so that the player who had him takes him again. Not at once:
+    // he appears far away, and the script needs up to three seconds to place him beside this player.
+    int returned(int64_t t) { if (t - backAt_ < 3000) return Roster::Unknown; const int c = back_; back_ = Roster::Unknown; return c; }
     const char* note(int64_t t) const { return noteAt_ && t - noteAt_ < 5000 ? note_ : nullptr; }
 private:
     float restore(const Seen& s) {
@@ -100,13 +101,15 @@ private:
 // gone, as after a story script? Where the story has fewer, it brings everyone in, and then puts the
 // story's party back. Autosaves are off meanwhile.
 class PartyTest {
-    enum Kind { Set, Leave, Walk };
+public:
+    enum Kind { Set, Leave, Walk, Play, None };
+private:
     struct Step { Kind kind; unsigned who; };
     int step_ = -1, at_{}, passed_{}; unsigned was_{}, stood_{}, left_{}; bool other_{}, over_{};
-    int steps() const { return was_ == 15 ? 8 : 4; }
+    int steps() const { return was_ == 15 ? 10 : 5; }
     Step what() const {
-        static constexpr Step whole[] = {{Set, 13}, {Leave, 2}, {Set, 15}, {Walk, 0}, {Set, 1}, {Leave, 14}, {Set, 15}, {Walk, 0}};
-        const Step fewer[] = {{Set, 15}, {Walk, 0}, {Set, was_ | 1}, {Leave, 15 & ~was_ & ~stood_}};
+        static constexpr Step whole[] = {{Set, 13}, {Leave, 2}, {Set, 15}, {Walk, 0}, {Set, 1}, {Leave, 14}, {Set, 3}, {Walk, 0}, {Play, 0}, {Set, 15}};
+        const Step fewer[] = {{Set, 15}, {Walk, 0}, {Play, 0}, {Set, was_ | 1}, {Leave, 15 & ~was_ & ~stood_}};
         return was_ == 15 ? whole[step_] : fewer[step_];
     }
     void next(bool ok, int seq) { passed_ += ok; log("SHOT party-%d", step_ + 1); step_++; at_ = seq; other_ = false; enter(); }
@@ -115,27 +118,28 @@ class PartyTest {
 public:
     bool over() const { return over_; }
     void stop() { over_ = true; }
-    // The command to send now goes into y. True while Gladiolus has to walk.
-    bool tick(unsigned list, unsigned here, bool battle, int seq, float& y) {
-        if (over_ || battle) return false;
-        if (!at_) { at_ = seq; return false; }
+    // The command to send now goes into y. Walk or Play while Gladiolus has to walk or be played.
+    // gap: how far away Gladiolus is.
+    Kind tick(unsigned list, unsigned here, float gap, bool battle, int seq, float& y) {
+        if (over_ || battle) return None;
+        if (!at_) { at_ = seq; return None; }
         const int n = seq - at_;
         if (step_ < 0) {
-            if (n < 30) return false;                      // let the save settle
-            if (!list) { if (n > 100) { log("STOP: the game does not say who is in the party."); over_ = true; } return false; }
-            was_ = list; stood_ = here; y = Travel::Guard; return false;
+            if (n < 30) return None;                      // let the save settle
+            if (!list) { if (n > 100) { log("STOP: the game does not say who is in the party."); over_ = true; } return None; }
+            was_ = list; stood_ = here; y = Travel::Guard; return None;
         }
-        if (step_ >= steps()) { y = Travel::Allow; return false; }
-        const Step s = what(); if (s.kind == Walk) return true;
-        for (int c = 1; c < 4; c++) if (left_ >> c & 1) { y = Party::Leave + float(c); return false; }
-        if (ready_) { y = Party::Set + float(s.who - (other_ ? 1 : 0)); return false; }
-        const bool ok = s.kind == Set ? list == s.who && (here & s.who) == s.who : !(here & s.who);
-        if (n < 40 || (!ok && n < 150)) return false;      // did it last? And let him appear for the picture
-        if (!ok && s.kind == Set && !other_) { log("PARTY %d: party %u, standing here %u. Trying the other way", step_ + 1, list, here); other_ = ready_ = true; return false; }
-        log("PARTY %d: wanted %s %u, party %u, standing here %u%s%s", step_ + 1, s.kind == Set ? "party" : "nobody of", s.who, list, here, other_ ? ", the other way" : "", ok ? ", ok" : ", FAILED");
-        next(ok, seq); return false;
+        if (step_ >= steps()) { y = Travel::Allow; return None; }
+        const Step s = what(); if (s.kind == Walk || s.kind == Play) return s.kind;
+        for (int c = 1; c < 4; c++) if (left_ >> c & 1) { y = Party::Leave + float(c); return None; }
+        if (ready_) { y = Party::Set + float(s.who - (other_ ? 1 : 0)); return None; }
+        const bool ok = s.kind == Set ? list == s.who && (here & s.who) == s.who && (!(s.who & 2) || gap < 12) : !(here & s.who);
+        if (n < 40 || (!ok && n < 150)) return None;      // did it last? And let him appear for the picture
+        if (!ok && s.kind == Set && !other_ && !(list == s.who && (here & s.who) == s.who)) { log("PARTY %d: party %u, standing here %u. Trying the other way", step_ + 1, list, here); other_ = ready_ = true; return None; }
+        log("PARTY %d: wanted %s %u, party %u, standing here %u, Gladiolus %.1f away%s%s", step_ + 1, s.kind == Set ? "party" : "nobody of", s.who, list, here, here & 2 ? gap : 0.f, other_ ? ", the other way" : "", ok ? ", ok" : ", FAILED");
+        next(ok, seq); return None;
     }
-    void walked(bool ok, int seq) { next(ok, seq); }
+    void did(bool ok, int seq) { next(ok, seq); }
     void sent(float y, int seq) {
         at_ = seq;
         if (y == Travel::Guard) { log("PARTY 0: party %u, standing here %u", was_, stood_); log("SHOT party-0"); step_ = 0; enter(); }

@@ -321,24 +321,39 @@ class Bridge {
         const int theirs = roster.standIn(), mine = roster.me() == theirs ? Roster::Unknown : roster.me();
         party_.players(mode_ == Mode::Join ? theirs : mine, mode_ == Mode::Join ? mine : theirs);
         const float y = party_.tick({list_, here_, roster.me(), own_.battle, modded_ && canParty_, live && roster.want() == roster.me() && !travel_.holding()}, t); // a trip that cannot start does not hold it up
-        const int c = party_.returned(); if (c >= 0 && mode_ == Mode::Join) roster.again(c, t);
+        const int c = party_.returned(t); if (c >= 0 && mode_ == Mode::Join) roster.again(c, t);
         return y;
     }
     // Mode=party, one PC. PartyTest decides, this only sends.
     bool partyTest(const Pose& me, const Pose& replica, const float* prior, float d[3], float& set) {
         if (!modded_ || !canParty_) { if (!test_.over()) { log("STOP: this mod cannot change the party. Enable the new one in Flagrum."); test_.stop(); } return false; }
-        return test_.tick(list_, here_, own_.battle, seq_, set) && walkTest(me, replica, prior, d);
+        const float x = replica.a[0] - me.a[0], z = replica.a[2] - me.a[2];
+        const PartyTest::Kind k = test_.tick(list_, here_, roster.lane() == Roster::Gladio ? std::sqrt(x * x + z * z) : 0, own_.battle, seq_, set);
+        return k == PartyTest::Walk ? walkTest(me, replica, prior, d) : k == PartyTest::Play && playTest(me);
+    }
+    // Can the player take Gladiolus after he came back, and then Noctis again?
+    bool playTest(const Pose& me) {
+        const int goal = partyRuns_ < 2 ? Roster::Gladio : Roster::Noctis; if (!partyAt_) partyAt_ = seq_;
+        const int n = seq_ - partyAt_, other = goal == Roster::Noctis ? Roster::Gladio : Roster::Noctis; const bool failed = n > 700;
+        if (!(partyRuns_ & 1)) { roster.peer(true, true, other, other, me.ms); if (n < 5) return false; roster.pick(goal, me.ms); if (roster.want() == goal) { partyRuns_++; partyAt_ = seq_; } }
+        else if (roster.me() != goal || !roster.steady()) toward_ = seq_;
+        else if (seq_ - toward_ >= 50) {                   // he stays
+            log("PARTY play: %s after %.1f s, %s", Roster::name(goal), double(n - 50) / 10, roster.way()); if (goal == Roster::Gladio) log("SHOT party-play");
+            partyRuns_++; partyAt_ = seq_; if (partyRuns_ == 4) { partyRuns_ = partyAt_ = 0; log("PARTY play: ok"); test_.did(true, seq_); } return false;
+        }
+        if (failed) { log("PARTY play: %s was not taken, FAILED", Roster::name(goal)); partyRuns_ = partyAt_ = 0; test_.did(false, seq_); }
+        return false;
     }
     // Gladiolus follows commands again after he came back.
     bool walkTest(const Pose& me, const Pose& replica, const float* prior, float d[3]) {
         const int n = seq_ - partyAt_;
         if (!partyAt_) { partyAt_ = seq_; std::memcpy(anchor_, replica.a, 12); }
         roster.peer(true, true, Roster::Gladio, Roster::Gladio, me.ms);
-        if (!partyRuns_) { if (roster.lane() == Roster::Gladio && partyAt_ && n >= 20) { partyRuns_ = 1; partyAt_ = seq_; std::memcpy(anchor_, replica.a, 12); demo_.newCompanion(); } else if (partyAt_ && n > 100) { log("PARTY walk: Gladiolus was not taken, FAILED"); partyRuns_ = partyAt_ = 0; test_.walked(false, seq_); } return false; }
+        if (!partyRuns_) { if (roster.lane() == Roster::Gladio && partyAt_ && n >= 20) { partyRuns_ = 1; partyAt_ = seq_; std::memcpy(anchor_, replica.a, 12); demo_.newCompanion(); } else if (partyAt_ && n > 100) { log("PARTY walk: Gladiolus was not taken, FAILED"); partyRuns_ = partyAt_ = 0; test_.did(false, seq_); } return false; }
         const float x = anchor_[0] - me.a[0], z = anchor_[2] - me.a[2], r = std::sqrt(x * x + z * z), far_ = std::fmin(1.2f, 0.12f * float(n)), ux = r > .1f ? x / r : 1, uz = r > .1f ? z / r : 0;
         if (n >= 25) {
             const float gone = (replica.a[0] - anchor_[0]) * ux + (replica.a[2] - anchor_[2]) * uz; const bool ok = gone > .8f && gone < 1.8f;
-            log("PARTY walk: Gladiolus went %.2f of 1.20, %s", gone, ok ? "ok" : "FAILED"); partyRuns_ = partyAt_ = 0; test_.walked(ok, seq_); return false;
+            log("PARTY walk: Gladiolus went %.2f of 1.20, %s", gone, ok ? "ok" : "FAILED"); partyRuns_ = partyAt_ = 0; test_.did(ok, seq_); return false;
         }
         Pose peer = replica; std::memcpy(peer.a, anchor_, 12); peer.a[0] += ux * far_; peer.a[2] += uz * far_;
         demo_.receive(peer, me.ms, n == 0);

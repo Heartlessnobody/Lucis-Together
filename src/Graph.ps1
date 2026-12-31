@@ -460,10 +460,32 @@ $goParty=@(foreach($spot in @('actorIgnisPin_','0 0 -1'),@('actorPromptoPin_','0
 # The even numbers, one lower, do the same but also release a party override, as most of the
 # story's own uses do. The DLL tries them when the first way did not bring somebody back.
 $bank=@('0" type="enum">SAVE_PLAYER_NOCTIS','1" type="enum">SAVE_PLAYER_GLADIOLUS','3" type="enum">SAVE_PLAYER_PROMPTO','2" type="enum">SAVE_PLAYER_IGNIS')
+# Whoever had no body before comes back about 150 units away, as a live test showed, and then
+# walks for more than a minute. So he is placed beside the player as soon as he is there: three
+# tries, and only the first one that finds him moves him. The mark is made before the change.
+$beside=@(foreach($k in 1,2,3){
+  $wasHere=New-Branch $inParty[$k] resultPin_
+  $isNew=New-ControlGate $true
+  Connect-Pins $wasHere false_ $isNew open_
+  $may=New-Guard $k
+  $where=New-VectorSlot
+  $offset=New-ConstVector @{1='1.6';2='-0.8';3='-0.8'}[$k] 0 @{1='0';2='1.4';3='-1.4'}[$k]
+  $aside=New-VectorWrite (New-SumVector $local vector_ $offset out_) outputPin_ $where
+  $bring=New-TestNode $stock.type $placeProps
+  Connect-Pins $may.go false_ $isNew activateAndClose_
+  Connect-Pins $isNew out_ $aside in_
+  Connect-Pins $aside out_ $bring in_
+  Connect-Pins $party $members[$k] $bring actor_
+  Connect-Pins $where get_ $bring position_
+  Connect-Pins (New-ActorVector 'value="9" type="enum">ROTATION_DEGREE' $party $members[$k]) vector_ $bring rotation_
+  @{mark=$wasHere;may=$may;isNew=$isNew;bring=$bring}
+})
+$soon=@(foreach($seconds in '0.5','1.5','3'){$d=New-Delay $seconds;foreach($b in $beside){Connect-Pins $d out_ $b.may.enter in_};$d})
 $sets=@(foreach($m in 1,3,5,7,9,11,13,15){foreach($release in 0,1){
   $setBattle=New-TestNode 'Black.Sequence.Actor.SequenceActionGetBattleMode' ($isolated+'<updateStatusFlag_ type="bool">True</updateStatusFlag_><changeActivate_ type="bool">True</changeActivate_>')
   $setFighting=New-Branch $setBattle bool_
   $setStill=New-TestNode 'Black.Sequence.Control.GameFlag.SequenceActionControlIfGameFlagFixId' '<label_ type="Fixid" fixid="17190020">PLAYER_CHANGE_CHANGING</label_><value_ type="int">0</value_><operater_ value="0" type="enum">EQUAL</operater_>'
+  foreach($b in $beside){Connect-Pins $setBattle out_ $b.mark in_}
   Connect-Pins $setBattle out_ $setFighting in_
   Connect-Pins $setFighting false_ $setStill in_
   $from=$setStill;$pin='true_'
@@ -480,6 +502,7 @@ $sets=@(foreach($m in 1,3,5,7,9,11,13,15){foreach($release in 0,1){
   }
   $change=New-TestNode 'Black.Sequence.Actor.SequenceActionChangeParty' ($isolated+'<isUseRayCheck_ type="bool">False</isUseRayCheck_><UpperExtentOffset type="float">2</UpperExtentOffset><LowerExtentOffset type="float">3</LowerExtentOffset><isSpecifyParty_ type="bool">True</isSpecifyParty_>'+$places+'<isSpecifyGuestParty_ type="bool">False</isSpecifyGuestParty_><partySaveBankNumber5_ value="0" type="enum">SAVE_PLAYER_NOCTIS</partySaveBankNumber5_><isNeedSetUserControlActor_ type="bool">False</isNeedSetUserControlActor_><drawMenu_ type="bool">False</drawMenu_><toReleasePartyOverride_ type="bool">'+[bool]$release+'</toReleasePartyOverride_><joinToBattle_ type="bool">False</joinToBattle_><noRefreshParty_ type="bool">False</noRefreshParty_>')
   Connect-Pins $from $pin $change in_
+  foreach($d in $soon){Connect-Pins $from $pin $d in_}
   @{mask=$m;cmp=(New-CommandComparison (999940+$m-$release));enter=$setBattle;from=$from;pin=$pin;change=$change}
 }})
 # 999956 plus a companion's number takes the body away, as the story does after it has taken
@@ -735,6 +758,9 @@ foreach($set in $sets){
   if($names[0] -ne 'SAVE_PLAYER_NOCTIS' -or @($names -ne 'SAVE_PLAYER_NONE').Count -ne [Convert]::ToString($set.mask,2).Replace('0','').Length){throw 'Wrong party'}
 }
 foreach($k in 0..3){Assert-Links $list "member$((0,1,3,2)[$k])ExistPin_" @($listings[$k])}
+foreach($b in $beside){
+  Assert-Links $b.isNew activateAndClose_ @($b.may.go)
+}
 foreach($one in $gone){
   Assert-Links $one.delete in_ @($one.check)
   Assert-Links $one.delete actor_ @($one.body)

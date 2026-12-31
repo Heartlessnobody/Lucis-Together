@@ -188,7 +188,7 @@ class Sim:
             who = [slots[e.get('value'), e.text] for e in (self.nodes[i].find('partySaveBankNumber%d_' % n) for n in range(1, 5))]; who = [w for w in who if w is not None]
             assert who[0] == 0 and self.player in who, 'nobody left to play'
             self.log.append((self.now, 'party', tuple(sorted(who)))); self.releases = self.text(i, 'toReleasePartyOverride_') == 'True'; self.listed = set(who)
-            if self.creates: self.party = {**{w: [90. + w, 73., 190.] for w in who}, **self.party} # the bodies of the others stay, as in FFXV
+            if self.creates: self.party = {**{w: [250. + w, 80., 190.] for w in who}, **self.party} # the bodies of the others stay, as in FFXV
         elif k == 'SequenceActionCheckParty':
             assert pin == 'inPin_'
             if not self.answers: return
@@ -326,6 +326,9 @@ def main(path):
     s.send(0, 999941); s.step()
     for who in (1, 2, 3): s.send(0, 999956 + who); s.step(); s.run(.3); assert s.status()[0] == [0, *range(who + 1, 4)] and s.list == [0]
     s.send(0, 999955); s.step(); s.run(.3); assert s.status()[0] == s.list == stay
+    s.run(3.5); near = lambda w: abs(s.party[w][0] - s.party[0][0]) < 2 and abs(s.party[w][2] - s.party[0][2]) < 2 and s.party[w][1] == s.party[0][1]
+    placed = [x[1] for x in s.since(t) if x[0] == 'place']; assert sorted(placed) == [1, 2, 3] and all(near(w) for w in (1, 2, 3)), 'whoever comes back is not beside the player'
+    s.party[2] = [300., 73., 200.]; s.send(0, 999953); s.step(); s.send(0, 999955); s.step(); s.run(4); assert s.party[2][0] == 300., 'moved somebody who was already standing there'
     s.answers = False; s.run(.3); s.status(); assert s.list == []; a = s.tagged(POS)[0]; s.run(.1); assert s.tagged(POS)[0] != a, 'no answer about the party stops the loop'; s.answers = True; s.run(.3)
     s.send(.3, 7); s.step(); assert s.held == {1}, 'the companion does not follow after he came back'
     s.send(0, 999906); s.step(); s.run(2); assert s.status()[1] == 1; t = s.now
@@ -333,7 +336,7 @@ def main(path):
     s.battle = True; s.send(0, 999943); s.step(); s.battle = False; s.changing = True; s.send(0, 999943); s.step(); s.changing = False
     assert not [x for x in s.since(t) if x[0] == 'party']; s.send(0, 999943); s.step(); s.run(.3); s.status(); assert s.list == [0, 1]
     t = s.now; s.battle = True; s.send(0, 999958); s.step(); s.battle = False; s.run(.2); assert not [x for x in s.since(t) if x[0] == 'delete']
-    print('PASS the party list can be emptied and filled, bodies leave only after that, never in battle, during a switch or without the character being played')
+    print('PASS the party list can be emptied and filled, bodies leave only after that, whoever comes back stands beside the player, never in battle, during a switch or without the character being played')
     s = Sim(path); s.run(5.05); s.send(0, 999950); s.step(); s.send(0, 999919); s.step(); s.send(0, 999924); s.step(); a = s.tagged(POS)[0]; s.run(.1); assert s.tagged(POS)[0] != a and s.status() == ([0, 1, 2, 3], 0, 1)
     print('PASS unknown commands do not stop the loop')
 if __name__ == '__main__': main(sys.argv[1])

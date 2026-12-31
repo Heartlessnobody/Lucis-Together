@@ -165,7 +165,7 @@ static int parties() {
     unsigned have = 1, here = 15; bool bodies = true; int leaves = 0, other = 0, me = 0; bool battle = false, together = true; int64_t t = 1000; Party p; int asks = 0; bool obeys = true; unsigned last = 0;
     const auto run = [&](int n) { asks = 0; for (int i = 0; i < n; i++) { t += 100; const float y = p.tick({have, here, me, battle, true, together}, t); if (y != 0) { if (!Party::command(y)) return false; p.sent(y, t); if (y > Party::Leave) { here &= ~(1u << int(y - Party::Leave)); leaves++; continue; } asks++; last = unsigned(y - Party::Set) | 1; if (y == Party::Set + float(last - 1)) other++; if (obeys) have = last; if (bodies) here |= have; } } return true; };
     CHECK(run(40) && !asks); battle = true; CHECK(run(100) && !asks); battle = false; together = false; CHECK(run(100) && !asks && !p.finish()); together = true; // too soon, in battle, alone
-    p = Party{}; CHECK(run(60) && asks == 1 && last == 3 && have == 3 && p.returned() == 1 && p.returned() == -1 && p.note(t)); CHECK(run(500) && !asks);
+    p = Party{}; CHECK(run(60) && asks == 1 && have == 3 && p.returned(t) == -1); CHECK(run(30) && last == 3 && p.returned(t) == 1 && p.returned(t) == -1 && p.note(t)); CHECK(run(500) && !asks);
     p.players(3, 2); CHECK(run(60) && asks == 1 && last == 15); p.players(2, 2); CHECK(run(60) && !asks);                // the players took other characters
     p.players(0, 1); have = 3; p.found(); CHECK(run(1) && !p.finish()); p = Party{}; have = 1; CHECK(run(60) && have == 3);
     p.found(); CHECK(p.pending()); CHECK(p.finish() && run(10) && last == 1 && have == 1 && !p.finish());               // only a menu: the story's party is put back at the end
@@ -176,9 +176,9 @@ static int parties() {
     p.found(); CHECK(run(60) && asks == 1 && have == 3); me = 1; CHECK(p.finish() && run(5) && !asks && have == 3 && !p.finish()); // never without the character being played
     me = 0; obeys = false; p = Party{}; have = 1; CHECK(run(2000) && asks == 3); CHECK(Party::command(Party::Set) && Party::command(Party::Leave + 3) && !Party::command(Party::Leave) && !Party::command(Travel::Guard) && other > 0);
     // The party and the bodies are two things. A list with him in it is not enough, and a body without him in it is not either.
-    obeys = true; p = Party{}; have = 1; here = 1; leaves = 0; CHECK(run(60) && asks == 1 && have == 3 && here == 3 && p.returned() == 1); CHECK(p.finish() && run(10) && have == 1 && here == 1 && leaves == 1 && !p.finish()); // he came, and goes with the session
+    obeys = true; p = Party{}; have = 1; here = 1; leaves = 0; CHECK(run(90) && asks == 1 && have == 3 && here == 3 && p.returned(t) == 1); CHECK(p.finish() && run(10) && have == 1 && here == 1 && leaves == 1 && !p.finish()); // he came, and goes with the session
     p = Party{}; have = 3; here = 1; CHECK(run(60) && asks == 1 && here == 3);                                           // in the party, but nowhere to be seen
-    p = Party{}; have = 1; here = 1; bodies = false; other = 0; CHECK(run(60) && asks == 1 && have == 3 && p.returned() == -1); CHECK(run(120) && other == 1); bodies = true; CHECK(run(200) && here == 3 && p.returned() == 1); // the other way next
+    p = Party{}; have = 1; here = 1; bodies = false; other = 0; CHECK(run(60) && asks == 1 && have == 3 && p.returned(t) == -1); CHECK(run(120) && other == 1); bodies = true; CHECK(run(200) && here == 3 && p.returned(t) == 1); // the other way next
     p = Party{}; have = 0; CHECK(run(200) && !asks); have = 1; CHECK(run(60) && asks == 1);                             // no answer yet
     p = Party{}; have = 1; here = 1; CHECK(run(60) && here == 3); me = 1; CHECK(p.finish() && run(10) && here == 3 && leaves == 1); me = 0; // never the character being played
     return 0;
