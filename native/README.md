@@ -2,13 +2,13 @@
 
 `dinput8.dll` replaces the separate `LucisTogether.exe`. FFXV loads it from the game folder, and it talks to the Flagrum mod from inside the game process. It works with the 1.9.1 mod, and with mod 2.0 either player can control any of the four characters.
 
-Tested in the real game (Steam build 6575095) with a scripted second player on the same PC: hosting, joining, the lobby, walking, turning and jumping. Still open: two real PCs, and a clear look at turns on the joining side, and everything that needs mod 2.0. Character swapping has only run in the stand-in game.
+Tested in the real game (Steam build 6575095) with a scripted second player on the same PC: hosting, joining, the lobby, walking, turning and jumping. With mod 2.0 and no second player, all four characters could be played, all 12 companion pairs followed commands, and a companion walked and was placed up to 100 units away. Still open: two real PCs, turns on the joining side, and a player who swapped character stops responding outside the Hammerhead outpost.
 
 ## Install and remove
 
 1. Close FFXV. Enable the 1.9.1 mod or mod 2.0 in Flagrum, not both. Do not run `LucisTogether.exe`.
 2. Copy `dinput8.dll` into the folder that holds `ffxv_s.exe`. If another `dinput8.dll` is already there, stop: it belongs to a different mod.
-3. Launch the game as usual, in windowed or borderless mode, and load a spare save with Noctis and Gladio. The co-op menu opens over the game. **F8** or the tray icon opens it again.
+3. Launch the game as usual, in windowed or borderless mode, and load a spare save with Noctis and Gladio. The co-op menu opens over the game. **F10** or the tray icon opens it again.
 4. Enter your name if you like. One player chooses **Host a session**, then **Copy invite**, and sends it privately. The other copies it and chooses **Join a friend**. If Windows Firewall asks about FFXV on the host, allow it on private networks only.
 
 To remove it, close the game and delete `dinput8.dll` and the `LucisTogether*` files beside it. The file has that name because Windows looks in the game folder first when FFXV asks for DirectInput. The DLL passes the game's request on to Windows' own copy.
@@ -33,17 +33,26 @@ To remove it, close the game and delete `dinput8.dll` and the `LucisTogether*` f
 - Party members nobody plays stay with each PC's own game AI. They can stand in different places on the two screens.
 - The desktop overlay needs the 1.9.1 mod. A player with the DLL and the 1.9.1 mod can link with one on 2.0, but cannot swap.
 
-The mod reports the party, the player and the companion in a status vector (tag 6817421), and the companion's rotation in another (tag 6917421). Three groups of inbox commands ask for a character (999900 plus the game's player number), change to one directly (999905 plus it) or pick the companion (999910 plus it). The DLL asks first, tries the direct change after 4 seconds, and remembers which one worked.
+The mod reports the party, the player and the companion in a status vector (tag 6817421), and the companion's rotation in another (tag 6917421). Three groups of inbox commands ask for a character (999900 plus the game's player number), change to one directly (999905 plus it) or pick the companion (999910 plus it). The DLL changes directly first, because FFXV ignored the request in the live test. If one way fails, it tries the other and remembers which one worked.
+
+## Inside the game's own menus (needs the co-op menu mod)
+
+A second Flagrum mod, still in testing, changes the scripts of the main menu, map, quest list, map photos and Esc menu. With it:
+
+- A **Co-op** entry appears under the last entry of the main menu and the Esc menu while their first page shows. Click it or press **F10**. The game's own cursor cannot reach it, because the DLL draws it over the menu.
+- The game keeps running behind those menus from the first contact with the friend until the session ends. Otherwise they pause it as usual.
+
+The scripts write a tagged vector while a menu is open and only read a second one that says whether a session runs. `src/menus.h` finds both with the same kind of scan as below. It scans up to six times in the first five minutes, again when a session starts, and stops once it has seen a menu open. The only thing it writes is the x of that second vector, 0 or 1. Without the mod it finds nothing and writes nothing. It is off unless `Menus=1`.
 
 ## How it reaches the script
 
 The desktop overlay already proved, in game, that the 1.9.1 graph's tagged vectors can be found in memory, read, and answered through the one-shot inbox. The DLL does the same from inside, so no named-variable (`LabeledVariableManager`) binding, engine hook or Drautos change is needed.
 
 - It looks only in private read/write memory, skips thread stacks, and ignores compiled templates because their phase never changes.
-- The only thing it writes is the inbox vector, with a 16-byte compare-and-swap that fails if the game touched the slot first. An unaligned slot falls back to check-then-write.
+- The only thing it writes here is the inbox vector, with a 16-byte compare-and-swap that fails if the game touched the slot first. An unaligned slot falls back to check-then-write.
 - Memory the game frees mid-read is reported as a miss instead of crashing.
 - It opens no process handles, hooks no functions and patches no code.
-- F8 is a normal Windows hotkey, registered only while the game is in front. The DLL reads no other keys outside its own lobby. It reads the controller while the game is in front.
+- F10 is a normal Windows hotkey, registered only while the game is in front. The DLL reads no other keys outside its own lobby. It reads the controller while the game is in front.
 - It speaks LT19, so a DLL player and an overlay player can link. Movement and connection rules match `src/PartyLink.cs`, including the fixes from pull request 1.
 
 ## Routes compared
@@ -82,9 +91,11 @@ SecondCopy=0          ; 1 allows two games on one PC and offers 127.0.0.1
 Name=                 ; the name your friend sees, saved by the lobby
 Character=            ; mod 2.0: start as noctis, gladio, ignis or prompto
 Controller=1          ; 0 ignores the controller
+Menus=0               ; 1 links the co-op menu mod, still in testing
+Key=F10               ; the key that opens the co-op menu, F1 to F12. The game's defaults leave F2, F3 and F9 to F12 free, and Steam uses F12
 Jumps=1               ; 0 stops the companion from copying jumps
 Turns=1               ; 0 stops the companion from copying turns on the spot
-Trace=0               ; 1 logs every update and tries to read which way the companion faces
+Trace=0               ; 1 logs every update, with the way the companion faces if the mod is 2.0
 ```
 
 - `probe` makes 100 round trips with no movement and no network.
@@ -100,16 +111,14 @@ Trace=0               ; 1 logs every update and tries to read which way the comp
 
 ## Player package
 
-`python3 package.py <1.9.1 .fmod> <output .zip>` packs the built DLL, the mod and [PLAYER.txt](PLAYER.txt). It checks that the mod is the released 1.9.1 file.
+`python3 package.py <2.0 .fmod> <output .zip>` packs the built DLL, the mod and [PLAYER.txt](PLAYER.txt). It checks that the mod is the exact file tested with this DLL.
 
 ## Build and test
 
 `./build.sh` needs mingw-w64. `python3 tests/run.py` needs wine, mono, mcs, Xvfb, openbox, xdotool and ImageMagick. The tests run the DLL in a stand-in `ffxv_s.exe` that follows the graph's data protocol. It has no AI, collision, animation or engine timing.
 
-The lobby test uses a real mouse and keyboard path on two virtual screens. `python3 tests/run.py lobby` runs only that test. The other parts are `unit`, `singles`, `linked` and `picker`.
+The lobby test uses a real mouse and keyboard path on two virtual screens. `python3 tests/run.py lobby` runs the unit checks and that test only, and `menus` does the same for the entry in the game's menus. The other parts are `unit`, `singles`, `linked` and `picker`. Run them one at a time, because they share a network port. `preview.exe` draws every lobby and panel state, and GitHub keeps the pictures it makes on Windows. GitHub builds the DLL on every push, scans it with Defender and runs the probe on Windows.
 
 `../tests/GraphSim.py graph.xml` runs the nodes of the built mod script outside the game, for every pair of player and companion. It shows the wiring is right, not how FFXV reacts.
-
-`preview.exe` draws every lobby and panel state, and GitHub keeps the pictures it makes on Windows. GitHub builds the DLL on every push, scans it with Defender and runs the probe on Windows.
 
 `LiveTest.ps1` installs, reads and removes the DLL for a real check.
