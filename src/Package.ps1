@@ -29,6 +29,12 @@ $archive.RelativePath='level\world\worldshare\worldshare_buddy.earc'
 $archive.Type='Change'
 $archive.Flags=$a.Header.Flags
 $archive.Instructions.Add($instruction)
+# The shared fight's enemy (src/Combat.ps1). Listing its package here, as this archive
+# does for its own on-demand characters, lets the script load it when a fight starts.
+$enemy=New-Object "$mm.Instructions.AddReferenceBuildInstruction"
+$enemy.Uri='data://character/es/es00/entry/es00_000_1sword.ebex@'
+$enemy.Flags=[Flagrum.Abstractions.Archive.EbonyArchiveFileFlags]::Reference
+$archive.Instructions.Add($enemy)
 }finally{$a.Dispose()}
 $meta=New-Object "$mm.Mod.FlagrumModMetadata"
 $meta.Guid='29ae83bf-9b10-4440-b90f-58319aaab051'
@@ -70,12 +76,13 @@ try{
 $test.Read($path,[ReadOnlyFactory]::new())
 $m=$test.Mods[0]
 $i=$m.Metadata.Archives[0].Instructions[0]
-if($m.Metadata.Guid -ne $meta.Guid -or $m.Metadata.Archives[0].RelativePath -ne $archive.RelativePath -or $i.Uri -ne $uri -or $m.FileTable.Count -ne 1){throw 'Metadata mismatch'}
+$e=$m.Metadata.Archives[0].Instructions[1]
+if($m.Metadata.Guid -ne $meta.Guid -or $m.Metadata.Archives[0].RelativePath -ne $archive.RelativePath -or $i.Uri -ne $uri -or $m.FileTable.Count -ne 1 -or $e.GetType().Name -ne 'AddReferenceBuildInstruction' -or $e.Uri -ne $enemy.Uri -or $e.Flags -ne $enemy.Flags){throw 'Metadata mismatch'}
 $m.Unpack($i,"$pwd/work/check-native.ffg")
 $verify=New-Object "Flagrum.Application.Features.ModManager.Mod.FmodFragment"
 $verify.Read("$pwd/work/check-native.ffg")
 if(![Linq.Enumerable]::SequenceEqual[byte]($bytes,$verify.GetReadableData())){throw 'Payload mismatch'}
-"PASS Flagrum FMOD v$($test.Version) readback, one archive, one verified script"
+"PASS Flagrum FMOD v$($test.Version) readback, one archive, one verified script, one enemy package"
 }finally{$test.Dispose()}
 
 $build=[ordered]@{

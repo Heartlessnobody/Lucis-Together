@@ -10,12 +10,13 @@
 namespace lt {
 inline volatile bool stickHeld, heldKey; // the left stick is pushed; HeldKey=1 in the settings
 enum class State { Off, Searching, NoScript, Stopped, EndBattle, Switching, Waiting, Lost, Checking,
-                   Apart, CatchingUp, Blocked, MyBattle, FriendBattle, FriendAway, Holding, Linked, Count };
+                   Apart, CatchingUp, Blocked, MyBattle, FriendBattle, FriendAway, Holding, Linked, Fight, Count };
 enum class Tone { Calm, Good, Busy, Problem };
 
 struct View {
     State state = State::Off;
     bool join = false, gladio = false; // gladio: the script has made the switch and cannot go back until a restart
+    bool fighting = false;             // the shared enemy stands in both games. note has the score
     bool live = false;                 // packets are arriving, so the numbers below are fresh
     bool placed = true;                // the friend has sent a real position
     float metres = 0, climb = 0;       // ground distance and height to the friend. One game unit is one metre: gravity is 9.8
@@ -52,7 +53,7 @@ inline void distanceText(const View& v, char* out, size_t size) {
 
 inline Tone tone(State s) {
     switch (s) {
-    case State::Linked: return Tone::Good;
+    case State::Linked: case State::Fight: return Tone::Good;
     case State::NoScript: case State::Lost: return Tone::Problem;
     case State::Holding: case State::Blocked: case State::Searching: case State::Stopped: case State::Switching: case State::EndBattle: return Tone::Busy;
     default: return Tone::Calm;
@@ -78,6 +79,7 @@ inline void headline(const View& v, char* out, size_t size) {
     case State::FriendAway: snprintf(out, size, "%s is in a menu", who); break;
     case State::Holding: snprintf(out, size, "Weak connection"); break;
     case State::Linked: snprintf(out, size, "Together with %s", v.friendName[0] ? who : "your friend"); break;
+    case State::Fight: snprintf(out, size, v.fighting ? "Fighting together" : "Shared fight"); break;
     default: snprintf(out, size, "Play together");
     }
 }
@@ -104,6 +106,7 @@ inline const char* advice(const View& v, int waited) {
     case State::MyBattle: case State::FriendBattle: return "Moving together continues after the fight.";
     case State::FriendAway: return "Or their game is loading. You stay connected.";
     case State::Holding: return "Your companion waits until the connection is steady.";
+    case State::Fight: return "You share one enemy. Hits from both of you count.";
     case State::Linked: return "You see each other move. Have fun out there.";
     default: return "One of you hosts and the other joins with an invite.";
     }

@@ -11,8 +11,11 @@ WHAT WORKS
   You can walk up to about 100 metres apart. Farther than that, the
   character that stands in for your friend goes back to being a normal
   party member until you meet again.
+  Press F9 when you stand near each other to fight one enemy together.
+  It appears in both games and shares its health and position. F9 again
+  calls it off. This part is new and barely tested.
 WHAT DOES NOT
-  Fights, enemies, quests, items and saves are not shared.
+  Other enemies, quests, items and saves are not shared.
   Party members nobody plays act on their own on each PC, so they can
   stand in different places on your two screens.
   A character you switched to may not jump. Noctis can. Hold the key

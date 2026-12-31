@@ -18,11 +18,12 @@ namespace lt {
 // Supplied by dllmain.cpp.
 bool beginSession(bool join, const char* invite, const char* name, char* error, int size);
 void endSession();
+void pressFight();   // starts the shared fight with the friend, or calls it off
 
 class Lobby {
     // Positions are those of FFXV's menus on a 1280x720 screen. Everything scales with the game's height.
     static constexpr float RowX = 64, RowY = 142, RowW = 402, RowH = 27.5f, RowStep = 31.3f, PlateY = 540;
-    enum { InviteId = 10, NameId = 12, Tick = 1, PadTick = 2, Hotkey = 1, Tray = WM_APP + 1, Draw = WM_APP + 2, MenuOpen = 20, MenuEnd = 21 };
+    enum { InviteId = 10, NameId = 12, Tick = 1, PadTick = 2, Hotkey = 1, FightKey = 2, Tray = WM_APP + 1, Draw = WM_APP + 2, MenuOpen = 20, MenuEnd = 21 };
     enum Target { None = -1, HostB, JoinB, InviteE, NameE, NetB, BackB, CopyB, EndB, Pick0, Pick3 = Pick0 + 3, NetPrev, NetNext, Yes, No, Count };
     struct Address { std::string ip; std::wstring name; };
     HINSTANCE module_{}; HWND window_{}, panel_{}, entry_{}, invite_{}, name_{}, game_{};
@@ -176,6 +177,7 @@ class Lobby {
         }
         float x = wide_ - 64; const bool p = pad_.present(); ui_.keycap(x, 690, p ? "B" : menuKeyName(), writing() ? "Done" : "Close", p); ui_.keycap(x, 690, p ? "A" : "Enter", "Select", p);
         if (focus_ == NetB && !dialog()) ui_.keycap(x, 690, "< >", "Change", false);
+        if (started_ && view_.live && menuKey != 9 && !dialog()) ui_.keycap(x, 690, "F9", "Shared fight, once this menu is closed", false);
         if (dialog()) paintDialog();
     }
     void draw() {
@@ -439,9 +441,10 @@ class Lobby {
         if (entry) { paintEntry(menus.top()); SetWindowPos(entry_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE); }
         if (entry != (IsWindowVisible(entry_) != 0)) ShowWindow(entry_, entry ? SW_SHOWNOACTIVATE : SW_HIDE);
     }
-    void key(bool on) { // the key belongs to us only while the game is in front
+    void key(bool on) { // these keys belong to us only while the game is in front
         if (on == hotkey_) return;
-        if (on) hotkey_ = RegisterHotKey(window_, Hotkey, MOD_NOREPEAT, UINT(VK_F1 + menuKey - 1)) != 0; else { UnregisterHotKey(window_, Hotkey); hotkey_ = false; }
+        if (on) { hotkey_ = RegisterHotKey(window_, Hotkey, MOD_NOREPEAT, UINT(VK_F1 + menuKey - 1)) != 0; if (hotkey_ && menuKey != 9) RegisterHotKey(window_, FightKey, MOD_NOREPEAT, VK_F9); }
+        else { UnregisterHotKey(window_, Hotkey); UnregisterHotKey(window_, FightKey); hotkey_ = false; }
     }
     void addTray() {
         tray_ = {}; tray_.cbSize = sizeof tray_; tray_.hWnd = window_; tray_.uID = 1; tray_.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
@@ -463,7 +466,7 @@ class Lobby {
         switch (m) {
         case Draw: draw(); return 0;
         case WM_TIMER: if (a == PadTick) { hold(); if (hotkey_) controller(); } else tick(); return 0; // hotkey_: the game or this menu is in front
-        case WM_HOTKEY: show(!open_); return 0;
+        case WM_HOTKEY: if (a == Hotkey) show(!open_); else if (started_ && !open_) pressFight(); return 0;
         case WM_MOUSEMOVE: { const int h = hit(GET_X_LPARAM(b), GET_Y_LPARAM(b)); if (h != None && h != focus_ && !writing()) { focus_ = h; redraw(); } return 0; }
         case WM_LBUTTONDOWN: SetFocus(window_); redraw(); return 0;
         case WM_LBUTTONUP: press(hit(GET_X_LPARAM(b), GET_Y_LPARAM(b))); return 0;
