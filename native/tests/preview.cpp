@@ -5,6 +5,7 @@
 using namespace lt;
 bool lt::beginSession(bool, const char*, const char*, char*, int) { return true; }
 void lt::endSession() {}
+void lt::pressFight() {}
 static Lobby lobby; static HWND game; static Gdiplus::Bitmap* back; static std::wstring out;
 static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
     if (m != WM_PAINT) return DefWindowProcW(w, m, a, b);

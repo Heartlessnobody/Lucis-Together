@@ -18,7 +18,7 @@ static int option(int c, char** v, const char* name, int fallback) {
     for (int i = 1; i + 1 < c; i++) if (!strcmp(v[i], name)) return atoi(v[i + 1]);
     return fallback;
 }
-static int violations;
+static int violations, lite; // lite: the plain fight script, without party health and targets
 static void violation(const char* what, Vec v) { violations++; printf("VIOLATION %s %g %g %g %g\n", what, v.x, v.y, v.z, v.w); }
 
 struct Side { // five live slots, seven with mod 2.0, separated by canaries as neighbouring node fields would be
@@ -40,6 +40,58 @@ struct Side { // five live slots, seven with mod 2.0, separated by canaries as n
             if (r >= 0 && r < count * 208 && r % 208 < 16) continue;
             if (page[i] != 0xA5) { violation("canary", {float(i), 0, 0, 0}); return; }
         }
+    }
+};
+
+// The fight loop of src/Combat.ps1, with a loading delay and an enemy that loses
+// `hits` health per update to this game's own party.
+struct Fight {
+    Side side; int phase = 0, loading = 0, dying = 0, created = 0, killed = 0, orders = 0, hits = 0, shy = 0, beats = 0, party = 1800, target = 0, drift = 0, seed = 0, ordinary = 0; Vec answer{}; float motion = 100; bool fresh = true, alive = false, battle = false, stubborn = false; double regen = 0;
+    double health = 0, most = 0, taken = 0, local = 0; float at[3]{};
+    static constexpr float State = 7121521, Place = 7221637, Spot = 7321843, Order = 7331957, Team = 7441871, Aim = 7551233, Idle = -4567123;
+    void open(int h, int m) { hits = h; most = m; side.create(0, false, lite ? 4 : 6); }
+    void remove() { beats = 0; alive = false; health = taken = 0; dying = 0; }
+    void tick(Actor& own, Actor* cast, int player, bool fighting) {
+        if (alive && health > 0) health = fmin(most, health + regen); // seen in the real game: about 5 per update
+        const Vec spot = side.get(2), in = side.get(3); const int n = int(in.y);
+        if (!fresh && (spot.w != Spot + (phase ^ 1) || in.w != Order + (phase ^ 1))) violation("fight tag", in);
+        if (!fresh && in.y != Idle) {
+            orders++;
+            if (n < 1 || n > (lite ? 12 : 14) || in.y != float(n)) violation("fight order", in);
+            const bool placed = spot.y != Idle; if (placed != (n == 1 || (n > 3 && n < 9))) violation("fight spot", spot);
+            if (n == 1 && !alive && !loading) { loading = 12; memcpy(at, &spot, 12); }
+            if (n == 2 && alive && in.x > taken) { health -= in.x - taken; taken = in.x; }
+            if (n == 3 && alive) remove();
+            if (n >= 4 && n <= 7) { // a companion, never the one the player controls
+                Actor& a = cast[n - 4];
+                if (n - 4 == player) violation("moved player", spot);
+                else { a.x = spot.x; a.y = spot.y; a.z = spot.z; }
+            }
+            if (n == 9 && alive) battle = true;
+            if (n == 12 && alive && shy == 1) shy = 0; // shy: 1 attacks once it has a target, 2 never does
+            if (n == 12 && alive) target = in.x ? int(in.x) : player + 1;
+            if (n == 13 && alive) { motion = in.x; if (in.x == 500) beats = 39; }
+            if (n == 14 && !alive) { const int k = int(in.x); if (fighting && k < ordinary) answer = {5000.f + k, 300.f + k, k + 1.f, 0}; else answer.z = -in.x - 1; }
+            if (n == 11 || (n == 10 && !stubborn)) battle = false; // the real game does not end it by itself
+            if (n == 8 && alive) memcpy(at, &spot, 12);
+        }
+        if (loading && !--loading) { alive = true; target = 1 + (player + seed) % 4; health = most; taken = 0; created++; printf("ENEMY created %.2f %.2f %.2f, player %.2f %.2f\n", at[0], at[1], at[2], own.x, own.z); }
+        if (alive && health > 0) { const double hit = fmin(hits, health); health -= hit; local += hit; }
+        if (alive && health > 0 && battle && !shy) { beats++; motion = beats % 40 > 30 || beats % 40 == 0 ? 500.f : 100.f; if (beats % 40 == 0) party -= 30; }
+        if (alive && health > 0 && drift) { // each game's own AI: towards its target, and a habit of its own
+            const Actor& to = target - 1 == player ? own : cast[target - 1]; const double x = to.x - at[0], z = to.z - at[2], far_ = hypot(x, z), a = orders + beats * .1 * (seed ? -1 : 1);
+            if (far_ > 2) { at[0] += float(.25 * x / far_); at[2] += float(.25 * z / far_); }
+            at[0] += float(.12 * sin(a)); at[2] += float(.12 * cos(a));
+            if (beats % 50 == 49) target = 1 + (target + seed) % 4;
+            FILETIME f; GetSystemTimeAsFileTime(&f); printf("FOE %lld %.2f %.2f %d\n", ((int64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime) / 10000, at[0], at[2], target);
+        }
+        if (alive && health <= 0) { health = 0; if (!dying++) { killed++; puts("ENEMY killed"); } else if (dying > 10) remove(); }
+        side.put(0, {float(health), alive ? float(most) : 0, float(taken), State + phase});
+        side.put(1, {alive ? at[0] : 0, alive ? at[1] : 0, alive ? at[2] : 0, Place + phase});
+        side.put(2, {0, Idle, 0, Spot + phase}); side.put(3, {0, Idle, 0, Order + phase});
+        if (!lite) side.put(4, {alive ? 700.f : 0, alive ? float(party) : 0, alive ? 1.f : 0, Team + phase});
+        if (!lite) side.put(5, alive ? Vec{float(target), 0, motion, Aim + phase} : Vec{answer.x, answer.y, answer.z, Aim + phase});
+        phase ^= 1; fresh = false;
     }
 };
 
@@ -89,7 +141,7 @@ static DWORD WINAPI menuThread(void* opens) { // each menu: closed, first page, 
 }
 
 int main(int c, char** v) {
-    stealAt = option(c, v, "--steal", 0);
+    lite = option(c, v, "--lite", 0); stealAt = option(c, v, "--steal", 0);
     if (const int h = option(c, v, "--window", 0)) CreateThread(nullptr, 0, windowThread, reinterpret_cast<void*>(INT_PTR(h)), 0, nullptr);
     setvbuf(stdout, nullptr, _IONBF, 0);
     static const GUID anyId{};
@@ -119,7 +171,7 @@ int main(int c, char** v) {
 
     // --mod2: the four-lane script of mod 2.0. Members in the game's order.
     const bool mod2 = option(c, v, "--mod2", 0) != 0, requests = option(c, v, "--requests", 1) != 0, directs = option(c, v, "--direct", 1) != 0, events = option(c, v, "--events", 1) != 0, parties = option(c, v, "--parties", 1) != 0;
-    const int features = option(c, v, "--features", 187), stuck = option(c, v, "--stuck", 0), out = option(c, v, "--out", 0); // out: the second from which Gladio walks out
+    const int features = option(c, v, "--features", 191), stuck = option(c, v, "--stuck", 0), out = option(c, v, "--out", 0); // out: the second from which Gladio walks out
     const bool live = option(c, v, "--live", 0) != 0; int backAt = -1, backTo = 0; // live: as recorded with alpha 5. The game's switch takes 0.4 s and is undone 1.4 s later, and the full change does nothing
     int away = 0; // a party change takes everyone away for a moment
     bool whole = true; int undo = option(c, v, "--undo", 0); // stuck: past this x, a character taken directly stops answering
@@ -128,6 +180,7 @@ int main(int c, char** v) {
     Actor cast[4] = {{100, 73, 200, 37}, {102, 73, 200, 0}, {101, 73, 202, 0}, {99, 73, 202, 0}};
     Actor &noctis = cast[0], &gladio = cast[1];
     bool joined = false; Side side; side.create(6517421, misalign, mod2 ? 7 : 5);
+    Fight fight; if (const int hits = option(c, v, "--hits", 0)) fight.open(hits, option(c, v, "--health", 1000)); fight.regen = option(c, v, "--regen", 0); fight.stubborn = option(c, v, "--stubborn", 0); fight.shy = option(c, v, "--shy", 0); fight.drift = option(c, v, "--drift", 0); fight.seed = option(c, v, "--seed", 0); fight.ordinary = option(c, v, "--ordinary", 0);
     bool fresh = true; int phase = 0, ticks = 0, commands = 0, challenges = 0, placed = 0, switchAt = -1, reloadAt = reload * 10; const int leave = option(c, v, "--leave", 0) * 10; // load the save again this often, and walk out of the outpost
     float moveX = 0, moveY = 0, moveZ = 0, lastX = 0, lastZ = 0; double moved = 0; int gliding = 0;
     for (int n = 0; n < seconds * 10; n++) {
@@ -143,7 +196,7 @@ int main(int c, char** v) {
         else if (undo > 1 && n >= undo) { undo = 0; player = 0; printf("PUT BACK\n"); }
         if (n == backAt) { player = backTo; printf("PUT BACK\n"); }
         if (n && n == option(c, v, "--stall", 0) * 10) { printf("STALL\n"); Sleep(DWORD(option(c, v, "--blip", option(c, v, "--for", 6) * 1000))); printf("GO\n"); } // a menu stops the script
-        const bool fighting = battle && n >= battle * 10 && n < battle * 10 + 20;
+        const bool fighting = fight.battle || (battle && n >= battle * 10 && n < battle * 10 + 20);
         const Vec in = side.get(4);
         if (!fresh && (in.w != 7543381.f + (phase ^ 1) || !((mod2 && in.y > 1000000 && in.y <= 1040000) || in.x * in.x + in.z * in.z <= 0.8111f))) violation("inbox", in);
         side.put(0, {float(puppet.x), float(puppet.y), float(puppet.z), 6317421.f + phase});
@@ -202,7 +255,7 @@ int main(int c, char** v) {
         printf("T %lld %d %.4f %.4f %.4f %.2f %.4f %.4f %.4f %.2f %d %d\n", ((int64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime) / 10000,
                joined, own.x, own.y, own.z, own.yaw, puppet.x, puppet.y, puppet.z, puppet.yaw, mod2 ? player : joined, mod2 ? lane : !joined);
         for (int frame = 0; frame < 6; frame++) { // ~60 fps
-            Sleep(16); 
+            Sleep(16); if (frame == 3 && fight.side.page) fight.tick(own, cast, mod2 ? player : joined, fighting);
             if (!wall || puppet.x + moveX / 6 < wall || puppet.x >= wall) puppet.x += moveX / 6;
             puppet.y += moveY / 6; puppet.z += moveZ / 6;
             moved += sqrt(moveX * moveX + moveZ * moveZ) / 6;
@@ -218,7 +271,7 @@ int main(int c, char** v) {
         phase ^= 1; if (lane != nextLane) gliding = 0; lane = nextLane;
         if (changeAt >= 0 && n >= changeAt) { player = changeTo; changeAt = -1; printf("PLAYING %d\n", player); }
     }
-    side.check();
+    side.check(); if (fight.side.page) { fight.side.check(); printf("FIGHT created=%d killed=%d orders=%d local=%.0f alive=%d\n", fight.created, fight.killed, fight.orders, fight.local, fight.alive); }
     for (auto& t : templates) t.check();
     for (auto& t : templates) for (int i = 0; i < 5; i++) if (t.get(i).w != (i == 1 ? t.tag : marks[i]) || t.get(i).x != 0) violation("template", t.get(i));
     if (menuPage && (menuPage[80].x != 5 || menuPage[64].x != 0 || menuPage[72].x != 0)) violation("menu data", menuPage[80]);

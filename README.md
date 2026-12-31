@@ -18,7 +18,7 @@ Two-player co-op for **Final Fantasy XV Windows Edition** on Steam. Each of you 
 
 ## What doesn't yet
 
-- Fights, enemies, quests, items and saves are not shared. Each game keeps its own.
+- Only the test enemy you call with **F9** (from alpha 8) is shared. Other fights, enemies, quests, items and saves are separate in each game.
 - Characters other than Noctis may not jump.
 - Party members nobody plays can stand in different places on your two screens.
 - Two real PCs have only been tested on one home network. ZeroTier and Tailscale are untested.
@@ -85,7 +85,7 @@ The goal is a world that is fully synced to the host. The [to-do list](TODO.md) 
 | Walking around together | In alpha 7 |
 | Switching characters | In alpha 7 |
 | Test on two real PCs | Passed with alpha 7 |
-| Fighting one enemy together | In development, [pull request 7](https://github.com/Heartlessnobody/Lucis-Together/pull/7) |
+| Fighting one enemy together | Passed on two PCs, comes with alpha 8 |
 | Joining from the main menu, in the host's world | In development, [pull request 15](https://github.com/Heartlessnobody/Lucis-Together/pull/15) |
 | Time of day and death handling | Planned |
 | Playing the story together | In development, [pull request 16](https://github.com/Heartlessnobody/Lucis-Together/pull/16) |

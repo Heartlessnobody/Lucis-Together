@@ -246,9 +246,9 @@ $echo=New-VectorSlot
 
 # Status vector, tag 6817421. X: feature bits. Y: party members present, one bit
 # each. Z: the controlled member's bit, plus 16 * (1 + the companion's number).
-# Feature bits: 1 = place command, 2 = character swap, 8 = the companion's rotation, tag 6917421,
-# 128 = the party change.
-$features=187
+# Feature bits: 1 = place command, 2 = character swap, 4 = shared fight, 8 = the companion's
+# rotation, tag 6917421, 128 = the party change.
+$features=191
 $status=New-VectorSlot
 $sum=New-VectorSlot
 $bits=@(foreach($k in 0..3){@{party=New-ConstVector 0 (1 -shl $k) 0;player=New-ConstVector 0 0 (1 -shl $k)}})
@@ -466,6 +466,13 @@ $s1=New-Phase 0
 $s2=New-Phase 1
 return @{a=$s1;b=$s2;puppet=$puppet;position=$position;goal=$goal;reject=$reject}
 }
+# Combat.ps1 shares this scope. It once reused the name $facing, so the lanes wrote the
+# companion's rotation to the wrong node and the DLL waited for it forever.
+$kept=@{};foreach($v in Get-Variable -Scope Script){if($v.Value -is [Xml.XmlNode] -or $v.Value -is [array] -or $v.Value -is [hashtable]){$kept[$v.Name]=$v.Value}}
+. "$PSScriptRoot/Combat.ps1"
+foreach($name in 'own','pos','rot','facing','inbox','echo','status','sum','reports','entries','takes','members','party','pc','inParty','isPlayer','local','rotation','split','delta','goal'){
+  if($kept.ContainsKey($name) -and ![object]::ReferenceEquals($kept[$name],(Get-Variable $name -ValueOnly))){throw "Combat.ps1 replaced `$$name"}
+}
 $lanes=@(foreach($k in 0..3){New-Lane $k})
 # Start with Gladio as the companion, as before.
 Connect-Pins $wait out_ $entries[1][0].alive in_
@@ -517,7 +524,7 @@ function Assert-Links($node,$pin,$targets){
 }
 
 Assert-Links $start out_ @($once)
-Assert-Links $wait out_ @($entries[1][0].alive)
+Assert-Links $wait out_ @($entries[1][0].alive,$fightA.begin)
 foreach($k in 0..3){
   $lane=$lanes[$k];$take=$takes[$k]
   Assert-Links $take.request inPin_ @($take.ask.go)
@@ -557,6 +564,20 @@ foreach($k in 0..3){
     if($phase.capture.in_.connections_.reference.relativePath -ne 'false_'){throw 'Idle leaked to motion'}
     if($phase.move.inValue_.connections_.reference.relativePath -ne $members[$k]){throw 'Wrong companion'}
   }
+}
+foreach($phase in $fightA,$fightB){Assert-Links $phase.clear out_ @($phase.end,$fightTests[0])}
+Assert-Links $fightA.begin in_ @($wait,$fightB.end)
+Assert-Links $createOnce open_ @($keepEnemy,$create,$keepSpawn)
+Assert-Links $create in_ @($spawn)
+foreach($aim in $fightAims){
+  Assert-Links $aim.aim inSet_ @($aim.here)
+  if($aim.aim.inTargets_.connections_.reference.relativePath -ne $aim.member){throw 'Wrong target'}
+}
+Assert-Links $keepTaken in_ @($setHealth,$kill)
+foreach($pull in $fightPulls){
+  Assert-Links $pull.pull in_ @($pull.played)
+  if($pull.pull.in_.connections_.reference.relativePath -ne 'false_'){throw 'A fight could move the player'}
+  if($pull.pull.actor_.connections_.reference.relativePath -ne $pull.member){throw "Wrong fighter"}
 }
 if($local.inValue_.connections_.reference.relativePath -ne 'actor_'){throw 'Wrong local actor'}
 "PASS four companion lanes, character swap, guarded idle, $($actual.Count-1155) nodes, $($edges/2) links, sibling integrity"

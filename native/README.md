@@ -53,8 +53,32 @@ The desktop overlay already proved, in game, that the 1.9.1 graph's tagged vecto
 - The only thing it writes here is the inbox vector, with a 16-byte compare-and-swap that fails if the game touched the slot first. An unaligned slot falls back to check-then-write.
 - Memory the game frees mid-read is reported as a miss instead of crashing.
 - It opens no process handles, hooks no functions and patches no code.
-- F10 is a normal Windows hotkey, registered only while the game is in front. The DLL reads no other keys outside its own lobby. It reads the controller while the game is in front.
+- F10 and F9 are normal Windows hotkeys, registered only while the game is in front. The DLL reads no other keys outside its own lobby. It reads the controller while the game is in front.
 - It speaks LT19, so a DLL player and an overlay player can link. Movement and connection rules match `src/PartyLink.cs`, including the fixes from pull request 1.
+
+## Shared fight
+
+This needs the 2.0 mod on both PCs. **F9**, on either side, puts the same enemy in both games. F9 again calls it off. Both players must be linked, outside battle and within 40 units of each other.
+
+Each game runs its own copy of the enemy, so animations and hits stay local. Health is shared: each side sends the running total of damage dealt in its own game, and the enemy's health is its maximum minus both totals. A lost, repeated or late packet does no harm. The game's own AI fights for the friend's character, which is brought back in one jump when it strays more than 10 units from where the friend stands. 
+
+The guest's enemy goes for the same party member as the host's, so both walk and attack alike. When the two are more than 1 unit apart, the guest's is moved to the host's in small steps. In two linked stand-in games with enemies that behave differently they stay about half a unit apart. Attacks do not start at exactly the same moment yet. The script can read the enemy's last motion and play one by its number, and `Mode=fight` measures whether that works as a way to start them together.
+
+Three builds after that never linked in the game. `src/Combat.ps1` had reused the name `$facing` from `src/Graph.ps1`, so the movement loop wrote the companion's rotation to a node that keeps no value, and the DLL waited for it. The build now stops when that happens, the simulator rejects such a write, and the DLL logs which values change when it cannot link.
+
+The state travels in a second signed message (`LTC2`, 124 bytes, 10 per second) on the same socket and key. Players without it reject and ignore it. The script half is `src/Combat.ps1`. The rules are in `src/fight.h`.
+
+The script starts the battle by filling the encounter gauge. It also makes a battle area with a 40 unit radius around the enemy and keeps trying to add the enemy to it. The log says how that went once the enemy is gone. The game does not end a forced battle, so the DLL asks the script to end it when the enemy is gone. In battle a companion's own AI overrides small moves, which is why it is placed instead of walked. An enemy recovers health slowly by itself, so the last hit is sent with twice its maximum health.
+
+Three live tests on one PC as Noctis passed every step up to then: the enemy appears, takes hits, follows a friend's damage, joins the battle area and can be defeated, the whole party fights, a companion can be placed during battle, and battle mode ends afterwards. But the enemy only walked up to the player and never attacked.
+
+The likely reason was how it was made. The game's own scripts make fight enemies with `SequenceActionSCActorCreate`, which gives them a team and a battle role. The mod now uses that, and the plain `SequenceActionActorCreate` only if it fails.
+
+In the next live test (one PC, alpha 6 base) the enemy attacked: six hits of 56 to 63 health on Noctis. The first came late, after the DLL had pointed the enemy at the player. Moving it in small steps worked. Telling it to go for Gladiolus did not: it kept Noctis for 5 seconds. The script now lets go of the old target first, which has not run in the game yet. If the guest's enemy still keeps its own target, the steps alone keep the copies together. A tip that pauses the game also cost up to a minute, because the DLL searched all memory again. It now watches the known values and goes on when they change. That fix has now run in the game with two PCs.
+
+On two real PCs (alpha 7 base) one shared enemy worked: it appeared at the same spot within about a second, the two copies stayed 0.5 units apart in the middle and 2.8 at most, health matched, both copies went for Noctis for most of the fight, it fell on both PCs within about 2 seconds and battle mode ended on both. A paused PC falls behind until its tip or menu is closed. In the second fight one PC was paused for 40 seconds, the copies drifted 5.1 apart and its enemy stayed at full health, and the fight was called off before it could catch up. A friend's health, the attack moments and rewards are not shared, and party members nobody plays fight separately on each PC.
+
+Only the enemy that F9 creates is shared. Ordinary enemies are separate in each game. The script can list those of the current battle (`Mode=fight` logs them), and the plan is to let the host share them and have the guest's game make copies by their character numbers. Scripted bosses need both games at the same point of the story.
 
 ## Routes compared
 
@@ -94,7 +118,7 @@ Normal play needs no settings. For tests, put `LucisTogether.ini` beside the DLL
 
 ```ini
 [LucisTogether]
-Mode=lobby            ; lobby (default), probe, demo, moves, roam, swap, leave, smooth, all, short, host, join or off
+Mode=lobby            ; lobby (default), probe, demo, moves, roam, swap, fight, leave, smooth, all, short, host, join or off
 Address=192.168.1.20  ; host mode only: this PC's private address
 Invite=               ; join mode: the host's LT9 code
 SecondCopy=0          ; 1 allows two games on one PC and offers 127.0.0.1
@@ -112,6 +136,7 @@ Trace=0               ; 1 logs every update, with the way the companion faces if
 - `probe` makes 100 round trips with no movement and no network.
 - `demo` walks Gladio around a small circle for a minute, with no network.
 - `moves` makes Gladio turn, walk and jump, then logs the result of each step. It needs no network and no second player.
+- `fight` creates one enemy, acts as a second player who hits it, and logs a PASS or FAIL for each step. Stand on open ground away from an outpost and press F9 to start. `FightDelay=5` starts it by itself after 5 seconds instead. Fight normally when the log asks, and let it hit you when nobody was hurt yet. It needs the 2.0 mod, but no second player. `Character=Gladiolus` runs it as Gladiolus.
 - `roam` leads Gladio away from Noctis, up to 800 units, and logs what the game does with him. It needs the 2.0 mod, takes up to five minutes, and needs no second player.
 - `swap` needs mod 2.0. It plays each party member in turn and walks the other three a few steps with each. No network or second player.
 - `leave` checks that a changed character still answers the keys outside an outpost. Each time you load a save, it becomes Gladiolus in the next way: the game's switch, the full change, and the direct change. Hold W and walk out. It logs where he stops or that he got 120 units away. With the 1.9.1 mod it checks that mod's join instead.
