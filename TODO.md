@@ -8,6 +8,10 @@ Last updated January 1, 2027, during the first tests on two real PCs with alpha 
 - *Found in testing*: seen in the real game
 - *Suggested*: not asked for yet, but a synced world probably needs it. How the game behaves here with two players is not tested yet
 
+## Next
+
+**Time of day sync.** Work on it has started. See [The world](#the-world).
+
 ## Fix in what already works
 
 - [ ] **Position after a character switch.** For up to about 3 seconds, the other player stands 3 to 16 units off. *Found in testing*
@@ -15,7 +19,7 @@ Last updated January 1, 2027, during the first tests on two real PCs with alpha 
 - [ ] **Health panel.** It still showed Noctis as leader for a player who was Prompto. *Found in testing*
 - [ ] **Gladiolus can't jump.** *Found in testing*
 - [ ] **Short dropouts while running.** When the friend ran fast, moving together stopped three times for 0.2 to 1.9 seconds, with no missed commands to the game. *Found in testing*
-- [ ] **The friend's health.** The bar shows only a name and a distance. *Found in testing*
+- [ ] **The friend's real health.** The bar shows only a name and a distance. *Found in testing*
 - [ ] **Leaving a session.** When a player leaves on purpose, the other reads "Lost contact", as if the connection broke. Send a goodbye and show "Your friend left". *Found in testing*
 - [ ] **Inviting again.** The host had to leave and host again to get a new invite. *Found in testing*
 - [~] **Tips and menus.** A tip box or the main menu pauses that PC, and its movement stops until it is closed. A tip during a fight stopped one PC for up to 80 seconds. A menu mod that avoids the pause has not been tested in its latest version. *Found in testing*
@@ -25,19 +29,20 @@ Last updated January 1, 2027, during the first tests on two real PCs with alpha 
 
 - [x] **One shared enemy.** F9 creates it in both games. Health and position stayed together on two real PCs. See [pull request 7](https://github.com/Heartlessnobody/Lucis-Together/pull/7).
   - [ ] A PC that is paused by a tip or menu falls behind. Decide whether the enemy should wait. *Found in testing*
-- [~] **Ordinary enemies.** The enemies the game creates by itself are separate on each PC. At night an Iron Giant appeared by one game's own rules, so one player can meet an enemy the other doesn't have. *Found in testing*
+- [~] **Ordinary enemies.** The enemies the game creates by itself are separate on each PC. At night an Iron Giant appeared by one game's own rules, so one player can meet an enemy the other doesn't have. Being worked on. *Found in testing*
 - [ ] **One fight for both.** A fight on one PC doesn't start on the other. Until it ends, movement isn't shared and the friend acts as an ordinary party member. *Found in testing*
 - [ ] **Attack timing.** The moment of each swing isn't synced, for players or enemies.
-- [ ] **Death handling.** When Noctis went into the danger state, nothing in the log showed that the friend was told. *Found in testing*
+- [ ] **Death handling.** A player who goes down can be revived, instead of getting a game over. When Noctis went into the danger state, nothing in the log showed that the friend was told. *Found in testing*
   - [ ] Show that the other player is down
-  - [ ] Let the other player rescue them
-  - [ ] Decide what a game over does to both players and the session. This hasn't been tested
+  - [ ] Let the other player revive them
+  - [ ] After a game over, both load the same save. See [Story and saves](#story-and-saves)
+- [ ] **Party members the game's AI plays.** They fight separately on each PC. *Found in testing*
 - [ ] **Items and magic used in a fight,** such as healing the other player. *Suggested*
 - [ ] **Rewards.** Experience, items and battle goals are separate on each PC. Decide what both players get. *Found in testing*
 
 ## The world
 
-- [ ] **Time of day.** Both PCs follow the host's clock. Each game runs its own now, and the main menu and tips stop it. From the same save, loaded about 10 minutes apart, one game read 23:00 and the other 19:00, so the two players met different enemies. *Found in testing*
+- [~] **Time of day.** Both PCs follow the host's clock. Each game runs its own now, and the main menu and tips stop it. From the same save, loaded about 10 minutes apart, one game read 23:00 and the other 19:00, so the two players met different enemies. *Found in testing*
 - [ ] **Weather.** *Suggested*
 - [ ] **Resting.** Camps and hotels move time forward and give out experience, so both players need to rest together. *Suggested*
 - [ ] **Party members nobody plays.** Each game runs them by itself, so they stand in different places on each PC. *Found in testing*
@@ -47,20 +52,24 @@ Last updated January 1, 2027, during the first tests on two real PCs with alpha 
 
 ## Story and saves
 
+- [ ] **Start the game together.**
+- [ ] **Load together.** Whenever a save is loaded in co-op, including after a game over, both players load into that same save.
+- [ ] **Shared cutscenes.** Both players watch them together, and vote to skip them.
 - [~] **Join from the main menu, in the host's world.** [Pull request 15](https://github.com/Heartlessnobody/Lucis-Together/pull/15). Loading a co-op save worked on one PC. Taking the friend to the host doesn't work reliably yet.
 - [~] **Play from a copy of the host's save.** Also in pull request 15. Not tried with a save from another Steam account.
 - [~] **Keep the friend's character in chapters without them.** [Pull request 16](https://github.com/Heartlessnobody/Lucis-Together/pull/16). Off by default, and the first test in the game passed only in part.
 - [ ] **Quests and story progress.** They start equal from a copied save, but don't stay in step.
-- [ ] **Cutscenes and loading screens.** Both players start and finish them together. *Suggested*
+- [ ] **Loading screens.** Both players wait for each other. *Suggested*
 
 ## Tests still to do
 
-- [~] Two real PCs: walking, switching characters and the shared enemy
+- [ ] Two real PCs: each new part of the world sync, starting with time of day and ordinary enemies
 - [ ] A long session, to see whether the games drift apart. *Suggested*
 - [ ] The friend dropping out and joining again in the middle of a fight. *Suggested*
 
 ## Done
 
+- [x] First tests on two real PCs: walking, switching characters and one shared enemy
 - [x] See each other stand, walk, run and turn
 - [x] Connect with an invite code from a menu inside the game
 - [x] Switch between the four characters
