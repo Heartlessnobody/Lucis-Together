@@ -13,7 +13,7 @@
 
 extern "C" HRESULT WINAPI DirectInput8Create(HINSTANCE, DWORD, REFIID, LPVOID*, IUnknown*);
 struct Vec { float x, y, z, w; };
-struct Actor { double x, y, z, yaw; };
+struct Actor { double x, y, z, yaw, climb = 0; bool pushed = false; };
 static int option(int c, char** v, const char* name, int fallback) {
     for (int i = 1; i + 1 < c; i++) if (!strcmp(v[i], name)) return atoi(v[i + 1]);
     return fallback;
@@ -84,6 +84,7 @@ int main(int c, char** v) {
     const int seconds = option(c, v, "--seconds", 20), seed = option(c, v, "--seed", 0), reload = option(c, v, "--reload", 0),
               battle = option(c, v, "--battle", 0), ballast = option(c, v, "--ballast", 64), misalign = option(c, v, "--misalign", 0),
               walk = option(c, v, "--walk", 1), jump = option(c, v, "--jump", 0);
+    const double lift = option(c, v, "--lift", 180) / 100.0; // 1.8 at the recorded 30 fps
     for (int i = 0; i < ballast; i++) {
         auto* p = static_cast<float*>(VirtualAlloc(nullptr, 1 << 20, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
         for (int j = 0; j < 1 << 18; j++) p[j] = float((j * 7919 + i) % 200000) * 0.5f;
@@ -113,7 +114,7 @@ int main(int c, char** v) {
         side.put(3, {in.x, in.y, in.z, 7423721.f + phase});
         side.put(4, {0, -4567123, 0, 7543381.f + phase});
         ticks++; fresh = false;
-        moveX = moveY = moveZ = 0;
+        moveX = moveY = moveZ = 0; bool push = false;
         if (in.y == 999999) { if (joined) violation("late join", in); else switchAt = n + 20; }
         else if (in.y > 0 && !fighting) {
             commands++;
@@ -121,8 +122,12 @@ int main(int c, char** v) {
             // One turn command ends after 0.098 s, long before a real turn is complete.
             if (in.y == 999997 || step) { const double left = remainder(atan2(in.x, in.z) * 57.29577951 - puppet.yaw, 360); puppet.yaw = remainder(puppet.yaw + fmax(-16, fmin(16, left)), 360); }
             if (in.y == 999997) {}
-            else if (in.y != 999998) { moveX = in.x; moveZ = in.z; if (in.y < 3) moveY = in.y - 2; }
+            else if (in.y != 999998) { moveX = in.x; moveZ = in.z; push = in.y < 3; }
         } else if (in.y < 0 && in.y != -4567123) challenges++;
+        // From a recorded FFXV run, matched to within 0.07 units: a vertical command
+        // sets a speed 1.8 times its size, consecutive ones add up, gravity acts.
+        if (push) { const double w = lift * (in.y - 2); puppet.climb = w + (puppet.pushed && w * puppet.climb > 0 ? puppet.climb : 0); }
+        puppet.pushed = push; moveY = float(fmax(73 - puppet.y, puppet.climb - 0.05)); puppet.climb = puppet.y + moveY <= 73.0001 ? 0 : puppet.climb - 0.1;
         FILETIME f; GetSystemTimeAsFileTime(&f);
         printf("T %lld %d %.4f %.4f %.4f %.2f %.4f %.4f %.4f %.2f\n", ((int64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime) / 10000,
                joined, own.x, own.y, own.z, own.yaw, puppet.x, puppet.y, puppet.z, puppet.yaw);

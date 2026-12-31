@@ -44,7 +44,7 @@ if($Wait){
     if(Test-Path -LiteralPath $log){
       $text=Get-Content -LiteralPath $log -Raw
       foreach($m in [regex]::Matches("$text",'SHOT (\S+)')){$n=$m.Groups[1].Value;if(!$taken[$n]){$taken[$n]=1;Save-Shot $n}}
-      if($text -match 'PROBE PASS|DEMO DONE|MOVES DONE|STOP:'){$text;return}
+      if($text -match 'PROBE PASS|DEMO DONE|MOVES DONE|STOP:'){($text -split "`r?`n"|Where-Object {$_ -notmatch '^\S+ [DT] '}) -join "`n";return}
     }
     Start-Sleep -Milliseconds 300
   }

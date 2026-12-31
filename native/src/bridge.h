@@ -76,8 +76,8 @@ class Bridge {
     bool ready_, havePending_; float pending_[3];
     int seq_, refresh_, verified_, commands_, misses_, demoStart_;
     int64_t previous_, lastReport_; bool wasLinked_, wasBattle_;
-    float anchor_[3]; bool trace_; Tracer tracer_;
-    int step_, stepAt_; float want_, peakUp_; bool turnsOk_, jumpsOk_;
+    float anchor_[3], target_[3]; bool trace_; Tracer tracer_;
+    int step_, stepAt_; float want_, topUp_; int topAt_, upAt_, downAt_; bool turnsOk_, jumpsOk_;
     static int64_t now() { return int64_t(GetTickCount64()); }
 
     float tagOf(float w) const {
@@ -248,44 +248,64 @@ class Bridge {
         log("T %d cmd=%.3f,%.3f,%.3f companion=%.3f,%.3f,%.3f yaw=%.1f (%d/%d) want=%.1f", seq_, d ? d[0] : 0.f, d ? d[1] : 0.f, d ? d[2] : 0.f,
             replica.a[0], replica.a[1], replica.a[2], yaw, agree, live, want_);
     }
-    // One-PC check with no second player: the companion turns in place and jumps
-    // under the shipped rules, then turns two other ways for comparison.
-    // Each step ends with one line and a SHOT mark, where LiveTest.ps1 takes a picture.
+    // One-PC check with no second player. The companion turns in place, walks, gets
+    // three raw pushes to measure the game's response, then jumps standing and
+    // running. Every update is logged, and each step ends with one result line.
+    // LiveTest.ps1 takes a picture at each SHOT mark.
+    struct Step { char kind; int ticks; float yaw, value; const char* name; };
     bool moves(const Pose& me, const Pose& replica, const float* prior, float d[3]) {
-        struct Step { const char* name; int ticks; float yaw; };
-        static constexpr Step steps[] = {{"shipped", 30, 0}, {"shipped", 30, 90}, {"shipped", 30, 180}, {"shipped", 30, -90}, {"shipped", 30, 90},
-            {"jump", 30, 90}, {"jump", 30, 90}, {"jump", 30, 90},
-            {"single", 25, 0}, {"single", 25, 90}, {"single", 25, 180}, {"nudge", 25, 0}, {"nudge", 25, 90}, {"nudge", 25, 180}};
+        static constexpr Step steps[] = {
+            {'t', 30, 0, 0, "turn-0"}, {'t', 30, 90, 0, "turn-90"}, {'t', 30, 180, 0, "turn-180"}, {'t', 30, -90, 0, "turn-270"},
+            {'w', 30, -90, 0, "walk-270"}, {'w', 30, 90, 0, "walk-90"}, {'w', 30, 0, 0, "walk-0"}, {'w', 30, 180, 0, "walk-180"},
+            {'p', 20, 0, .15f, "push-15"}, {'p', 20, 0, .25f, "push-25"}, {'p', 20, 0, .35f, "push-35"},
+            {'j', 28, 0, 0, "jump-1"}, {'j', 28, 0, 0, "jump-2"}, {'j', 28, 0, 0, "jump-3"},
+            {'r', 35, 90, Motion::Follow, "run-follow-1"}, {'r', 35, -90, Motion::Coast, "run-coast"},
+            {'r', 35, 90, Motion::Straight, "run-straight"}, {'r', 35, -90, Motion::Follow, "run-follow-2"}};
         constexpr int Steps = int(sizeof steps / sizeof *steps);
         if (step_ >= Steps) return false;
         if (step_ < 0) { // stand still while the facing reader looks for the companion
-            if (stepAt_ == 0) { stepAt_ = seq_; std::memcpy(anchor_, replica.a, 12); log("Moves: looking for the companion's facing"); }
+            if (stepAt_ == 0) { stepAt_ = seq_; log("Moves: looking for the companion's facing"); }
             if (seq_ - stepAt_ < 20 || (!tracer_.done && seq_ - stepAt_ < 300)) { want_ = NAN; return give(d, 0, Hold, 0); }
-            log("Moves: start"); step_ = 0; stepAt_ = seq_; std::memcpy(anchor_, replica.a, 12);
+            log("Moves: start"); tracer_.dump("start"); step_ = 0; stepAt_ = seq_; std::memcpy(anchor_, replica.a, 12); topUp_ = 0; upAt_ = downAt_ = 0;
         }
         const Step* s = &steps[step_]; int n = seq_ - stepAt_;
         if (n >= s->ticks) {
-            int agree, live; const float yaw = tracer_.facing(replica.a, agree, live), off = std::fabs(wrap(yaw - s->yaw));
-            if (*s->name == 'j') {
-                const bool ok = peakUp_ > 0.8f && peakUp_ < 1.3f && std::fabs(replica.a[1] - anchor_[1]) < 0.1f;
-                jumpsOk_ &= ok; log("JUMP peak=%.2f of 1.05 rest=%.2f %s", peakUp_, replica.a[1] - anchor_[1], ok ? "ok" : "OFF");
-            } else {
-                const bool ok = off <= 15; if (!std::strcmp(s->name, "shipped")) turnsOk_ &= ok;
-                log("TURN %s want=%.0f got=%.1f %s", s->name, s->yaw, yaw, std::isnan(yaw) ? "UNKNOWN" : ok ? "ok" : "OFF");
+            finish(*s, replica);
+            if (++step_ == Steps) {
+                log("MOVES DONE: turns %s, jumps %s, push %.3f, %d missed", turnsOk_ ? "PASS" : "NOT PROVEN", jumpsOk_ ? "PASS" : "OFF", demo_.kick, misses_);
+                return false;
             }
-            if (++step_ == Steps) { log("MOVES DONE: turns %s, jumps %s, %d missed", turnsOk_ ? "PASS" : "NOT PROVEN", jumpsOk_ ? "PASS" : "OFF", misses_); return false; }
-            s = &steps[step_]; stepAt_ = seq_; n = 0; peakUp_ = 0;
+            s = &steps[step_]; stepAt_ = seq_; n = 0; topUp_ = 0; upAt_ = downAt_ = 0;
         }
-        // At the top of a jump, otherwise shortly before the step ends.
-        if (n == (*s->name == 'j' ? 9 : s->ticks - 6)) log("SHOT %02d-%s-%.0f", step_ + 1, s->name, s->yaw);
-        want_ = s->yaw; peakUp_ = std::fmax(peakUp_, replica.a[1] - anchor_[1]);
-        const float x = float(std::sin(s->yaw * 0.0174532925)), z = float(std::cos(s->yaw * 0.0174532925));
-        if (*s->name == 's' && s->name[1] == 'i') return n == 0 ? give(d, 0.5f * x, Face, 0.5f * z) : give(d, 0, Hold, 0);
-        if (*s->name == 'n') return n < 10 ? give(d, 0.02f * x, float(10 + seq_ % 990000), 0.02f * z) : give(d, 0, Hold, 0);
+        const float up = replica.a[1] - anchor_[1];
+        if (up > topUp_) { topUp_ = up; topAt_ = n; }
+        if (up > 0.05f) { if (!upAt_) upAt_ = n; downAt_ = n + 1; }
+        want_ = s->yaw;
+        // Jumps at the top, walks on the move, turns when they should be complete.
+        if (n == (s->kind == 'p' ? 5 : s->kind == 'j' || s->kind == 'r' ? 13 : s->kind == 'w' ? 8 : s->ticks - 4)) log("SHOT %02d-%s", step_ + 1, s->name);
+        if (s->kind == 'p') return n == 0 ? give(d, 0, 2 + s->value, 0) : give(d, 0, Hold, 0);
         Pose peer = replica; std::memcpy(peer.a, anchor_, 12); peer.a[4] = s->yaw;
-        if (*s->name == 'j' && n >= 5 && n < 13) peer.a[1] += 1.05f * float(std::sin((n - 5) / 8.0 * 3.14159265));
+        const float far_ = s->kind == 'w' ? std::fmin(1.5f, 0.15f * float(n)) : s->kind == 'r' ? std::fmin(4.f, 0.35f * float(n)) : 0;
+        peer.a[0] += far_ * float(std::sin(s->yaw * 0.0174532925)); peer.a[2] += far_ * float(std::cos(s->yaw * 0.0174532925));
+        if (s->kind == 'j' || s->kind == 'r') { const float t = float(n - 5) / 10; if (t > 0) peer.a[1] += std::fmax(0.f, 4.54f * t - 4.9f * t * t); } // 1.05 units
+        std::memcpy(target_, peer.a, 12);
+        demo_.air = s->kind == 'r' ? Motion::Air(int(s->value)) : Motion::Follow;
         demo_.receive(peer, me.ms, step_ == 0 && n == 0);
         return demo_.move(me, replica, seq_, prior, me.ms, d);
+    }
+    void finish(const Step& s, const Pose& replica) {
+        int agree, live; const float yaw = tracer_.facing(replica.a, agree, live);
+        const float x = replica.a[0] - target_[0], z = replica.a[2] - target_[2], miss = std::sqrt(x * x + z * z);
+        if (s.kind == 't' || s.kind == 'w') {
+            const bool ok = std::fabs(wrap(yaw - s.yaw)) <= 15; turnsOk_ &= ok;
+            log("TURN %s want=%.0f got=%.1f from %d of %d, off target %.2f %s", s.name, s.yaw, yaw, agree, live, miss, std::isnan(yaw) ? "UNKNOWN" : ok ? "ok" : "OFF");
+            tracer_.dump(s.name);
+        } else {
+            const bool ok = topUp_ > 0.7f && topUp_ < 1.45f && std::fabs(replica.a[1] - anchor_[1]) < 0.1f && miss < 0.3f;
+            if (s.name[0] == 'j' ? s.name[5] != '1' : s.kind == 'r' && s.value == float(Motion::Follow)) jumpsOk_ &= ok;
+            log("JUMP %s peak=%.2f at %d, up %d to %d, rest=%.2f, off target %.2f, next push %.3f %s", s.name, topUp_, topAt_, upAt_, downAt_, replica.a[1] - anchor_[1], miss, demo_.kick, s.kind == 'p' ? "" : ok ? "ok" : "OFF");
+        }
+        if (s.kind == 'w' || s.kind == 'r') std::memcpy(anchor_, target_, 12); // the next leg starts here
     }
     static bool give(float d[3], float x, float y, float z) { d[0] = x; d[1] = y; d[2] = z; return true; }
     void report(const Pose& me, const Pose& replica) {
@@ -317,7 +337,7 @@ class Bridge {
 public:
     // Everything here lives in zeroed static storage, so a session starts by clearing it.
     void start(Mode mode, Link* link, bool trace = false) {
-        trace_ = trace || mode == Mode::Moves; tracer_.done = false; step_ = -1; stepAt_ = 0; want_ = NAN; peakUp_ = 0; turnsOk_ = jumpsOk_ = true;
+        trace_ = trace || mode == Mode::Moves; tracer_.done = false; step_ = -1; stepAt_ = 0; want_ = NAN; topUp_ = 0; turnsOk_ = jumpsOk_ = true;
         mode_ = mode; link_ = link; demo_ = Motion{}; previous_ = -1000; lastReport_ = 0; ownTag_ = TagHost;
         ready_ = havePending_ = wasLinked_ = wasBattle_ = false;
         seq_ = refresh_ = verified_ = commands_ = misses_ = demoStart_ = 0; stop_ = false;

@@ -85,17 +85,15 @@ static class Tests {
                 q.a[4]=90;
                 var turn=host.Move(h,gladio,302,null);
                 Check(turn[1]==PartyLink.Face && Math.Abs(turn[0]-0.5)<0.001 && Math.Abs(turn[2])<0.001,"east facing");
-                float[] last=null;
+                float push=0;
                 int air=0;
                 foreach(float height in new float[]{0,0,0,0.35f,0.7f,1.05f,0.7f,0.35f,0,0,0,0}){
                     c.a[0]=gladio.a[0];c.a[2]=gladio.a[2];c.a[1]=height;c.a[4]=90;
                     h.ms+=100;c.ms+=100;client.Exchange(c);Thread.Sleep(3);host.Exchange(h);
-                    var d=host.Move(h,gladio,330,last);
-                    if(last!=null && PartyLink.Vertical(last[1]))gladio.a[1]+=last[1]-2;
-                    if(PartyLink.Vertical(d[1]))air++;
-                    last=d;
+                    var d=host.Move(h,gladio,330,null);
+                    if(PartyLink.Vertical(d[1])){air++;push=d[1]-2;}
                 }
-                Check(air>=6 && Math.Abs(gladio.a[1])<0.01,"jump landing");
+                Check(air==1 && push>0.18f && push<0.3f,"one push per jump, "+air+" of "+push);
                 q=host.other;q.a[0]+=4;
                 Check(Math.Abs(host.Move(h,gladio,335,null)[0]-0.9)<0.001,"sprint cap");
                 q.a[0]=h.a[0];q.a[2]=h.a[2]+30;h.a[4]=0;

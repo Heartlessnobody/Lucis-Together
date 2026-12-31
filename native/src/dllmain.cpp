@@ -60,7 +60,7 @@ DWORD WINAPI work(void*) {
     besidePath(L"LucisTogether.log", path); besidePath(L"LucisTogether-previous.log", old);
     MoveFileExW(path, old, MOVEFILE_REPLACE_EXISTING);
     logFile = _wfopen(path, L"w");
-    log("Lucis Together native 2.0-alpha3, protocol LT19, mode %s", mode);
+    log("Lucis Together native 2.0-alpha4, protocol LT19, mode %s", mode);
     const char* problem = "";
     trace = GetPrivateProfileIntW(L"LucisTogether", L"Trace", 0, ini) != 0;
     const bool second = GetPrivateProfileIntW(L"LucisTogether", L"SecondCopy", 0, ini) != 0;

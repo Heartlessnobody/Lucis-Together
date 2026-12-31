@@ -141,22 +141,29 @@ sealed class PartyLink : IDisposable {
         return Math.Max(0,Math.Min(200,clock.ElapsedMilliseconds-other.ms-offset))/1000f;
     }
 
-    // Jumps. Heights are relative to each side's own takeoff point, so terrain
-    // offsets between two saves never look like a jump. Slopes and stairs rise
-    // in proportion to ground covered. A jump rises faster than that.
-    float floor, replicaFloor;
+    // Jumps. Slopes and stairs rise in proportion to ground covered. A jump rises
+    // faster than that. In the game a vertical command sets an upward speed and
+    // normal gravity then acts, so a jump is one push, sized for the peak the
+    // peer is heading for. Steering the height on every update overshoots badly.
+    const float Gravity=9.8f;
+    float floor, leap, kick=0.25f; // leap: peak to reach, 0 when there is none
     int grounded;
-    long takeoff=-1;
-    bool rising, landing;
+    bool rising, airborne, measure;
+    long airborneAt;
     void WatchHeight(Pose q,long gap){
         float y=q.a[1];
-        if(gap<=0 || gap>400){
-            // Height history is broken. A jump in progress is over by now or
-            // ends on its own time limit.
-            if(takeoff<0){floor=y;grounded=0;rising=false;}
-            return;
+        if(gap<=0 || gap>400){floor=y;grounded=0;rising=false;airborne=false;return;}
+        if(airborne){
+            if(measure){
+                // The first rising sample may include time on the ground. This one
+                // is all flight, so its speed tells how high the jump will go.
+                measure=false;
+                float speed=Math.Max(0,(y-other.a[1])*1000/gap-Gravity*gap/2000);
+                leap=Math.Max(0.3f,Math.Min(2.1f,Math.Max(y,other.a[1])-floor+speed*speed/(2*Gravity)));
+            }
+            if(y-floor>0.07f && q.ms-airborneAt<1300)return;
+            airborne=false;grounded=0;rising=false;
         }
-        if(takeoff>=0)return;
         float dx=q.a[0]-other.a[0],dz=q.a[2]-other.a[2],dy=y-other.a[1];
         float run=(float)Math.Sqrt(dx*dx+dz*dz);
         bool climb=dy>0.03f*gap/100 && dy>0.5f*run;
@@ -164,37 +171,42 @@ sealed class PartyLink : IDisposable {
         // The first airborne sample can land just after takeoff and barely rise.
         if(!rising)floor=other.a[1];
         rising=true;
-        if(grounded>=2 && y-floor>0.16f && y-floor<1.6f){takeoff=other.ms;landing=false;starting=true;}
+        if(grounded>=2 && y-floor>0.16f && y-floor<1.6f){
+            airborne=measure=true;airborneAt=q.ms;
+        }
     }
-    bool starting;
+    // The companion's own jump.
+    long flight=-1;
+    float ground, top, goal;
+    int lowered;
+    void Fly(Pose replica,long now){
+        if(flight<0)return;
+        float up=replica.a[1]-ground;
+        top=Math.Max(top,up);
+        if(now-flight<350 || up>0.1f && now-flight<2500)return;
+        // The push needed depends on frame rate. Learn it from the height reached.
+        if(top>0.15f)kick=Math.Max(0.1f,Math.Min(0.5f,kick*Math.Max(0.6f,Math.Min(1.6f,(float)Math.Sqrt(goal/top)))));
+        flight=-1;
+    }
     void ForgetMotion(){
         lastYaw=float.NaN;still=0;gait="Idle";
-        vx=vz=0;
-        if(takeoff>=0 && !starting)landing=true;
-        takeoff=-1;grounded=0;rising=starting=false;
+        vx=vz=0;leap=0;grounded=0;rising=false;
     }
     // Null releases the companion to the party AI.
-    float[] Release(){ForgetMotion();landing=paired=false;return null;}
+    float[] Release(){ForgetMotion();paired=false;flight=-1;return null;}
     // Only a companion already following the peer is worth holding through a gap.
     bool paired;
     static float[] Lift(float x,float dy,float z){
         return new float[]{x,2+Math.Max(-0.5f,Math.Min(0.5f,dy)),z};
     }
-    // A companion left above its takeoff point is lowered before anything else.
-    float[] Lower(Pose replica,float[] prior,float x,float z){
-        float dy=replicaFloor-replica.a[1];
-        if(prior!=null && Vertical(prior[1]))dy-=prior[1]-2;
-        if(dy>-0.035f || dy<-2.5f){landing=false;return null;}
-        gait="Air";still=0;lastYaw=float.NaN;
-        return Lift(x,dy,z);
-    }
     public float[] Move(Pose local,Pose replica,int seq,float[] prior){
         away="";
+        long now=clock.ElapsedMilliseconds;
+        Fly(replica,now);
         if(local.battle)return Release();
         if(holding && paired && !other.battle){
-            if(takeoff>=0 && !starting){landing=true;takeoff=-1;}
-            gait="Holding";still=0;lastYaw=float.NaN;
-            return (landing?Lower(replica,prior,0,0):null)??new float[]{0,Hold,0};
+            gait="Holding";still=0;lastYaw=float.NaN;leap=0;
+            return new float[]{0,Hold,0};
         }
         if(!connected || other.battle)return Release();
         float x=other.a[0]-replica.a[0],z=other.a[2]-replica.a[2];
@@ -207,23 +219,18 @@ sealed class PartyLink : IDisposable {
         if(prior!=null && prior[1]>0 && prior[1]<Face){x-=prior[0];z-=prior[2];}
         float distance=(float)Math.Sqrt(x*x+z*z);
         float scale=distance<0.085f?0:Math.Min(1,0.9f/distance);
-        if(takeoff>=0){
-            if(starting){replicaFloor=replica.a[1];starting=false;}
-            long elapsed=other.ms-takeoff;
-            float rise=Math.Max(0,Math.Min(2.1f,other.a[1]-floor));
-            float dy=replicaFloor+rise-replica.a[1];
-            if(prior!=null && Vertical(prior[1]))dy-=prior[1]-2;
-            if(elapsed>1300 || (rise<0.07f && Math.Abs(dy)<0.07f)){
-                takeoff=-1;grounded=0;rising=false;landing=true;
-            }else if(Math.Abs(dy)>0.035f){
-                gait="Air";still=0;lastYaw=float.NaN;
-                return Lift(x*scale,dy,z*scale);
-            }
+        if(leap>0 && flight<0){
+            goal=leap;leap=0;top=0;lowered=0;flight=now;ground=replica.a[1];
+            gait="Air";still=0;lastYaw=float.NaN;
+            return Lift(x*scale,kick*(float)Math.Sqrt(goal),z*scale);
         }
-        if(landing){
-            var down=Lower(replica,prior,x*scale,z*scale);
-            if(down!=null)return down;
+        leap=0;
+        // Gravity lands the companion. Help only if it is still up long after.
+        if(flight>=0 && now-flight>1500 && lowered<4 && (prior==null || !Vertical(prior[1]))){
+            lowered++;gait="Air";
+            return Lift(x*scale,-0.3f,z*scale);
         }
+        if(flight>=0 && scale==0){gait="Air";still=0;return new float[]{0,Hold,0};}
         if(scale!=0){
             still=0;lastYaw=float.NaN;gait=distance>0.55f?"Fast":"Moving";
             return new float[]{x*scale,10+seq%990000,z*scale};

@@ -78,7 +78,8 @@ def singles():
         'unaligned': Game('unaligned', 'Mode=probe', '--seconds', 18, '--misalign', 1),
         'plain': Game('plain', 'Mode=off', '--seconds', 5),
         'locked': Game('locked', 'Mode=probe\nLOCK', '--seconds', 18), 'locked2': Game('locked2', 'Mode=probe\nLOCK', '--seconds', 18),
-        'moves': Game('moves', 'Mode=moves', '--seconds', 62, '--walk', 0),
+        'moves': Game('moves', 'Mode=moves', '--seconds', 72, '--walk', 0),
+        'strong': Game('strong', 'Mode=moves', '--seconds', 72, '--walk', 0, '--lift', 270),
         'demo': Game('demo', 'Mode=demo', '--seconds', 30, '--walk', 0, '--reload', 12, '--battle', 20),
     }
     for x in g.values(): x.done()
@@ -88,10 +89,12 @@ def singles():
     check('PROBE PASS' in g['unaligned'].log, 'probe on unaligned slots')
     check(g['plain'].log == '' and g['plain'].end.get('challenges') == 0, 'Mode=off: DLL does nothing')
     check('STOP: The old overlay is running' in g['locked'].log + g['locked2'].log and g['locked'].end['challenges'] + g['locked2'].end['challenges'] == 100, 'only one bridge runs unless SecondCopy=1')
-    m = g['moves']; heads = re.findall(r'TURN (\w+) want=(\S+) got=(\S+) (\w+)', m.log); shipped = [h[3] for h in heads if h[0] == 'shipped']
-    check(shipped == ['ok'] * 5 and any(h[3] == 'OFF' for h in heads if h[0] == 'single'), 'moves: companion completes five turns; one turn command alone does not')
-    check('MOVES DONE: turns PASS, jumps PASS, 0 missed' in m.log and m.log.count('SHOT') == 14, 'moves: ' + ' '.join(re.findall('JUMP.*', m.log)))
-    true = [r[9] for r in m.rows]; check(all(any(abs((float(h[2]) - y + 180) % 360 - 180) < 3 for y in true) for h in heads), 'moves: facing read from memory agrees with the stand-in')
+    m = g['moves']; heads = re.findall(r'TURN (\S+) want=(\S+) got=(\S+) .* (\w+)\n', m.log); jumps = re.findall('JUMP.*', m.log); print('     ' + '\n     '.join(jumps))
+    true = [r[9] for r in m.rows]
+    check(len(heads) == 8 and all(h[3] == 'ok' for h in heads) and all(any(abs((float(h[2]) - y + 180) % 360 - 180) < 3 for y in true) for h in heads), 'moves: turns and walks end facing the right way, read from memory')
+    check('MOVES DONE: turns PASS, jumps PASS' in m.log and ', 0 missed' in m.log and m.log.count('SHOT') == 18, 'moves: jumps reach the right height with the recorded FFXV response')
+    peaks = [float(x) for x in re.findall(r'JUMP (?:jump|run)\S+ peak=(\S+)', g['strong'].log)]
+    check(peaks[0] > 1.8 and all(.8 < p < 1.35 for p in peaks[2:]), 'moves: a stronger push than recorded is learned within two jumps: ' + ' '.join(map(str, peaks)))
     d = g['demo']; check(d.end['moved'] > 3 and d.log.count('Live script found') >= 2 and ' BATTLE' in d.log, 'demo: companion walked %.1f units, recovered after reload and battle' % d.end['moved'])
 
 

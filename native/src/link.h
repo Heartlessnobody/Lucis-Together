@@ -32,8 +32,13 @@ class Motion {
     static constexpr int Turn = 20;
     float lastYaw = NAN; int still{}, turning{};
     float vx{}, vz{}; int64_t offset = INT64_MAX;
-    float floorY{}, replicaFloor{}; int grounded{}; int64_t takeoff = -1;
-    bool rising{}, landing{}, starting{};
+    // Jumps. Slopes rise in proportion to ground covered. A jump rises faster.
+    // In the game a vertical command sets an upward speed and normal gravity then
+    // acts, so a jump is one push, sized for the peak the peer is heading for.
+    // Steering the height on every update overshoots badly.
+    static constexpr float Gravity = 9.8f;
+    float floorY{}, leap{}; int grounded{}; bool rising{}, airborne{}, measure{}; int64_t airborneAt{}; // leap: peak to reach, 0 for none
+    int64_t flight = -1; float ground{}, top{}, goal{}; int lowered{};                       // the companion's own jump
     bool paired{}; // only a companion already following the peer is held through a gap
     float trend = NAN; int64_t trendAt{}; const char* way = "";
 
@@ -49,28 +54,40 @@ class Motion {
         offset = offset == INT64_MAX || seen - offset > 2000 ? seen : offset + 1 < seen ? offset + 1 : seen;
         watchHeight(q, gap);
     }
-    // Slopes rise in proportion to ground covered. A jump rises faster than that.
     void watchHeight(const Pose& q, int64_t gap) {
         const float y = q.a[1];
-        if (gap <= 0 || gap > 400) { if (takeoff < 0) { floorY = y; grounded = 0; rising = false; } return; }
-        if (takeoff >= 0) return;
+        if (gap <= 0 || gap > 400) { floorY = y; grounded = 0; rising = airborne = false; return; }
+        if (airborne) {
+            if (measure) {
+                // The first rising sample may include time on the ground. This one
+                // is all flight, so its speed tells how high the jump will go.
+                measure = false;
+                const float speed = std::fmax(0.f, (y - other.a[1]) * 1000 / float(gap) - Gravity * float(gap) / 2000);
+                leap = std::fmax(0.3f, std::fmin(2.1f, std::fmax(y, other.a[1]) - floorY + speed * speed / (2 * Gravity)));
+            }
+            if (y - floorY > 0.07f && q.ms - airborneAt < 1300) return;
+            airborne = rising = false; grounded = 0;
+        }
         const float dx = q.a[0] - other.a[0], dz = q.a[2] - other.a[2], dy = y - other.a[1], run = std::sqrt(dx * dx + dz * dz);
         if (!(dy > 0.03f * float(gap) / 100 && dy > 0.5f * run)) { grounded++; rising = false; return; }
         if (!rising) floorY = other.a[1];
         rising = true;
-        if (grounded >= 2 && y - floorY > 0.16f && y - floorY < 1.6f) { takeoff = other.ms; landing = false; starting = true; }
+        if (grounded >= 2 && y - floorY > 0.16f && y - floorY < 1.6f) {
+            airborne = measure = true; airborneAt = q.ms;
+        }
     }
-    bool release() { forget(); landing = paired = false; return false; }
+    void fly(const Pose& replica, int64_t now) {
+        if (flight < 0) return;
+        const float up = replica.a[1] - ground;
+        top = std::fmax(top, up);
+        if (now - flight < 350 || (up > 0.1f && now - flight < 2500)) return;
+        // The push needed depends on frame rate. Learn it from the height reached.
+        if (top > 0.15f) kick = std::fmax(0.1f, std::fmin(0.5f, kick * std::fmax(0.6f, std::fmin(1.6f, std::sqrt(goal / top)))));
+        flight = -1;
+    }
+    bool release() { forget(); paired = false; flight = -1; return false; }
     static bool give(float out[3], float x, float y, float z) { out[0] = x; out[1] = y; out[2] = z; return true; }
     static bool lift(float out[3], float x, float dy, float z) { return give(out, x, 2 + std::fmax(-0.5f, std::fmin(0.5f, dy)), z); }
-    // A companion left above its takeoff point is lowered before anything else.
-    bool lower(const Pose& replica, const float* prior, float x, float z, float out[3]) {
-        float dy = replicaFloor - replica.a[1];
-        if (prior && vertical(prior[1])) dy -= prior[1] - 2;
-        if (dy > -0.035f || dy < -2.5f) { landing = false; return false; }
-        gait = "Air"; still = 0; lastYaw = NAN;
-        return lift(out, x, dy, z);
-    }
     // Left and right are not named: the game's axis handedness is unchecked.
     void directions(const Pose& local, int64_t now) {
         const float dx = other.a[0] - local.a[0], dz = other.a[2] - local.a[2], up = other.a[1] - local.a[1];
@@ -98,12 +115,12 @@ public:
     static constexpr int Fresh = 400, Keep = 1200; // release the companion only after Keep
     Pose other{}; bool valid{};
     const char* gait = "Idle"; char away[96]{};
+    float kick = 0.25f;                        // upward command for a one-unit jump
+    enum Air { Follow, Coast, Straight } air = Follow; // horizontal control in flight; the others are for Mode=moves
     bool connected(int64_t now) const { return valid && now - last < Fresh; }
     bool holding(int64_t now) const { return !connected(now) && valid && now - last < Keep; }
     void forget() {
-        lastYaw = NAN; still = 0; gait = "Idle"; vx = vz = 0;
-        if (takeoff >= 0 && !starting) landing = true;
-        takeoff = -1; grounded = 0; rising = starting = false;
+        lastYaw = NAN; still = 0; gait = "Idle"; vx = vz = leap = 0; grounded = 0; rising = false;
     }
     void drop() { valid = false; forget(); }
     // Returns true when this pose ends an interruption.
@@ -116,11 +133,11 @@ public:
     // Returns false when the companion must be left to the game.
     bool move(const Pose& local, const Pose& replica, int seq, const float* prior, int64_t now, float out[3]) {
         away[0] = 0;
+        fly(replica, now);
         if (local.battle) return release();
         if (holding(now) && paired && !other.battle) {
-            if (takeoff >= 0 && !starting) { landing = true; takeoff = -1; }
-            gait = "Holding"; still = 0; lastYaw = NAN;
-            return (landing && lower(replica, prior, 0, 0, out)) || give(out, 0, Hold, 0);
+            gait = "Holding"; still = 0; lastYaw = NAN; leap = 0;
+            return give(out, 0, Hold, 0);
         }
         if (!connected(now) || other.battle) return release();
         float x = other.a[0] - replica.a[0], z = other.a[2] - replica.a[2];
@@ -135,16 +152,19 @@ public:
         if (prior && prior[1] > 0 && prior[1] < Face) { x -= prior[0]; z -= prior[2]; }
         const float distance = std::sqrt(x * x + z * z);
         const float scale = distance < 0.085f ? 0.f : std::fmin(1.f, 0.9f / distance);
-        if (takeoff >= 0) {
-            if (starting) { replicaFloor = replica.a[1]; starting = false; }
-            const int64_t elapsed = other.ms - takeoff;
-            const float rise = std::fmax(0.f, std::fmin(2.1f, other.a[1] - floorY));
-            float dy = replicaFloor + rise - replica.a[1];
-            if (prior && vertical(prior[1])) dy -= prior[1] - 2;
-            if (elapsed > 1300 || (rise < 0.07f && std::fabs(dy) < 0.07f)) { takeoff = -1; grounded = 0; rising = false; landing = true; }
-            else if (std::fabs(dy) > 0.035f) { gait = "Air"; still = 0; lastYaw = NAN; return lift(out, x * scale, dy, z * scale); }
+        if (leap > 0 && flight < 0) {
+            goal = leap; leap = top = 0; lowered = 0; flight = now; ground = replica.a[1];
+            gait = "Air"; still = 0; lastYaw = NAN;
+            const float side = air == Straight ? 0 : scale;
+            return lift(out, x * side, kick * std::sqrt(goal), z * side);
         }
-        if (landing && lower(replica, prior, x * scale, z * scale, out)) return true;
+        leap = 0;
+        // Gravity lands the companion. Help only if it is still up long after.
+        if (flight >= 0 && now - flight > 1500 && lowered < 4 && !(prior && vertical(prior[1]))) {
+            lowered++; gait = "Air";
+            return lift(out, x * scale, -0.3f, z * scale);
+        }
+        if (flight >= 0 && (scale == 0 || air != Follow)) { gait = "Air"; still = 0; return give(out, 0, Hold, 0); }
         if (scale != 0) {
             still = 0; lastYaw = NAN; gait = distance > 0.55f ? "Fast" : "Moving";
             return give(out, x * scale, float(10 + seq % 990000), z * scale);
