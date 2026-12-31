@@ -57,6 +57,8 @@ Invite=               ; join mode: the host's LT9 code
 SecondCopy=0          ; 1 allows two games on one PC and offers 127.0.0.1
 Name=                 ; the name your friend sees, saved by the lobby
 Controller=1          ; 0 ignores the controller
+Jumps=1               ; 0 stops the companion from copying jumps
+Turns=1               ; 0 stops the companion from copying turns on the spot
 Trace=0               ; 1 logs every update and tries to read which way the companion faces
 ```
 
@@ -65,6 +67,10 @@ Trace=0               ; 1 logs every update and tries to read which way the comp
 - `moves` makes Gladio turn, walk and jump, then logs the result of each step. It needs no network and no second player.
 - `host` writes its code to `LucisTogether-invite.txt`. Keep that file private.
 - Results go to `LucisTogether.log`. The log never holds the invite. The desktop overlay and the DLL refuse to run together unless `SecondCopy=1`.
+
+## Player package
+
+`python3 package.py <1.9.1 .fmod> <output .zip>` packs the built DLL, the mod and [PLAYER.txt](PLAYER.txt). It checks that the mod is the released 1.9.1 file.
 
 ## Build and test
 

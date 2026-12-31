@@ -14,7 +14,7 @@ wchar_t folder[MAX_PATH];
 lt::Bridge bridge;   // static on purpose, see Bridge
 lt::Link link_;
 lt::Lobby lobby;
-bool allowed, trace; // trace: write every update to the log, see trace.h
+bool allowed, jumps = true, turns = true, trace; // trace: write every update to the log, see trace.h
 HANDLE session;      // the bridge thread while a session runs
 
 bool besidePath(const wchar_t* name, wchar_t* out) { return swprintf(out, MAX_PATH, L"%ls%ls", folder, name) > 0; }
@@ -47,6 +47,10 @@ bool supportedGame() {
     return ok;
 }
 
+void startLink(bool join) {
+    link_.motion.jumps = jumps; link_.motion.turns = turns;
+    bridge.start(join ? lt::Mode::Join : lt::Mode::Host, &link_, trace);
+}
 DWORD WINAPI bridgeThread(void*) { bridge.run(); return 0; }
 
 DWORD WINAPI work(void*) {
@@ -62,6 +66,7 @@ DWORD WINAPI work(void*) {
     logFile = _wfopen(path, L"w");
     log("Lucis Together native 2.0-alpha4, protocol LT19, mode %s", mode);
     const char* problem = "";
+    jumps = GetPrivateProfileIntW(L"LucisTogether", L"Jumps", 1, ini) != 0; turns = GetPrivateProfileIntW(L"LucisTogether", L"Turns", 1, ini) != 0;
     trace = GetPrivateProfileIntW(L"LucisTogether", L"Trace", 0, ini) != 0;
     const bool second = GetPrivateProfileIntW(L"LucisTogether", L"SecondCopy", 0, ini) != 0;
     if (GetPrivateProfileIntW(L"LucisTogether", L"CheckGame", 1, ini) && !supportedGame()) problem = "This version of FFXV isn't supported, so co-op is off.";
@@ -94,7 +99,7 @@ DWORD WINAPI work(void*) {
         log("Invite saved to LucisTogether-invite.txt");       // never log the key
     }
     if (!link_.open(join, ip, key)) { log("STOP: could not open the network socket (%d)", WSAGetLastError()); return 0; }
-    bridge.start(join ? Mode::Join : Mode::Host, &link_, trace);
+    startLink(join);
     bridge.run();
     return 0;
 }
@@ -128,7 +133,7 @@ bool lt::beginSession(bool join, const char* invite, const char* name, char* err
     }
     cleanName(name, 48, link_.me.name);
     log(join ? "Joining" : "Hosting");
-    bridge.start(join ? Mode::Join : Mode::Host, &link_, trace);
+    startLink(join);
     session = CreateThread(nullptr, 0, bridgeThread, nullptr, 0, nullptr);
     if (session) return true;
     link_.close(); snprintf(error, size_t(size), "Could not start the session.");
