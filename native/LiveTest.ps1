@@ -1,9 +1,9 @@
 # Installs or removes the native test DLL and reads its result. It never starts,
 # stops or controls the game, and never replaces a dinput8.dll it did not install.
-#   ./LiveTest.ps1 -GameDir <folder with ffxv_s.exe> -Mode probe     install
+#   ./LiveTest.ps1 -GameDir <folder with ffxv_s.exe> -Mode probe     install (or demo, lobby)
 #   ./LiveTest.ps1 -GameDir <folder> -Wait 300                       wait for a result
 #   ./LiveTest.ps1 -GameDir <folder> -Remove                         undo
-param([Parameter(Mandatory)][string]$GameDir,[ValidateSet('probe','demo')][string]$Mode,[int]$Wait,[switch]$Remove)
+param([Parameter(Mandatory)][string]$GameDir,[ValidateSet('probe','demo','lobby')][string]$Mode,[int]$Wait,[switch]$Remove)
 $ErrorActionPreference='Stop'
 $game=Join-Path $GameDir 'ffxv_s.exe'
 if(!(Test-Path -LiteralPath $game)){throw "ffxv_s.exe is not in $GameDir"}
@@ -13,11 +13,11 @@ if(!(Test-Path -LiteralPath $source)){$source=Join-Path $PSScriptRoot 'out/dinpu
 if($Mode -or $Remove){
   if(Get-Process ffxv_s -ErrorAction Ignore){throw 'Close FFXV first.'}
   if(Test-Path -LiteralPath $dll){
-    if(!(Test-Path -LiteralPath $source) -or (Get-FileHash -LiteralPath $dll).Hash -ne (Get-FileHash -LiteralPath $source).Hash){throw 'A different dinput8.dll is already in the game folder. Nothing was changed.'}
+    if(!(Test-Path -LiteralPath $source) -or (Get-FileHash -LiteralPath $dll).Hash -ne (Get-FileHash -LiteralPath $source).Hash){throw 'A different dinput8.dll is already in the game folder. If it is an older test build, remove it with the script it came with. Nothing was changed.'}
     Remove-Item -LiteralPath $dll
   }
-  foreach($f in $ini,$log){if(Test-Path -LiteralPath $f){Remove-Item -LiteralPath $f}}
-  if($Remove){'Removed the test DLL, its ini and its log.';return}
+  foreach($f in $ini,$log,(Join-Path $GameDir 'LucisTogether-previous.log'),(Join-Path $GameDir 'LucisTogether-invite.txt')){if(Test-Path -LiteralPath $f){Remove-Item -LiteralPath $f}}
+  if($Remove){'Removed the test DLL, its ini and its logs.';return}
   Copy-Item -LiteralPath $source -Destination $dll
   Set-Content -LiteralPath $ini -Value "[LucisTogether]`r`nMode=$Mode" -Encoding Ascii
   "Installed in $Mode mode. Launch with the usual shortcut, load the spare save and stay in the game window."

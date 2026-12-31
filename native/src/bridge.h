@@ -4,6 +4,7 @@
 #pragma once
 #include "link.h"
 #include "memory.h"
+#include <atomic>
 #include <cstdarg>
 #include <cstdio>
 #include <initializer_list>
@@ -22,6 +23,24 @@ inline void log(const char* format, ...) {
     va_list a; va_start(a, format); vfprintf(logFile, format, a); va_end(a);
     fputc('\n', logFile); fflush(logFile);
 }
+
+// What the lobby shows. Written by the bridge thread, read by the window thread.
+struct Status {
+    SRWLOCK lock = SRWLOCK_INIT;
+    char stage[64] = "", details[128] = "";
+    bool linked = false, gladio = false;
+    void set(const char* s, const char* d, bool ok, bool g) {
+        AcquireSRWLockExclusive(&lock);
+        snprintf(stage, sizeof stage, "%s", s); snprintf(details, sizeof details, "%s", d); linked = ok; gladio = g;
+        ReleaseSRWLockExclusive(&lock);
+    }
+    void get(char s[64], char d[128], bool& ok, bool& g) {
+        AcquireSRWLockShared(&lock);
+        memcpy(s, stage, 64); memcpy(d, details, 128); ok = linked; g = gladio;
+        ReleaseSRWLockShared(&lock);
+    }
+};
+inline Status status;
 
 struct Slot {
     uint8_t* at; float tag; Vec v; int phase, flips; bool battle;
@@ -50,11 +69,11 @@ class Bridge {
     Slot slots_[MaxSlots]; int slotCount_;
     alignas(16) uint8_t buffer_[Chunk + 16];
     Slot pos_, rot_, own_, inbox_, echo_;
-    Mode mode_; Link* link_; Mover demo_;
+    Mode mode_; Link* link_; Motion demo_; std::atomic<bool> stop_;
     float ownTag_ = TagHost;
     bool ready_, havePending_; float pending_[3];
-    int seq_, acknowledged_, verified_, commands_, misses_, demoStart_;
-    int64_t previous_, lastReport_;
+    int seq_, refresh_, verified_, commands_, misses_, demoStart_;
+    int64_t previous_, lastReport_; bool wasLinked_, wasBattle_;
     float anchor_[3];
     static int64_t now() { return int64_t(GetTickCount64()); }
 
@@ -91,7 +110,7 @@ class Bridge {
         // a guard page right below the committed part of every stack.
         void* stack = mine.AllocationBase;
         uint64_t total = 0; const int64_t begin = now();
-        for (uint8_t* at = nullptr; VirtualQuery(at, &m, sizeof m); ) {
+        for (uint8_t* at = nullptr; !stop_ && VirtualQuery(at, &m, sizeof m); ) {
             auto* start = static_cast<uint8_t*>(m.BaseAddress);
             uint8_t* end = start + m.RegionSize;
             if (end <= at) break;
@@ -135,7 +154,7 @@ class Bridge {
     }
     // Compiled templates carry the same tags but never change phase.
     bool confirm() {
-        for (int i = 0; i < 200; i++) {
+        for (int i = 0; i < 200 && !stop_; i++) {
             Sleep(10);
             int kept = 0;
             for (int j = 0; j < slotCount_; j++) if (slots_[j].sample()) { if (kept != j) slots_[kept] = slots_[j]; kept++; }
@@ -171,11 +190,11 @@ class Bridge {
         if (!own_.sample() || own_.phase != phase || !echo_.sample() || echo_.phase != phase || !inbox_.sample() || inbox_.phase != phase) {
             ready_ = havePending_ = false; return;
         }
-        if (started - previous_ > 400) { if (link_) link_->reset(); demo_.forget(); havePending_ = ready_ = false; }
+        if (started - previous_ > 400) { if (link_) link_->restart(); demo_.drop(); havePending_ = ready_ = false; }
         previous_ = started;
         if (havePending_) {
             const bool ok = echoed();
-            if (ok) { verified_++; if (pending_[1] > 0) { commands_++; acknowledged_++; } } else misses_++;
+            if (ok) { verified_++; if (pending_[1] > 0) { commands_++; refresh_++; } } else misses_++;
             if (ok && verified_ == 1) log("ROUND TRIP OK: the game's script echoed a value written by this DLL");
             if (!ok) log("Missing echo for %g, got %g", pending_[1], echo_.v.y);
             ready_ = ok;
@@ -190,9 +209,9 @@ class Bridge {
             return;
         }
         if (mode_ == Mode::Join && ownTag_ == TagHost) {
-            if (own_.battle) { havePending_ = false; return; }
+            if (own_.battle) { havePending_ = false; wait("End battle to join"); return; }
             if (ready_) {
-                if (send(phase, 0, JoinRequest, 0)) { log("Requested the switch to Gladio"); ownTag_ = TagJoin; }
+                if (send(phase, 0, JoinRequest, 0)) { log("Requested the switch to Gladio"); ownTag_ = TagJoin; wait("Switching to Gladio"); }
                 havePending_ = ready_ = false;
             } else send(phase, 0, -float(1 + seq_ % 990000), 0);
             return;
@@ -200,12 +219,28 @@ class Bridge {
         float d[3]; bool go;
         const float* prior = ready_ && havePending_ ? pending_ : nullptr;
         if (mode_ == Mode::Demo) go = demoMove(me, replica, prior, d);
-        else { link_->exchange(me); go = link_->mover.move(link_->other, link_->connected(), me, replica, seq_, prior, d); }
+        else { link_->exchange(me); go = link_->move(me, replica, seq_, prior, d); show(me, go); }
         havePending_ = false;
         if (!go || now() - started > 75) { ready_ = false; return; }
-        if (acknowledged_ >= 300 && ready_) { ready_ = false; acknowledged_ = 0; return; } // renew the script's 42 s AI hold
+        if (refresh_ >= 300 && ready_) { ready_ = false; refresh_ = 0; return; } // renew the script's 42 s AI hold
         if (ready_) send(phase, d[0], d[1], d[2]);
         else send(phase, 0, -float(1 + seq_ % 990000), 0);
+    }
+    void wait(const char* why) { status.set(why, "", false, ownTag_ == TagJoin); }
+    void show(const Pose& me, bool go) {
+        const Motion& m = link_->motion;
+        const bool live = link_->connected(), join = mode_ == Mode::Join;
+        const bool linked = live && go && ready_ && commands_ > 0;
+        const char* stage = me.battle ? "Local battle - sync paused" : live && m.other.battle ? "Peer battle - sync paused" :
+            link_->holding() ? "Connection unstable - holding" : !live ? (join ? "Waiting for host packets" : "Waiting for player packets") :
+            !go ? "Peer online - move closer" : !linked ? "Peer online - checking commands" : "Movement linked";
+        char text[128], ack[16] = "--";
+        if (live) snprintf(ack, sizeof ack, "%dms", link_->ackMs);
+        if (m.away[0]) snprintf(text, sizeof text, "%s", m.away);
+        else snprintf(text, sizeof text, "RX %d   OK %d   ACK %s   %s", link_->count, commands_, ack, m.gait);
+        status.set(stage, text, linked, ownTag_ == TagJoin);
+        if (live != wasLinked_) { wasLinked_ = live; if (live) log("Peer live, reconnects=%d", link_->resumes); else log("Peer quiet for 400 ms"); }
+        if (me.battle != wasBattle_) { wasBattle_ = me.battle; log(me.battle ? "Native battle started" : "Native battle ended"); }
     }
     // One-PC check: walk the companion around a 1.5 unit circle beside its starting point.
     bool demoMove(const Pose& me, const Pose& replica, const float* prior, float d[3]) {
@@ -216,21 +251,22 @@ class Bridge {
         Pose target = replica;
         target.a[0] = anchor_[0] + 1.5f * float(std::sin(angle));
         target.a[2] = anchor_[2] + 1.5f * float(1 - std::cos(angle));
-        return demo_.move(target, true, me, replica, seq_, prior, d);
+        demo_.receive(target, me.ms, n == 0);
+        return demo_.move(me, replica, seq_, prior, me.ms, d);
     }
     void report(const Pose& me, const Pose& replica) {
         if (me.ms - lastReport_ < 2000) return;
         lastReport_ = me.ms;
         if (link_) log("tick=%d own=%.3f,%.3f,%.3f companion=%.3f,%.3f,%.3f%s verified=%d moves=%d missed=%d peer=%s rx=%d rejected=%d ack=%dms %s",
             seq_, me.a[0], me.a[1], me.a[2], replica.a[0], replica.a[1], replica.a[2], me.battle ? " BATTLE" : "", verified_, commands_, misses_,
-            link_->connected() ? "live" : "waiting", link_->count, link_->rejected, link_->ackMs, link_->mover.gait);
+            link_->connected() ? "live" : "waiting", link_->count, link_->rejected, link_->ackMs, link_->motion.gait);
         else log("tick=%d own=%.3f,%.3f,%.3f companion=%.3f,%.3f,%.3f%s verified=%d moves=%d missed=%d", seq_, me.a[0], me.a[1], me.a[2],
             replica.a[0], replica.a[1], replica.a[2], me.battle ? " BATTLE" : "", verified_, commands_, misses_);
     }
     void follow() {
         int last = -1; int64_t changed = now();
         const float tag = own_.tag;
-        while (now() - changed < 2500) {
+        while (!stop_ && now() - changed < 2500) {
             if (!pos_.sample() || !rot_.sample()) break;
             if (pos_.phase == rot_.phase && pos_.phase != last) {
                 last = pos_.phase; changed = now(); seq_++;
@@ -240,15 +276,29 @@ class Bridge {
             Sleep(2);
         }
         ready_ = havePending_ = false;
+        if (stop_) return;
+        if (ownTag_ == tag) wait("Game updates stopped");
         log("Script vectors stopped updating. Searching again.");
     }
 public:
-    void start(Mode mode, Link* link) { mode_ = mode; link_ = link; previous_ = -1000; ownTag_ = TagHost; demo_.lastYaw = NAN; demo_.takeoff = -1; demo_.gait = "Idle"; }
-    [[noreturn]] void run() {
-        for (;;) {
-            if (scan() && confirm()) { log("Live script found (%s)", own_.tag == TagHost ? "Noctis" : "Gladio"); follow(); Sleep(500); }
-            else Sleep(3000);
+    // Everything here lives in zeroed static storage, so a session starts by clearing it.
+    void start(Mode mode, Link* link) {
+        mode_ = mode; link_ = link; demo_ = Motion{}; previous_ = -1000; lastReport_ = 0; ownTag_ = TagHost;
+        ready_ = havePending_ = wasLinked_ = wasBattle_ = false;
+        seq_ = refresh_ = verified_ = commands_ = misses_ = demoStart_ = 0; stop_ = false;
+        wait("Searching for game script");
+    }
+    void stop() { stop_ = true; }
+    void run() {
+        const int64_t began = now(); bool found = false;
+        while (!stop_) {
+            if (scan() && confirm()) {
+                if (stop_) break;
+                found = true; log("Live script found (%s)", own_.tag == TagHost ? "Noctis" : "Gladio"); follow(); pause(500);
+            } else { if (!found && now() - began > 30000) wait("No script data - check the mod and load a save"); pause(3000); }
         }
     }
+private:
+    void pause(int ms) { for (; ms > 0 && !stop_; ms -= 50) Sleep(50); }
 };
 } // namespace lt

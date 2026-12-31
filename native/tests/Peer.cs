@@ -1,4 +1,4 @@
-// Runs the shipped 1.9.1 C# link next to the DLL.
+// Runs the overlay's C# link next to the DLL.
 //   trace             replay stdin through PartyLink.Move for comparison with rules.exe
 //   join|host KEY SEC walk a small circle as the other player over 127.0.0.1
 using System;
@@ -24,16 +24,27 @@ static class Peer {
             return link.count>n/2?0:1;
         }
     }
+    sealed class FixedClock:LinkClock{public long at;public override long ElapsedMilliseconds{get{return at;}}}
+    sealed class NoWire:LinkWire{public override int Available{get{return 0;}}public override void Close(){}}
     static int Trace(){
-        using(var link=new PartyLink(true,"127.0.0.1",Convert.ToBase64String(new byte[16]))){
-            var last=typeof(PartyLink).GetField("last",BindingFlags.NonPublic|BindingFlags.Instance);
+        var clock=new FixedClock();
+        using(var link=new PartyLink(true,"127.0.0.1",Convert.ToBase64String(new byte[16]),new NoWire(),clock)){
+            var hidden=BindingFlags.NonPublic|BindingFlags.Instance;
+            var last=typeof(PartyLink).GetField("last",hidden);
+            Action forget=()=>typeof(PartyLink).GetMethod("ForgetMotion",hidden).Invoke(link,null);
             float[] prior=null;int n=0;string row;
             while((row=Console.ReadLine())!=null){
                 var f=row.Split(' ');Func<int,float> v=i=>(float)double.Parse(f[i]);
-                link.other=new Pose{ms=long.Parse(f[0]),seq=int.Parse(f[1]),battle=f[2]!="0",a=new[]{v(3),v(4),v(5),v(6),v(7),v(8)}};
-                last.SetValue(link,1L<<40); // always fresh
-                prior=link.Move(new Pose{a=new[]{v(9),v(10),v(11),0,0,0}},new Pose{a=new[]{v(12),v(13),v(14),0,0,0}},++n,prior);
-                Console.WriteLine(prior==null?"none":prior[0].ToString("F5")+" "+prior[1].ToString("F5")+" "+prior[2].ToString("F5")+" "+link.gait);
+                clock.at=long.Parse(f[0]);
+                if(f[1]=="2"){link.other=null;forget();}
+                if(f[1]=="1"){ // the accepted-packet half of PartyLink.Receive
+                    var q=new Pose{ms=long.Parse(f[2]),seq=int.Parse(f[3]),battle=f[4]!="0",a=new[]{v(5),v(6),v(7),v(8),v(9),v(10)}};
+                    if(!link.connected && n>0 && !link.holding)forget();
+                    typeof(PartyLink).GetMethod("Track",hidden).Invoke(link,new object[]{q,clock.at});
+                    link.other=q;last.SetValue(link,clock.at);
+                }
+                prior=link.Move(new Pose{battle=f[15]!="0",a=new[]{v(11),v(12),v(13),0,v(14),0}},new Pose{a=new[]{v(16),v(17),v(18),0,0,0}},++n,prior);
+                Console.WriteLine(prior==null?"none "+link.away:prior[0].ToString("F5")+" "+prior[1].ToString("F5")+" "+prior[2].ToString("F5")+" "+link.gait);
             }
             return 0;
         }

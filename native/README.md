@@ -1,6 +1,19 @@
-# Native bridge (2.0 alpha)
+# Lucis Together in-game DLL (2.0 alpha)
 
-`dinput8.dll` replaces the separate `LucisTogether.exe`. FFXV loads it from the game folder, and it talks to the **unchanged 1.9.1 Flagrum mod** from inside the game process. Not yet run in FFXV.
+`dinput8.dll` replaces the separate `LucisTogether.exe`. FFXV loads it from the game folder, and it talks to the **unchanged 1.9.1 Flagrum mod** from inside the game process.
+
+The first build passed 100 of 100 no-movement round trips in the real game (Steam build 6575095). The lobby and the current movement rules have only run in the stand-in game.
+
+## Install and remove
+
+1. Close FFXV. Keep the 1.9.1 mod enabled in Flagrum. Do not run `LucisTogether.exe`.
+2. Copy `dinput8.dll` into the folder that holds `ffxv_s.exe`. If another `dinput8.dll` is already there, stop: it belongs to a different mod.
+3. Launch the game as usual, in windowed or borderless mode, and load a spare save with Noctis and Gladio. The lobby opens over the game. **F8** or the tray icon opens it again.
+4. One player clicks **Host / Noctis** and sends the invite privately. The other pastes it and clicks **Join / Gladio**.
+
+To remove it, close the game and delete `dinput8.dll` and the `LucisTogether*` files beside it. The file has that name because Windows looks in the game folder first when FFXV asks for DirectInput. The DLL passes the game's request on to Windows' own copy.
+
+Disconnect ends the session. Gladio stays controlled until the game restarts, so that player can only rejoin, not host.
 
 ## How it reaches the script
 
@@ -10,7 +23,8 @@ The desktop overlay already proved, in game, that the 1.9.1 graph's tagged vecto
 - The only thing it writes is the inbox vector, with a 16-byte compare-and-swap that fails if the game touched the slot first. An unaligned slot falls back to check-then-write.
 - Memory the game frees mid-read is reported as a miss instead of crashing.
 - It opens no process handles, hooks no functions and patches no code.
-- It speaks LT19, so a DLL player and a 1.9.1 overlay player can link.
+- F8 is a normal Windows hotkey, registered only while the game is in front. The DLL does not read other keys.
+- It speaks LT19, so a DLL player and an overlay player can link. Movement and connection rules match `src/PartyLink.cs`, including the fixes from pull request 1.
 
 ## Routes compared
 
@@ -25,24 +39,25 @@ Loading as `dinput8.dll` follows FFXV Native Environment Editor, which documents
 
 ## Settings
 
-`LucisTogether.ini` beside the DLL. Without it the DLL only forwards DirectInput.
+Normal play needs no settings. For tests, put `LucisTogether.ini` beside the DLL:
 
 ```ini
 [LucisTogether]
-Mode=probe            ; probe, demo, host, join or off
-Address=192.168.1.20  ; host only: this PC's private address
-Invite=               ; join: the host's LT9 code
+Mode=lobby            ; lobby (default), probe, demo, host, join or off
+Address=192.168.1.20  ; host mode only: this PC's private address
+Invite=               ; join mode: the host's LT9 code
+SecondCopy=0          ; 1 allows two games on one PC and offers 127.0.0.1
 ```
 
 - `probe` makes 100 round trips with no movement and no network.
 - `demo` walks Gladio around a small circle for a minute, with no network.
 - `host` writes its code to `LucisTogether-invite.txt`. Keep that file private.
-- Results go to `LucisTogether.log`. The desktop overlay and the DLL refuse to run together. `SecondCopy=1` lifts that for two games on one PC.
-
-There is no in-game lobby yet.
+- Results go to `LucisTogether.log`. The log never holds the invite. The desktop overlay and the DLL refuse to run together unless `SecondCopy=1`.
 
 ## Build and test
 
-`./build.sh` needs mingw-w64. `python3 tests/run.py` needs wine, mono and mcs. The tests run the DLL in a stand-in `ffxv_s.exe` that follows the graph's data protocol. It has no AI, collision, animation or engine timing.
+`./build.sh` needs mingw-w64. `python3 tests/run.py` needs wine, mono, mcs, Xvfb, openbox, xdotool and ImageMagick. The tests run the DLL in a stand-in `ffxv_s.exe` that follows the graph's data protocol. It has no AI, collision, animation or engine timing.
+
+The lobby test uses a real mouse and keyboard path on two virtual screens. GitHub builds the DLL on every push, scans it with Defender and runs the probe on Windows.
 
 `LiveTest.ps1` installs, reads and removes the DLL for a real check.

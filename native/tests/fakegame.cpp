@@ -42,7 +42,27 @@ struct Side { // five live slots, separated by canaries as neighbouring node fie
     }
 };
 
+// A window for the lobby to sit on. Echoes the invite box so the test can read it.
+static DWORD WINAPI windowThread(void* size) {
+    WNDCLASSW k{}; k.lpfnWndProc = DefWindowProcW; k.lpszClassName = L"FakeGame"; k.hbrBackground = HBRUSH(GetStockObject(DKGRAY_BRUSH)); RegisterClassW(&k);
+    const int height = int(INT_PTR(size));
+    const HWND w = CreateWindowW(L"FakeGame", L"FINAL FANTASY XV WINDOWS EDITION", WS_POPUP | WS_VISIBLE, 0, 0, height * 16 / 9, height, nullptr, nullptr, nullptr, nullptr);
+    SetForegroundWindow(w); SetTimer(w, 1, 200, nullptr);
+    wchar_t last[96]{}; bool wasOpen = false; MSG m;
+    while (GetMessageW(&m, nullptr, 0, 0) > 0) {
+        const HWND lobby = FindWindowW(L"LucisTogetherLobby", L"Lucis Together");
+        if (const HWND edit = lobby ? FindWindowExW(lobby, nullptr, L"Edit", nullptr) : nullptr) {
+            wchar_t now[96]{}; SendMessageW(edit, WM_GETTEXT, 96, LPARAM(now));
+            if (wcscmp(now, last)) { wcscpy(last, now); printf("INVITE %ls\n", now); }
+            const bool open = IsWindowVisible(lobby); if (open != wasOpen) { wasOpen = open; puts(open ? "LOBBY open" : "LOBBY closed"); }
+        }
+        DispatchMessageW(&m);
+    }
+    return 0;
+}
+
 int main(int c, char** v) {
+    if (const int h = option(c, v, "--window", 0)) CreateThread(nullptr, 0, windowThread, reinterpret_cast<void*>(INT_PTR(h)), 0, nullptr);
     setvbuf(stdout, nullptr, _IONBF, 0);
     static const GUID anyId{};
     void* unused{};

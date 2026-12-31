@@ -1,6 +1,6 @@
 // Lucis Together LT19 peer link and movement rules.
 // Wire format and movement decisions match src/PartyLink.cs and src/Pose.cs, so
-// this DLL can play against the 1.9.1 desktop overlay.
+// this DLL can play against the desktop overlay, 1.9.1 or newer.
 #pragma once
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -8,6 +8,7 @@
 #include <bcrypt.h>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 
 namespace lt {
@@ -22,66 +23,136 @@ constexpr float Face = 999997, Hold = 999998, JoinRequest = 999999;
 inline float wrap(float angle) { return std::fmod(std::fmod(angle, 360.f) + 540.f, 360.f) - 180.f; }
 inline bool vertical(float id) { return id >= 1.5f && id <= 2.5f; }
 
-// ---- movement -----------------------------------------------------------
-struct Mover {
-    float floorY{}, replicaFloor{}, lastYaw = NAN;
-    int observed{}, grounded{}, still{};
-    int64_t lastSample{}, takeoff = -1;
-    bool tracking{};
-    const char* gait = "Idle";
-    void forget() { lastYaw = NAN; tracking = false; takeoff = -1; still = grounded = 0; gait = "Idle"; }
+// ---- peer motion ----------------------------------------------------------
+// The freshest peer pose and what to do about it. Port of PartyLink.Track and
+// PartyLink.Move. Time is passed in so tests can replay it exactly.
+class Motion {
+    float lastYaw = NAN; int still{};
+    float vx{}, vz{}; int64_t offset = INT64_MAX;
+    float floorY{}, replicaFloor{}; int grounded{}; int64_t takeoff = -1;
+    bool rising{}, landing{}, starting{};
+    float trend = NAN; int64_t trendAt{}; const char* way = "";
 
+    void track(const Pose& q, int64_t now) {
+        const int64_t gap = valid ? q.ms - other.ms : 0;
+        vx = vz = 0;
+        if (gap > 0 && gap <= 400) {
+            const float x = (q.a[0] - other.a[0]) * 1000 / float(gap), z = (q.a[2] - other.a[2]) * 1000 / float(gap);
+            if (x * x + z * z <= 144) { vx = x; vz = z; }
+        }
+        // Smallest receive minus send time seen lately, rising slowly with clock drift.
+        const int64_t seen = now - q.ms;
+        offset = offset == INT64_MAX || seen - offset > 2000 ? seen : offset + 1 < seen ? offset + 1 : seen;
+        watchHeight(q, gap);
+    }
+    // Slopes rise in proportion to ground covered. A jump rises faster than that.
+    void watchHeight(const Pose& q, int64_t gap) {
+        const float y = q.a[1];
+        if (gap <= 0 || gap > 400) { if (takeoff < 0) { floorY = y; grounded = 0; rising = false; } return; }
+        if (takeoff >= 0) return;
+        const float dx = q.a[0] - other.a[0], dz = q.a[2] - other.a[2], dy = y - other.a[1], run = std::sqrt(dx * dx + dz * dz);
+        if (!(dy > 0.03f * float(gap) / 100 && dy > 0.5f * run)) { grounded++; rising = false; return; }
+        if (!rising) floorY = other.a[1];
+        rising = true;
+        if (grounded >= 2 && y - floorY > 0.16f && y - floorY < 1.6f) { takeoff = other.ms; landing = false; starting = true; }
+    }
+    bool release() { forget(); landing = false; return false; }
+    static bool give(float out[3], float x, float y, float z) { out[0] = x; out[1] = y; out[2] = z; return true; }
+    static bool lift(float out[3], float x, float dy, float z) { return give(out, x, 2 + std::fmax(-0.5f, std::fmin(0.5f, dy)), z); }
+    // A companion left above its takeoff point is lowered before anything else.
+    bool lower(const Pose& replica, const float* prior, float x, float z, float out[3]) {
+        float dy = replicaFloor - replica.a[1];
+        if (prior && vertical(prior[1])) dy -= prior[1] - 2;
+        if (dy > -0.035f || dy < -2.5f) { landing = false; return false; }
+        gait = "Air"; still = 0; lastYaw = NAN;
+        return lift(out, x, dy, z);
+    }
+    // Left and right are not named: the game's axis handedness is unchecked.
+    void directions(const Pose& local, int64_t now) {
+        const float dx = other.a[0] - local.a[0], dz = other.a[2] - local.a[2], up = other.a[1] - local.a[1];
+        const float far_ = std::sqrt(dx * dx + dz * dz);
+        if (far_ > 3000) { snprintf(away, sizeof away, "Different areas. Load matching saves"); return; }
+        if (far_ <= 15 && std::fabs(up) <= 3) { snprintf(away, sizeof away, "Friend is near. Bring your companion closer"); return; }
+        if (std::isnan(trend)) { trend = far_; trendAt = now; way = ""; }
+        else if (now - trendAt >= 1000) {
+            way = far_ < trend - 0.5f ? ", closer" : far_ > trend + 0.5f ? ", farther" : "";
+            trend = far_; trendAt = now;
+        }
+        const char* side = "";
+        if (far_ > 3) {
+            const double yaw = local.a[4] * Pi / 180, facing = (dx * std::sin(yaw) + dz * std::cos(yaw)) / far_;
+            side = facing > 0.85 ? " ahead" : facing > 0.3 ? " ahead, to one side" : facing > -0.3 ? " to one side"
+                 : facing > -0.85 ? " behind, to one side" : " behind you";
+        }
+        char height[32] = "";
+        if (std::fabs(up) > 3) snprintf(height, sizeof height, ", %.0f %s", std::round(std::fabs(up)), up > 0 ? "up" : "down");
+        snprintf(away, sizeof away, "Friend %.0f units%s%s%s", std::round(far_), side, height, way);
+    }
+    static constexpr double Pi = 3.14159265358979323846;
+    int64_t last = -10000;
+public:
+    static constexpr int Fresh = 400, Keep = 1200; // release the companion only after Keep
+    Pose other{}; bool valid{};
+    const char* gait = "Idle"; char away[96]{};
+    bool connected(int64_t now) const { return valid && now - last < Fresh; }
+    bool holding(int64_t now) const { return !connected(now) && valid && now - last < Keep; }
+    void forget() {
+        lastYaw = NAN; still = 0; gait = "Idle"; vx = vz = 0;
+        if (takeoff >= 0 && !starting) landing = true;
+        takeoff = -1; grounded = 0; rising = starting = false;
+    }
+    void drop() { valid = false; forget(); }
+    // Returns true when this pose ends an interruption.
+    bool receive(const Pose& q, int64_t now, bool first) {
+        const bool resumed = !connected(now) && !first;
+        if (resumed && !holding(now)) forget();
+        track(q, now); other = q; valid = true; last = now;
+        return resumed;
+    }
     // Returns false when the companion must be left to the game.
-    bool move(const Pose& peer, bool live, const Pose& local, const Pose& replica, int seq,
-              const float* prior, float out[3]) {
-        if (!live || local.battle || peer.battle) { forget(); return false; }
-        float x = peer.a[0] - replica.a[0], z = peer.a[2] - replica.a[2];
-        const float dx = peer.a[0] - local.a[0], dz = peer.a[2] - local.a[2];
-        if (dx * dx + dz * dz > 225 || x * x + z * z > 144 || std::fabs(peer.a[1] - local.a[1]) > 3 ||
-            std::fabs(peer.a[1] - replica.a[1]) > 2.8f) { forget(); return false; }
+    bool move(const Pose& local, const Pose& replica, int seq, const float* prior, int64_t now, float out[3]) {
+        away[0] = 0;
+        if (local.battle) return release();
+        if (holding(now) && !other.battle) {
+            if (takeoff >= 0 && !starting) { landing = true; takeoff = -1; }
+            gait = "Holding"; still = 0; lastYaw = NAN;
+            return (landing && lower(replica, prior, 0, 0, out)) || give(out, 0, Hold, 0);
+        }
+        if (!connected(now) || other.battle) return release();
+        float x = other.a[0] - replica.a[0], z = other.a[2] - replica.a[2];
+        const float dx = other.a[0] - local.a[0], dz = other.a[2] - local.a[2];
+        if (dx * dx + dz * dz > 225 || x * x + z * z > 144 || std::fabs(other.a[1] - local.a[1]) > 3 ||
+            std::fabs(other.a[1] - replica.a[1]) > 2.8f) { directions(local, now); return release(); }
+        trend = NAN;
+        // Cover time since the pose was due. Full age overshoots when the peer stops.
+        const int64_t late = now - other.ms - offset;
+        const float age = float(late < 0 ? 0 : late > 200 ? 200 : late) / 1000 * 0.4f;
+        x += vx * age; z += vz * age;
         if (prior && prior[1] > 0 && prior[1] < Face) { x -= prior[0]; z -= prior[2]; }
         const float distance = std::sqrt(x * x + z * z);
         const float scale = distance < 0.085f ? 0.f : std::fmin(1.f, 0.9f / distance);
-        const float y = peer.a[1];
-        if (!tracking || peer.ms - lastSample > 400 || peer.ms < lastSample) {
-            forget(); tracking = true; floorY = y; lastSample = peer.ms; observed = peer.seq;
-        }
-        if (observed != peer.seq) {
-            if (takeoff < 0) {
-                if (grounded >= 2 && y - floorY > 0.16f && y - floorY < 1.15f && peer.ms - lastSample <= 250) {
-                    takeoff = peer.ms; replicaFloor = replica.a[1];
-                } else { grounded = std::fabs(y - floorY) < 0.09f ? grounded + 1 : 0; floorY = y; }
-            }
-            observed = peer.seq; lastSample = peer.ms;
-        }
         if (takeoff >= 0) {
-            const int64_t elapsed = peer.ms - takeoff;
-            const float rise = elapsed > 1300 ? 0.f : std::fmax(0.f, std::fmin(2.1f, y - floorY));
+            if (starting) { replicaFloor = replica.a[1]; starting = false; }
+            const int64_t elapsed = other.ms - takeoff;
+            const float rise = std::fmax(0.f, std::fmin(2.1f, other.a[1] - floorY));
             float dy = replicaFloor + rise - replica.a[1];
             if (prior && vertical(prior[1])) dy -= prior[1] - 2;
-            if (elapsed > 1900 || (rise < 0.07f && std::fabs(dy) < 0.07f)) {
-                takeoff = -1; grounded = 0; floorY = y;
-            } else if (std::fabs(dy) > 0.035f) {
-                gait = "Air"; still = 0; lastYaw = NAN;
-                out[0] = x * scale; out[1] = 2 + std::fmax(-0.5f, std::fmin(0.5f, dy)); out[2] = z * scale;
-                return true;
-            }
+            if (elapsed > 1300 || (rise < 0.07f && std::fabs(dy) < 0.07f)) { takeoff = -1; grounded = 0; rising = false; landing = true; }
+            else if (std::fabs(dy) > 0.035f) { gait = "Air"; still = 0; lastYaw = NAN; return lift(out, x * scale, dy, z * scale); }
         }
+        if (landing && lower(replica, prior, x * scale, z * scale, out)) return true;
         if (scale != 0) {
             still = 0; lastYaw = NAN; gait = distance > 0.55f ? "Fast" : "Moving";
-            out[0] = x * scale; out[1] = float(10 + seq % 990000); out[2] = z * scale;
-            return true;
+            return give(out, x * scale, float(10 + seq % 990000), z * scale);
         }
         gait = "Idle";
-        const float yaw = wrap(peer.a[4]);
+        const float yaw = wrap(other.a[4]);
         if (++still >= 3 && (std::isnan(lastYaw) || std::fabs(wrap(yaw - lastYaw)) >= 6)) {
             lastYaw = yaw;
-            const double angle = yaw * 3.14159265358979323846 / 180;
-            out[0] = 0.5f * float(std::sin(angle)); out[1] = Face; out[2] = 0.5f * float(std::cos(angle));
-            return true;
+            const double angle = yaw * Pi / 180;
+            return give(out, 0.5f * float(std::sin(angle)), Face, 0.5f * float(std::cos(angle)));
         }
-        out[0] = 0; out[1] = Hold; out[2] = 0;
-        return true;
+        return give(out, 0, Hold, 0);
     }
 };
 
@@ -140,7 +211,9 @@ class Link {
     BCRYPT_ALG_HANDLE alg_{};
     uint8_t key_[16]{}, nonce_[16]{}, remote_[16]{};
     int32_t received_{}, sent_{};
-    int64_t last_ = -10000, stamp_[16]{};
+    int64_t stamp_[16]{};
+    // How many updates old an acknowledgement may be. Must stay below 16.
+    static constexpr int Window = 12;
     static int64_t now() { return int64_t(GetTickCount64()); }
 
     bool sign(const uint8_t* data, uint8_t out[32]) {
@@ -175,23 +248,23 @@ class Link {
         if (!std::memcmp(b + 30, zero, 16)) return false;
         if (std::memcmp(b + 30, remote_, 16)) {
             if (connected()) return false;
-            std::memcpy(remote_, b + 30, 16); received_ = 0; valid = false; mover.forget();
+            std::memcpy(remote_, b + 30, 16); received_ = 0; motion.drop();
         }
         if (q.seq <= received_) return false;
         received_ = q.seq;
-        if (std::memcmp(b + 6, nonce_, 16) || ack < 1 || ack > sent_ || sent_ - ack > 4) return false;
+        if (std::memcmp(b + 6, nonce_, 16) || ack < 1 || ack > sent_ || sent_ - ack > Window) return false;
         const int64_t t = now();
-        if (!connected() && count > 0) { resumes++; mover.forget(); }
         ackMs = int(t - stamp_[ack % 16] > 9999 ? 9999 : t - stamp_[ack % 16]);
-        other = q; valid = true; last_ = t; count++;
+        if (motion.receive(q, t, count == 0)) resumes++;
+        count++;
         return true;
     }
-    void drop() { valid = false; mover.forget(); }
 public:
-    Pose other{}; bool valid{};
-    Mover mover;
+    Motion motion;
     int count{}, rejected{}, resumes{}, ackMs = -1;
-    bool connected() const { return valid && now() - last_ < 400; }
+    bool connected() const { return motion.connected(now()); }
+    bool holding() const { return motion.holding(now()); }
+    bool move(const Pose& local, const Pose& replica, int seq, const float* prior, float out[3]) { return motion.move(local, replica, seq, prior, now(), out); }
 
     bool open(bool client, uint32_t address, const uint8_t key[16]) {
         WSADATA w;
@@ -207,11 +280,17 @@ public:
         endpoint_.sin_family = AF_INET; endpoint_.sin_port = htons(Port); endpoint_.sin_addr.s_addr = address;
         const auto* to = reinterpret_cast<sockaddr*>(&endpoint_);
         const int bad = client ? connect(socket_, to, sizeof endpoint_) : bind(socket_, to, sizeof endpoint_);
-        if (bad || ioctlsocket(socket_, FIONBIO, &async)) { closesocket(socket_); socket_ = INVALID_SOCKET; return false; }
+        if (bad || ioctlsocket(socket_, FIONBIO, &async)) { const int e = WSAGetLastError(); close(); WSASetLastError(e); return false; }
         haveEndpoint_ = client;
         return true;
     }
-    void reset() { valid = false; sent_ += 8; ackMs = -1; mover.forget(); }
+    // After a local pause. Skips enough numbers to void every earlier acknowledgement.
+    void restart() { motion.drop(); sent_ += 16; ackMs = -1; }
+    void close() {
+        if (socket_ != INVALID_SOCKET) { closesocket(socket_); WSACleanup(); }
+        if (alg_) BCryptCloseAlgorithmProvider(alg_, 0);
+        *this = Link{};
+    }
     void exchange(Pose own) {
         uint8_t b[256];
         own.seq = ++sent_; stamp_[sent_ % 16] = now();
@@ -219,7 +298,7 @@ public:
             const int n = client_ ? send(socket_, reinterpret_cast<char*>(b), Size, 0)
                                   : sendto(socket_, reinterpret_cast<char*>(b), Size, 0,
                                            reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);
-            if (n < 0 && WSAGetLastError() != WSAEWOULDBLOCK) drop();
+            if (n < 0 && WSAGetLastError() != WSAEWOULDBLOCK) motion.drop();
         }
         for (int i = 0; i < 64; i++) {
             sockaddr_in from{}; int size = sizeof from;
@@ -229,7 +308,7 @@ public:
                 if (e == WSAEWOULDBLOCK) break;
                 if (e == WSAEMSGSIZE) { rejected++; continue; }
                 // Nobody is listening yet, or the network dropped. Retry next tick.
-                drop(); break;
+                motion.drop(); break;
             }
             if (client_) from = endpoint_;
             const bool same = from.sin_addr.s_addr == endpoint_.sin_addr.s_addr && from.sin_port == endpoint_.sin_port;

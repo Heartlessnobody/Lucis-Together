@@ -1,6 +1,6 @@
 // Lucis Together in-game bridge. Installed as dinput8.dll beside ffxv_s.exe; the
 // game loads it by name and we forward the one real export to Windows' copy.
-#include "bridge.h"
+#include "lobby.h"
 #include <mmsystem.h>
 #include <unknwn.h>
 #include <cstdlib>
@@ -13,6 +13,9 @@ HMODULE self;
 wchar_t folder[MAX_PATH];
 lt::Bridge bridge;   // static on purpose, see Bridge
 lt::Link link_;
+lt::Lobby lobby;
+bool allowed;
+HANDLE session;      // the bridge thread while a session runs
 
 bool besidePath(const wchar_t* name, wchar_t* out) { return swprintf(out, MAX_PATH, L"%ls%ls", folder, name) > 0; }
 
@@ -44,50 +47,53 @@ bool supportedGame() {
     return ok;
 }
 
+DWORD WINAPI bridgeThread(void*) { bridge.run(); return 0; }
+
 DWORD WINAPI work(void*) {
     using namespace lt;
-    wchar_t path[MAX_PATH], ini[MAX_PATH];
+    wchar_t path[MAX_PATH], old[MAX_PATH], ini[MAX_PATH];
     besidePath(L"LucisTogether.ini", ini);
-    if (GetFileAttributesW(ini) == INVALID_FILE_ATTRIBUTES) return 0;   // no ini, stay a plain forwarder
     char mode[16], invite[96], address[32];
     iniText(ini, L"Mode", mode, sizeof mode); iniText(ini, L"Invite", invite, sizeof invite); iniText(ini, L"Address", address, sizeof address);
-    if (!_stricmp(mode, "off") || !mode[0]) return 0;
-    besidePath(L"LucisTogether.log", path);
+    if (!mode[0]) strcpy(mode, "lobby");                       // no ini needed for normal play
+    if (!_stricmp(mode, "off")) return 0;
+    besidePath(L"LucisTogether.log", path); besidePath(L"LucisTogether-previous.log", old);
+    MoveFileExW(path, old, MOVEFILE_REPLACE_EXISTING);
     logFile = _wfopen(path, L"w");
-    log("Lucis Together native 2.0-alpha, protocol LT19, mode %s", mode);
-    if (GetPrivateProfileIntW(L"LucisTogether", L"CheckGame", 1, ini) && !supportedGame()) { log("STOP: unsupported game build"); return 0; }
+    log("Lucis Together native 2.0-alpha2, protocol LT19, mode %s", mode);
+    const char* problem = "";
+    const bool second = GetPrivateProfileIntW(L"LucisTogether", L"SecondCopy", 0, ini) != 0;
+    if (GetPrivateProfileIntW(L"LucisTogether", L"CheckGame", 1, ini) && !supportedGame()) problem = "Unsupported game build. Lucis Together is off.";
     // The desktop overlay takes the same lock, so only one of them can drive the script.
-    if (!GetPrivateProfileIntW(L"LucisTogether", L"SecondCopy", 0, ini)) {
+    else if (!second) {
         const HANDLE lock = CreateMutexW(nullptr, FALSE, L"Local\\LucisTogetherPose09");
         const DWORD got = lock ? WaitForSingleObject(lock, 0) : WAIT_FAILED;
-        if (got != WAIT_OBJECT_0 && got != WAIT_ABANDONED) { log("STOP: the desktop overlay or another copy is already connected"); return 0; }
+        if (got != WAIT_OBJECT_0 && got != WAIT_ABANDONED) problem = "The old overlay is running. Close it and restart.";
     }
-    AddVectoredExceptionHandler(1, onFault);
+    const bool window = !_stricmp(mode, "lobby");
+    if (problem[0]) { log("STOP: %s", problem); if (!window) return 0; }
+    else { AddVectoredExceptionHandler(1, onFault); timeBeginPeriod(1); }
+    if (window) { allowed = !problem[0]; lobby.run(self, problem, second); return 0; }
 
-    Mode m; Link* wire = nullptr;
-    if (!_stricmp(mode, "probe")) m = Mode::Probe;
-    else if (!_stricmp(mode, "demo")) m = Mode::Demo;
-    else if (!_stricmp(mode, "host") || !_stricmp(mode, "join")) {
-        const bool join = !_stricmp(mode, "join");
-        m = join ? Mode::Join : Mode::Host;
-        uint32_t ip = 0; uint8_t key[16];
-        if (!decodeInvite(invite, ip, key)) {
-            in_addr a{};
-            if (join || invite[0]) { log("STOP: Invite is not a valid LT9 code"); return 0; }
-            if (inet_pton(AF_INET, address, &a) != 1 || !privateAddress(a.s_addr) ||
-                BCryptGenRandom(nullptr, key, 16, BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0) { log("STOP: set Address to this PC's private IPv4 address"); return 0; }
-            ip = a.s_addr;
-            char text[25]; encodeKey(key, text);
-            besidePath(L"LucisTogether-invite.txt", path);
-            if (FILE* f = _wfopen(path, L"w")) { fprintf(f, "LT9-%s-%s\n", address, text); fclose(f); }
-            log("Invite saved to LucisTogether-invite.txt");       // never log the key
-        }
-        if (!link_.open(join, ip, key)) { log("STOP: could not open the network socket (%d)", WSAGetLastError()); return 0; }
-        wire = &link_;
-    } else { log("STOP: Mode must be probe, demo, host, join or off"); return 0; }
-    timeBeginPeriod(1);
-    bridge.start(m, wire);
+    if (!_stricmp(mode, "probe") || !_stricmp(mode, "demo")) { bridge.start(!_stricmp(mode, "demo") ? Mode::Demo : Mode::Probe, nullptr); bridge.run(); return 0; }
+    const bool join = !_stricmp(mode, "join");
+    if (!join && _stricmp(mode, "host")) { log("STOP: Mode must be lobby, probe, demo, host, join or off"); return 0; }
+    uint32_t ip = 0; uint8_t key[16];
+    if (!decodeInvite(invite, ip, key)) {
+        in_addr a{};
+        if (join || invite[0]) { log("STOP: Invite is not a valid LT9 code"); return 0; }
+        if (inet_pton(AF_INET, address, &a) != 1 || !privateAddress(a.s_addr) ||
+            BCryptGenRandom(nullptr, key, 16, BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0) { log("STOP: set Address to this PC's private IPv4 address"); return 0; }
+        ip = a.s_addr;
+        char text[25]; encodeKey(key, text);
+        besidePath(L"LucisTogether-invite.txt", path);
+        if (FILE* f = _wfopen(path, L"w")) { fprintf(f, "LT9-%s-%s\n", address, text); fclose(f); }
+        log("Invite saved to LucisTogether-invite.txt");       // never log the key
+    }
+    if (!link_.open(join, ip, key)) { log("STOP: could not open the network socket (%d)", WSAGetLastError()); return 0; }
+    bridge.start(join ? Mode::Join : Mode::Host, &link_);
     bridge.run();
+    return 0;
 }
 
 decltype(&DirectInput8Create) realCreate;
@@ -106,6 +112,30 @@ extern "C" HRESULT WINAPI DirectInput8Create(HINSTANCE instance, DWORD version, 
     static INIT_ONCE once = INIT_ONCE_STATIC_INIT;
     InitOnceExecuteOnce(&once, loadReal, nullptr, nullptr);
     return realCreate ? realCreate(instance, version, id, out, outer) : E_FAIL;
+}
+
+// Both run on the lobby's thread.
+bool lt::beginSession(bool join, const char* invite, char* error, int size) {
+    uint32_t ip; uint8_t key[16];
+    if (!allowed || session || !decodeInvite(invite, ip, key)) return false;
+    if (!link_.open(join, ip, key)) {
+        const int e = WSAGetLastError(); log("Socket failed (%d)", e);
+        snprintf(error, size_t(size), e == WSAEADDRINUSE || e == WSAEACCES ? "UDP port 41771 is in use. Close the other host." : "Could not open the network (%d).", e);
+        return false;
+    }
+    log(join ? "Joining" : "Hosting");
+    bridge.start(join ? Mode::Join : Mode::Host, &link_);
+    session = CreateThread(nullptr, 0, bridgeThread, nullptr, 0, nullptr);
+    if (session) return true;
+    link_.close(); snprintf(error, size_t(size), "Could not start the session.");
+    return false;
+}
+void lt::endSession() {
+    if (!session) return;
+    bridge.stop();
+    WaitForSingleObject(session, INFINITE);                     // every bridge loop checks stop within a scan
+    CloseHandle(session); session = nullptr;
+    link_.close(); log("Disconnected");
 }
 
 BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {

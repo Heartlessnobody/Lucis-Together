@@ -6,19 +6,22 @@
 using namespace lt;
 #define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #x); return 1; } } while (0)
 
-static int trace() { // stdin: ms seq battle peer[6] own[3] replica[3] ; prior is the last output
-    Mover m; float prior[3]; bool have = false; double r[15];
+static int trace() { // stdin: now got ms seq battle peer[6] own[3] ownYaw ownBattle replica[3]; prior is the last output
+    Motion m; float prior[3]; bool have = false; double r[19];
     int n = 0;
-    while (scanf("%lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf", r, r + 1, r + 2, r + 3, r + 4, r + 5, r + 6, r + 7, r + 8, r + 9, r + 10, r + 11, r + 12, r + 13, r + 14) == 15) {
-        Pose p{int64_t(r[0]), int(r[1]), r[2] != 0, {}}, own{}, rep{};
-        for (int i = 0; i < 6; i++) p.a[i] = float(r[3 + i]);
-        for (int i = 0; i < 3; i++) { own.a[i] = float(r[9 + i]); rep.a[i] = float(r[12 + i]); }
+    for (;;) {
+        for (double& v : r) if (scanf("%lf", &v) != 1) return 0;
+        const int64_t now = int64_t(r[0]);
+        Pose p{int64_t(r[2]), int(r[3]), r[4] != 0, {}}, own{}, rep{};
+        for (int i = 0; i < 6; i++) p.a[i] = float(r[5 + i]);
+        for (int i = 0; i < 3; i++) { own.a[i] = float(r[11 + i]); rep.a[i] = float(r[16 + i]); }
+        own.a[4] = float(r[14]); own.battle = r[15] != 0;
+        if (r[1] == 2) m.drop(); else if (r[1] == 1) m.receive(p, now, n == 0);
         float d[3];
-        const bool go = m.move(p, true, own, rep, ++n, have ? prior : nullptr, d);
-        if (go) printf("%.5f %.5f %.5f %s\n", d[0], d[1], d[2], m.gait); else printf("none\n");
+        const bool go = m.move(own, rep, ++n, have ? prior : nullptr, now, d);
+        if (go) printf("%.5f %.5f %.5f %s\n", d[0], d[1], d[2], m.gait); else printf("none %s\n", m.away);
         have = go; if (go) memcpy(prior, d, 12);
     }
-    return 0;
 }
 int main(int c, char**) {
     if (c > 1) return trace();
