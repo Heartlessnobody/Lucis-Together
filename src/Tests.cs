@@ -41,9 +41,11 @@ static class Tests {
                     for(int i=0;i<8;i++){wrong.Exchange(c);host.Exchange(h);Thread.Sleep(3);}
                     Check(!host.connected && !wrong.connected,"wrong invite");
                 }
-                for(int i=0;i<160;i++){
-                    h.ms=c.ms=i*100;
-                    if(i<80){h.a[2]+=0.08f;c.a[2]-=0.08f;}
+                // In real time, as in the game: the companion replays the peer's path by the clock.
+                var clock=Stopwatch.StartNew();
+                for(int i=0;i<140;i++){
+                    h.ms=c.ms=clock.ElapsedMilliseconds;
+                    h.a[2]=0.0008f*Math.Min(7500,h.ms);c.a[2]=-h.a[2];
                     host.Exchange(h);client.Exchange(c);
                     var nextA=host.Move(h,gladio,i+1,a);
                     var nextB=client.Move(c,noctis,i+1,b);
@@ -54,10 +56,23 @@ static class Tests {
                         if(a[1]==999998 && b[1]==999998)holds++;
                         else moves++;
                     }
-                    Thread.Sleep(4);
+                    Thread.Sleep((int)Math.Max(1,(i+1)*100-clock.ElapsedMilliseconds));
                 }
-                Check(holds>50 && moves>40 && host.connected && client.connected,"movement or idle");
-                Check(Math.Abs(noctis.a[2]-h.a[2])<0.1 && Math.Abs(gladio.a[2]-c.a[2])<0.1,"positions");
+                Check(holds>30 && moves>40 && host.connected && client.connected,"movement or idle");
+                Check(Math.Abs(noctis.a[2]-h.a[2])<0.65 && Math.Abs(gladio.a[2]-c.a[2])<0.65,"positions"); // he may rest up to 0.6 off
+                // The peer runs at 11 units a second. No single step may exceed 0.9. Towards the host, to stay in range.
+                double longest=0;
+                long began=clock.ElapsedMilliseconds,sentAt=c.ms+100;float startX=c.a[0];
+                for(int i=0;i<9;i++){
+                    long gone=clock.ElapsedMilliseconds-began;
+                    c.ms=sentAt+gone;h.ms+=100;c.a[0]=startX-0.011f*gone;client.Exchange(c);Thread.Sleep(3);host.Exchange(h);
+                    var d=host.Move(h,gladio,335+i,a);
+                    if(a!=null && a[1]<PartyLink.Face){gladio.a[0]+=a[0];gladio.a[2]+=a[2];}
+                    a=d;if(d!=null && d[1]<PartyLink.Face)longest=Math.Max(longest,Math.Sqrt(d[0]*d[0]+d[2]*d[2]));
+                    Thread.Sleep((int)Math.Max(1,began+(i+1)*100-clock.ElapsedMilliseconds));
+                }
+                Check(Math.Abs(longest-0.9)<0.001,"sprint cap "+longest);
+                c.a[0]=startX;gladio.a[0]=startX;gladio.a[2]=c.a[2];a=null;
                 Thread.Sleep(450);
                 Check(!host.connected && !client.connected && host.Move(h,gladio,200,a)[1]==PartyLink.Hold,"hold");
                 Thread.Sleep(850);
@@ -94,8 +109,7 @@ static class Tests {
                     if(PartyLink.Vertical(d[1])){air++;push=d[1]-2;}
                 }
                 Check(air==1 && push>0.18f && push<0.3f,"one push per jump, "+air+" of "+push);
-                q=host.other;q.a[0]+=4;
-                Check(Math.Abs(host.Move(h,gladio,335,null)[0]-0.9)<0.001,"sprint cap");
+                q=host.other;
                 q.a[0]=h.a[0];q.a[2]=h.a[2]+30;h.a[4]=0;gladio.a[0]=h.a[0];gladio.a[2]=h.a[2];
                 Check(host.Move(h,gladio,336,null)[1]>10 && host.follow==PartyLink.State.CatchingUp,"no place command: walk back to a far friend");
                 q.a[2]=h.a[2]+200;
