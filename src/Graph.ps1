@@ -471,7 +471,7 @@ Assert-Links $keepTaken in_ @($setHealth,$kill)
 foreach($pull in $fightPulls){
   Assert-Links $pull.pull in_ @($pull.played)
   if($pull.pull.in_.connections_.reference.relativePath -ne 'false_'){throw 'A fight could move the player'}
-  if($pull.pull.inValue_.connections_.reference.relativePath -ne $pull.member){throw "Wrong fighter"}
+  if($pull.pull.actor_.connections_.reference.relativePath -ne $pull.member){throw "Wrong fighter"}
 }
 if($local.inValue_.connections_.reference.relativePath -ne 'actor_'){throw 'Wrong local actor'}
 "PASS four companion lanes, character swap, guarded idle, $($actual.Count-1155) nodes, $($edges/2) links, sibling integrity"

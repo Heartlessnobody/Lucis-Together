@@ -87,10 +87,10 @@ static int fights() {
         CHECK(asks == 3 && f.message().stage == FightMsg::Ended);
         me.ms = now; CHECK(!f.start(me, nullptr)); w.health = w.most = 0;
         CHECK(f.tick(w.view(), nullptr, -1, nullptr, now, o) && o.number == 1); w.health = w.most = 1000; f.tick(w.view(), nullptr, -1, nullptr, now += 100, o);
-        there.a[0] = 5; CHECK(!f.tick(w.view(), &mate, 1, &there, now += 200, o));   // close enough: leave it to the AI
-        there.a[0] = 9; int pulls = 0;
-        for (int i = 0; i < 40; i++) if (f.tick(w.view(), &mate, 1, &there, now += 100, o)) { CHECK(o.number == 5 && o.spotted && std::fabs(o.spot[0] - mate.a[0]) <= 1.41f); mate.a[0] = o.spot[0]; pulls++; }
-        CHECK(pulls == 5 && there.a[0] - mate.a[0] < 2.6f);
+        there.a[0] = 9; CHECK(!f.tick(w.view(), &mate, 1, &there, now += 200, o));   // close enough: leave it to the AI
+        there.a[0] = 12; int pulls = 0;
+        for (int i = 0; i < 40; i++) if (f.tick(w.view(), &mate, 1, &there, now += 100, o)) { CHECK(o.number == 5 && o.spotted && o.spot[0] == 12); pulls++; if (pulls == 2) mate.a[0] = o.spot[0]; }
+        CHECK(pulls == 2 && mate.a[0] == 12); // asked again after 2 s, then left to the AI
     }
     for (float regen : {0.f, 5.f, 60.f}) { // the friend alone beats an enemy that keeps recovering, as in the first live test
         Fight f; World w; FightOrder o; f.reset(true); Pose me{}; me.ms = 1000; int64_t now = 1000; f.start(me, nullptr);

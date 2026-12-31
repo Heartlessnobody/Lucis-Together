@@ -146,6 +146,11 @@ class Sim:
         elif k == 'SequenceActionAISetForceTarget':
             assert pin == 'inSet_'; self.log.append((self.now, 'target', self.actor(*self.one(i, 'inActor_')), self.actor(*self.one(i, 'inTargets_'))))
         elif k == 'SequenceActionSetForceEncountGage': self.log.append((self.now, 'gauge', float(self.text(i, 'encountGage_'))))
+        elif k == 'SequenceActionSetBattleAreaInfoClearAll': assert self.text(i, 'teritoryFixId_') == 'UE_PLOT9_TRAP'; self.log.append((self.now, 'forget'))
+        elif k == 'SequenceActionActorTeleport':
+            who = self.actor(*self.one(i, 'actor_')); to = self.value(*self.one(i, 'position_')); turn = self.value(*self.one(i, 'rotation_'))
+            assert who != self.player and who in self.party and turn[1] == 45. + who, 'moved the wrong character'
+            self.log.append((self.now, 'place', who, tuple(round(b - a, 3) for a, b in zip(self.party[who], to))))
         elif 'DynamicBattleArea' in k:
             assert 'UE_PLOT9_TRAP' == self.text(i, 'teritoryFixId_')
             if k.endswith('Delete'): self.area = None; self.fire(i, 'out_')
@@ -182,7 +187,7 @@ class Sim:
 def fights(path):
     s = Sim(path); s.run(5.06); state = lambda: s.tagged(FIGHT)[1]
     for tag in (PLACE, SPOT, COMMAND): assert s.tagged(tag)[0] == s.tagged(FIGHT)[0], 'fight vectors out of step'
-    assert state() == (0, 0, 0) and not s.fight(2, 50) and not s.fight(3) and not s.fight(8, 0, (1, 2, 3)) and not s.fight(9) and not s.fight(10) and state() == (0, 0, 0)
+    assert state() == (0, 0, 0) and not s.fight(2, 50) and not s.fight(3) and not s.fight(8, 0, (1, 2, 3)) and not s.fight(9) and not s.fight(12) and state() == (0, 0, 0)
     assert [x[0] for x in s.fight(1, 0, (104, 73, 200))] == ['create'] and not s.fight(1, 0, (1, 1, 1)) # still loading
     s.run(1.5); assert len(s.enemies) == 1 and state() == (1000, 1000, 0) and s.tagged(PLACE)[1] == (104, 73, 200)
     assert not s.fight(1, 0, (1, 1, 1)); print('PASS fight: one enemy appears where asked, once')
@@ -193,10 +198,11 @@ def fights(path):
     s.battle = True
     for k, name in enumerate(('Noctis', 'Gladio', 'Prompto', 'Ignis')):
         got = s.fight(4 + k, 0, [a + b for a, b in zip(s.party[k], (1, 0, .5))])
-        assert got == ([] if k == s.player else [('hold', k), ('move', k, (1, 0, .5))]), (name, got)
+        assert got == ([] if k == s.player else [('place', k, (1, 0, .5))]), (name, got)
     foe = next(iter(s.enemies)); begin = [('join', foe), ('target', foe, s.player), ('gauge', 100)]
     assert sorted(s.fight(9), key=str) == sorted([('area', (104, 73, 200))] + begin, key=str) # the enemy joins a battle area where it appeared
     assert sorted(s.fight(9), key=str) == sorted(begin, key=str)                              # asking again keeps the same area
+    assert s.fight(10) == [('gauge', 0)] and s.area is None; s.fight(9); assert set(s.fight(11)) == {('gauge', 0), ('forget',)} and s.area is None
     assert s.fight(8, 0, (105, 73, 200))[0][::2] == ('move', (1, 0, 0)); del s.party[2]; assert not s.fight(6, 0, (1, 1, 1))
     print('PASS fight: totals apply once, local hits are kept, companions move in battle and the player never does')
     assert [x[0] for x in s.fight(2, 893)] == ['kill'] and state() == (0, 1000, 893)

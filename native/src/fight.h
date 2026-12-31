@@ -16,9 +16,9 @@ struct FightOrder { int number; float value, spot[3]; bool spotted; };
 
 class Fight {
     static constexpr int LoadWait = 12000, Tries = 3;
-    static constexpr float Range = 40, Stray = 6, Near = 2.5f, Step = 1.4f, Apart = 5;
+    static constexpr float Range = 40, Stray = 10, Step = 1.4f, Apart = 5;
     FightMsg mine_{}, other_{};
-    int64_t heard_ = -10000, asked_ = -100000, moved_{}, pushed_{}; int tries_{}; bool pulling_{}, askSeen_{}; uint8_t asksDone_{};
+    int64_t heard_ = -10000, asked_ = -100000, moved_{}, pushed_{}; int tries_{}; bool askSeen_{}; uint8_t asksDone_{};
     double raw_{}, healed_{}; bool cleared_{}; char text_[96]{};
     static float flat(const float a[3], const float b[3]) { const float x = a[0] - b[0], z = a[2] - b[2]; return std::sqrt(x * x + z * z); }
     static void toward(const float from[3], const float to[3], float out[3]) {
@@ -28,7 +28,7 @@ class Fight {
     void begin(uint32_t round, const float place[3]) {
         const uint8_t asks = mine_.asks; mine_ = FightMsg{}; mine_.asks = asks;
         mine_.round = round; mine_.stage = FightMsg::Loading; std::memcpy(mine_.place, place, 12);
-        raw_ = healed_ = 0; tries_ = 0; asked_ = -100000; cleared_ = pulling_ = false; say("Getting the enemy ready");
+        raw_ = healed_ = 0; tries_ = 0; asked_ = -100000; cleared_ = false; say("Getting the enemy ready");
     }
     void say(const char* s) { snprintf(text_, sizeof text_, "%s", s); }
     bool same(int64_t now) const { return now - heard_ < 1200 && other_.round == mine_.round; }
@@ -116,12 +116,13 @@ public:
         if (due > v.taken) return order(2, float(due));
         if (same(now) && other_.stage == FightMsg::Ended) { mine_.stage = FightMsg::Ended; asked_ = -100000; say("Fight called off"); return false; }
 
-        // The game's own AI fights for the companion. Only bring it back when it
-        // strays from where the friend stands.
+        // The game's own AI fights for the companion. Only bring it back, in one
+        // jump, when it strays from where the friend stands.
         if (companion && friend_ && character >= 0 && character < 4) {
             const float far_ = flat(companion->a, friend_->a);
-            pulling_ = far_ < Range * 2 && std::fabs(companion->a[1] - friend_->a[1]) < 3 && far_ > (pulling_ ? Near : Stray);
-            if (pulling_ && now - moved_ >= 190) { moved_ = now; toward(companion->a, friend_->a, out.spot); out.spotted = true; return order(4 + character); }
+            if (far_ > Stray && far_ < Range * 2 && std::fabs(companion->a[1] - friend_->a[1]) < 3 && now - moved_ >= 2000) {
+                moved_ = now; std::memcpy(out.spot, friend_->a, 12); out.spotted = true; return order(4 + character);
+            }
         }
         // Both see their own copy of the enemy. The guest's follows the host's.
         if (!host && same(now) && other_.stage == FightMsg::Alive && now - pushed_ >= 390 && flat(v.enemy, other_.enemy) > Apart &&

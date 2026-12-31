@@ -163,8 +163,8 @@ class Bridge {
     // ---- the shared fight. The script runs it in a loop of its own.
     Slot foe_[4]; bool haveFight_; int fightPhase_, fightPeers_; int64_t fightAt_, fightSeen_;
     Fight fight_; std::atomic<bool> fightKey_; Pose me_, replica_; bool posed_;
-    int64_t engageAt_; int engages_; bool wasBattling_;
-    int trial_, trialNear_; int64_t trialAt_, trialNext_, trialSeen_; FightMsg partner_; float trialFrom_, pullFrom_[3], pullTo_[3]; bool trialOk_;
+    int64_t engageAt_; int engages_; bool wasBattling_, begun_; int calms_; int64_t calmAt_;
+    int trial_, trialNear_; int64_t trialAt_, trialNext_, trialSeen_, trialGap_; FightMsg partner_; float trialFrom_, pullFrom_[3], pullTo_[3]; bool trialOk_;
 
     void bindFight() {              // keeps looking until all four vectors have been seen changing
         const Slot* found[4]{};
@@ -217,7 +217,11 @@ class Bridge {
         }
         // Hits land without battle mode, but the party's AI does not fight. Ask for it a few times.
         if (fight_.message().stage != FightMsg::Alive) engages_ = 0, engageAt_ = t;
-        else if (!go && !me_.battle && v.health > 0 && engages_ < 5 && t - engageAt_ > 1500) { engageAt_ = t; engages_++; o = FightOrder{}; o.number = 9; go = true; }
+        else if (!go && !me_.battle && v.health > 0 && engages_ < 5 && t - engageAt_ > 1500) { engageAt_ = t; engages_++; begun_ = true; calms_ = 0; o = FightOrder{}; o.number = 9; go = true; }
+        // The game never ends a battle the script started, so end it once the enemy is gone.
+        if (fight_.active() || v.present() || !begun_) calmAt_ = t;
+        else if (!me_.battle) { if (t - calmAt_ > 3000) begun_ = false; }
+        else if (!go && calms_ < 8 && t - calmAt_ > 1500) { calmAt_ = t; calms_++; o = FightOrder{}; o.number = calms_ % 3 ? 10 : 11; go = true; }
         if (go && now() - t < 75) give(o, phase);
         reportFight(v, t);
     }
@@ -227,6 +231,7 @@ class Bridge {
         // If the second write misses its update, the script drops the lone position.
         const bool ok = (!o.spotted || put(foe_[2], phase, o.spot[0], o.spot[1], o.spot[2])) && put(foe_[3], phase, o.value, float(o.number), 0);
         if (o.number == 9) log("Fight order 9, start the battle, try %d %s", engages_, ok ? "sent" : "missed");
+        else if (o.number > 9) log("Fight order %d, end the battle, try %d %s", o.number, calms_, ok ? "sent" : "missed");
         else if (o.number < 4 || !ok) log("Fight order %d value %.0f %s", o.number, o.value, ok ? "sent" : "missed");
     }
     void reportFight(const FightView& v, int64_t t) {
@@ -242,7 +247,7 @@ class Bridge {
         const auto next = [&](int step) { trial_ = step; trialAt_ = t; };
         const auto fail = [&](const char* name, const char* why) { result(name, false, why); log("FIGHT DONE: FAIL"); trial_ = 99; return false; };
         if (trial_ == 99) return false;
-        if (trialSeen_ && t - trialSeen_ > 500) { trialAt_ += t - trialSeen_; trialNext_ += t - trialSeen_; log("Trial: the script was paused for %.1f s", double(t - trialSeen_) / 1000); } // a menu or quest screen
+        if (trialSeen_ && t - trialSeen_ > 500) { trialAt_ += t - trialSeen_; trialNext_ += t - trialSeen_; trialGap_ += t - trialSeen_; log("Trial: the script was paused for %.1f s", double(t - trialSeen_) / 1000); } // a menu or quest screen
         trialSeen_ = t;
         if (me_.battle) wasBattling_ = true;
         if (trial_ == 0) {
@@ -266,11 +271,11 @@ class Bridge {
             result("create", true, s); log("SHOT fight-1-enemy"); next(2); return go;
         case 2: // a friend's hit, a quarter of its health
             if (t - trialAt_ < 2000) return go;
-            trialFrom_ = v.health + v.taken; partner_.dealt = std::ceil(v.most / 4); next(3); return go;
+            trialFrom_ = v.health + v.taken; partner_.dealt = std::ceil(v.most / 4); trialGap_ = 0; next(3); return go;
         case 3:
             if (v.taken < partner_.dealt && t - trialAt_ < 3000) return go;
             snprintf(s, sizeof s, "asked for %.0f, script took %.0f, health %.0f, was %.0f", partner_.dealt, v.taken, v.health, trialFrom_);
-            result("friend-damage", v.taken >= partner_.dealt && v.health > 0 && v.health <= trialFrom_ - partner_.dealt + v.most * 0.02f, s); // it recovers a little between updates
+            result("friend-damage", v.taken >= partner_.dealt && v.health > 0 && v.health <= trialFrom_ - partner_.dealt + v.most * (0.02f + 0.01f * trialGap_ / 1000), s); // it recovers a little between updates, and while a tip screen is open
             log("SHOT fight-2-hurt"); log("Trial: fight it now, for up to 60 s"); next(4); return go;
         case 4: // the player and the companions fight. Their damage has to show up as ours
             if (m.stage == FightMsg::Dead) { result("own-damage", m.dealt > 0, fight_.text()); log("Trial: it fell before the companion test"); next(7); return go; }
@@ -293,9 +298,8 @@ class Bridge {
                 snprintf(s, sizeof s, "moved %.1f, from %.1f,%.1f to %.1f,%.1f, asked for %.1f,%.1f, near it in %d of about 60 updates", moved, pullFrom_[0], pullFrom_[2], replica_.a[0], replica_.a[2], to[0], to[2], trialNear_);
                 result("companion", trialNear_ > 10 && moved > 3, s); log("SHOT fight-4-companion"); trialFrom_ = m.dealt; next(6); return go;
             }
-            if (go || t < trialNext_ || far_ < 1) return go;
-            trialNext_ = t + 190; const float k = far_ > 1.4f ? 1.4f / far_ : 1;
-            o = FightOrder{}; o.number = 4 + roster.lane(); o.spotted = true; o.spot[0] = replica_.a[0] + x * k; o.spot[1] = to[1]; o.spot[2] = replica_.a[2] + z * k; return true; }
+            if (go || t < trialNext_ || far_ < 3) return go;
+            trialNext_ = t + 1000; o = FightOrder{}; o.number = 4 + roster.lane(); o.spotted = true; std::memcpy(o.spot, to, 12); return true; }
         case 6: // let go for 8 s, then the friend lands the last hit
             if (m.stage == FightMsg::Dead) { const bool friends = partner_.dealt >= m.most; result("last-hit", friends, friends ? "it fell to the friend's hit" : "it fell to the player first"); log("SHOT fight-5-down"); next(7); return go; }
             if (t - trialAt_ < 8000) return go;
@@ -574,7 +578,7 @@ public:
         ready_ = havePending_ = wasLinked_ = wasBattle_ = false;
         seq_ = refresh_ = verified_ = commands_ = misses_ = demoStart_ = 0; stop_ = false;
         haveFight_ = posed_ = false; fightKey_ = false; fightPeers_ = 0; fightAt_ = fightReport_ = toldAt_ = 0; stageSeen_ = 0;
-        fight_.reset(mode != Mode::Join); trial_ = 0; trialAt_ = trialNext_ = trialSeen_ = engageAt_ = 0; engages_ = 0; wasBattling_ = false; partner_ = FightMsg{}; told_[0] = 0;
+        fight_.reset(mode != Mode::Join); trial_ = 0; trialAt_ = trialNext_ = trialSeen_ = engageAt_ = 0; engages_ = calms_ = 0; calmAt_ = 0; wasBattling_ = begun_ = false; partner_ = FightMsg{}; told_[0] = 0;
         wait(State::Searching);
     }
     // The fight key or button. Starts a shared fight, or calls off the current one.

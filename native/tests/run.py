@@ -82,7 +82,7 @@ def singles():
         'moves': Game('moves', 'Mode=moves', '--seconds', 72, '--walk', 0),
         'strong': Game('strong', 'Mode=moves', '--seconds', 72, '--walk', 0, '--lift', 270),
         'fight': Game('fight', 'Mode=fight\nFightDelay=5', '--seconds', 64, '--walk', 0, '--hits', 2, '--mod2', 1),
-        'recovers': Game('recovers', 'Mode=fight\nFightDelay=5', '--seconds', 64, '--walk', 0, '--hits', 7, '--regen', 5, '--mod2', 1),
+        'recovers': Game('recovers', 'Mode=fight\nFightDelay=5', '--seconds', 64, '--walk', 0, '--hits', 7, '--regen', 5, '--stubborn', 1, '--mod2', 1),
         'fightas': Game('fightas', 'Mode=fight\nFightDelay=5\nCharacter=Gladiolus', '--seconds', 66, '--walk', 0, '--hits', 2, '--mod2', 1),
         'nofight': Game('nofight', 'Mode=fight\nFightDelay=5', '--seconds', 14, '--walk', 0),
         'swap': Game('swap', 'Mode=swap', '--seconds', 90, '--walk', 0, '--mod2', 1),

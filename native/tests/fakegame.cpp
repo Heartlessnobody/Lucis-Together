@@ -60,18 +60,18 @@ struct Side { // five live slots, six with mod 2.0, separated by canaries as nei
 // The fight loop of src/Combat.ps1, with a loading delay and an enemy that loses
 // `hits` health per update to this game's own party.
 struct Fight {
-    Side side; int phase = 0, loading = 0, dying = 0, created = 0, killed = 0, orders = 0, hits = 0; bool fresh = true, alive = false, battle = false; double regen = 0;
+    Side side; int phase = 0, loading = 0, dying = 0, created = 0, killed = 0, orders = 0, hits = 0; bool fresh = true, alive = false, battle = false, stubborn = false; double regen = 0;
     double health = 0, most = 0, taken = 0, local = 0; float at[3]{};
     static constexpr float State = 7121521, Place = 7221637, Spot = 7321843, Order = 7331957, Idle = -4567123;
     void open(int h, int m) { hits = h; most = m; side.create(0, false); }
-    void remove() { alive = battle = false; health = taken = 0; dying = 0; }
+    void remove() { alive = false; health = taken = 0; dying = 0; }
     void tick(Actor& own, Actor* cast, int player) {
         if (alive && health > 0) health = fmin(most, health + regen); // seen in the real game: about 5 per update
         const Vec spot = side.get(2), in = side.get(3); const int n = int(in.y);
         if (!fresh && (spot.w != Spot + (phase ^ 1) || in.w != Order + (phase ^ 1))) violation("fight tag", in);
         if (!fresh && in.y != Idle) {
             orders++;
-            if (n < 1 || n > 9 || in.y != float(n)) violation("fight order", in);
+            if (n < 1 || n > 11 || in.y != float(n)) violation("fight order", in);
             const bool placed = spot.y != Idle; if (placed != (n == 1 || (n > 3 && n < 9))) violation("fight spot", spot);
             if (n == 1 && !alive && !loading) { loading = 12; memcpy(at, &spot, 12); }
             if (n == 2 && alive && in.x > taken) { health -= in.x - taken; taken = in.x; }
@@ -79,9 +79,10 @@ struct Fight {
             if (n >= 4 && n <= 7) { // a companion, never the one the player controls
                 Actor& a = cast[n - 4];
                 if (n - 4 == player) violation("moved player", spot);
-                else { if (hypot(spot.x - a.x, spot.z - a.z) > 1.5) violation("fight step", spot); a.x = spot.x; a.y = spot.y; a.z = spot.z; }
+                else { a.x = spot.x; a.y = spot.y; a.z = spot.z; }
             }
             if (n == 9 && alive) battle = true;
+            if (n == 11 || (n == 10 && !stubborn)) battle = false; // the real game does not end it by itself
             if (n == 8 && alive) memcpy(at, &spot, 12);
         }
         if (loading && !--loading) { alive = true; health = most; taken = 0; created++; printf("ENEMY created %.2f %.2f %.2f, player %.2f %.2f\n", at[0], at[1], at[2], own.x, own.z); }
@@ -139,7 +140,7 @@ int main(int c, char** v) {
     Actor cast[4] = {{100, 73, 200, 37}, {102, 73, 200, 0}, {101, 73, 202, 0}, {99, 73, 202, 0}};
     Actor &noctis = cast[0], &gladio = cast[1];
     bool joined = false; Side side; side.create(6517421, misalign, mod2 ? 6 : 5);
-    Fight fight; if (const int hits = option(c, v, "--hits", 0)) fight.open(hits, option(c, v, "--health", 1000)); fight.regen = option(c, v, "--regen", 0);
+    Fight fight; if (const int hits = option(c, v, "--hits", 0)) fight.open(hits, option(c, v, "--health", 1000)); fight.regen = option(c, v, "--regen", 0); fight.stubborn = option(c, v, "--stubborn", 0);
     bool fresh = true; int phase = 0, ticks = 0, commands = 0, challenges = 0, switchAt = -1, reloadAt = reload * 10;
     float moveX = 0, moveY = 0, moveZ = 0; double moved = 0;
     for (int n = 0; n < seconds * 10; n++) {

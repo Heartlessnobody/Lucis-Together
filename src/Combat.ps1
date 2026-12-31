@@ -13,7 +13,9 @@
 #   2 raise the remote damage taken to X            8 move it to the command position
 #   9 start the battle: put a battle area around the enemy, add the enemy to it,
 #     target the player and fill the encounter gauge
-#   4 to 7 move Noctis, Gladio, Prompto or Ignis there, unless the player is that one
+#  10 end the battle: empty the encounter gauge and delete the battle area
+#  11 the same, but also clear everything the game remembers about that area
+#   4 to 7 place Noctis, Gladio, Prompto or Ignis there, unless the player is that one
 #
 # Command 2 carries a running total, so repeating or losing one does no harm.
 $enemyEntry='character/es/es00/entry/es00_000_1sword.ebex'
@@ -77,7 +79,7 @@ function New-FightMove($actor,$pin){
   return $move
 }
 $fightTests=@()
-foreach($number in 1..9){
+foreach($number in 1..11){
   $test=New-FloatTest $order y_ (New-Constant $number) out_ $equal
   if($fightTests){Connect-Pins $fightTests[-1] false_ $test in_}
   $fightTests+=$test
@@ -140,13 +142,14 @@ $fightPulls=@()
 foreach($i in 0..3){
   $here=New-Branch $inParty[$i] resultPin_
   $played=New-Branch $isPlayer[$i] resultPin_
-  $pull=New-FightMove $party $members[$i]
-  # Without this the companion's own AI walks it straight back. It ends by itself.
-  $hold=New-TestNode 'Black.Sequence.Action.Actor.AI.AIMode.SequenceActionExecAIModeWait' '<Isolated_ type="bool">False</Isolated_><bEndByDamage_ type="bool">True</bEndByDamage_><bEndByEncountGauge_ type="bool">False</bEndByEncountGauge_><bCancelByBattle_ type="bool">False</bCancelByBattle_><bReturnNormalModeWhenFinish_ type="bool">True</bReturnNormalModeWhenFinish_><bForceExec_ type="bool">True</bForceExec_><bWaitAction_ type="bool">False</bWaitAction_><bEnableNormalPosture_ type="bool">False</bEnableNormalPosture_><targetType_ value="1" type="enum">TURN_SELF_FRONT</targetType_><timeout_ type="float">0.5</timeout_><enableDistance_ type="float">0</enableDistance_><disableDistance_ type="float">0</disableDistance_><bOnceTurn_ type="bool">False</bOnceTurn_><bTurnOnly_ type="bool">False</bTurnOnly_><bKeepTargetAngle_ type="bool">False</bKeepTargetAngle_>'
-  Connect-Pins $party $members[$i] $hold actor_
+  # In battle a companion's own AI overrides ActorMove, even while it is told to wait. So place it at once.
+  $pull=New-TestNode 'Black.Sequence.Actor.SequenceActionActorTeleport' ($isolated+'<isTeleportCamera_ type="bool">False</isTeleportCamera_><isUseDegree_ type="bool">True</isUseDegree_>')
+  $facing=New-ActorVector 'value="9" type="enum">ROTATION_DEGREE' $party $members[$i]
+  Connect-Pins $party $members[$i] $pull actor_
+  Connect-Pins $doSpot get_ $pull position_
+  Connect-Pins $facing vector_ $pull rotation_
   Connect-Pins $fightTests[3+$i] true_ $here in_
   Connect-Pins $here true_ $played in_
-  Connect-Pins $played false_ $hold in_
   Connect-Pins $played false_ $pull in_
   $fightPulls+=@{played=$played;pull=$pull;member=$members[$i]}
 }
@@ -172,6 +175,16 @@ Connect-Pins $pc actor_ $provoke inTargets_
 Connect-Pins $fightable true_ $provoke inSet_
 $gauge=New-TestNode 'Black.Sequence.Action.Level.BattleArea.SequenceActionSetForceEncountGage' ($isolated+'<encountGage_ type="float">100</encountGage_><second_ type="float">0</second_><resultReset_ type="bool">False</resultReset_>')
 Connect-Pins $fightable true_ $gauge in_
+# 10 and 11: end the battle. The game does not do this by itself after a forced one.
+function New-EmptyGauge($reset){New-TestNode 'Black.Sequence.Action.Level.BattleArea.SequenceActionSetForceEncountGage' ($isolated+'<encountGage_ type="float">0</encountGage_><second_ type="float">0</second_><resultReset_ type="bool">'+$reset+'</resultReset_>')}
+$calm=New-EmptyGauge 'False'
+Connect-Pins $fightTests[9] true_ $calm in_
+Connect-Pins $fightTests[9] true_ (New-AreaDelete) in_
+$calmer=New-EmptyGauge 'True'
+Connect-Pins $fightTests[10] true_ $calmer in_
+$forget=New-TestNode 'Black.Sequence.Action.Level.SequenceActionSetBattleAreaInfoClearAll' ($isolated+'<prefixType_ value="0" type="enum">PREFIX_TYPE_BATTLE_AREA</prefixType_>'+$territory)
+Connect-Pins $fightTests[10] true_ $forget in_
+Connect-Pins $fightTests[10] true_ (New-AreaDelete) in_
 
 function New-FightPhase($phase){
   $exists=New-EnemyCheck
