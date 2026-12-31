@@ -75,6 +75,28 @@ static DWORD WINAPI windowThread(void* size) {
     return 0;
 }
 
+// The co-op menu mod's vectors: two menus, two session flags, and file data that never changes.
+static Vec* menuPage;
+static DWORD WINAPI menuThread(void* opens) { // each menu: closed, first page, a sub page, first page, closed
+    const int at = int(INT_PTR(opens)); bool visible = false; float last[2]{};
+    for (int n = 0;; n++) {
+        const int t = n - at * 10, which = t >= 80 && t < 160, u = which ? t - 80 : t;
+        if (at && t >= 0 && t < 160 && u < 70) {
+            const Vec q{u < 40 || u >= 50 ? 1.f : 0.f, 0, 0, (which ? 7643617.f : 7643517.f) + float(n & 1)}; _mm_store_ps(&menuPage[which * 8].x, _mm_loadu_ps(&q.x));
+            if (u == 0) printf("MENU open %d\n", which + 1);
+            if (u == 69) { const Vec z{0, 0, 0, which ? 7643617.f : 7643517.f}; _mm_store_ps(&menuPage[which * 8].x, _mm_loadu_ps(&z.x)); printf("MENU closed %d\n", which + 1); }
+        }
+        for (int i = 0; i < 2; i++) { // the script only reads these
+            Vec f; _mm_storeu_ps(&f.x, _mm_load_ps(&menuPage[16 + i * 8].x));
+            if ((f.x != 0 && f.x != 1) || f.y != 0 || f.z != 0 || f.w != 7743629) violation("session flag", f);
+            if (f.x != last[i]) { last[i] = f.x; printf("COOP%d %g\n", i, f.x); }
+        }
+        const HWND e = FindWindowW(L"LucisTogetherLobby", L"Lucis Together entry"); const bool now = e && IsWindowVisible(e);
+        if (now != visible) { visible = now; puts(now ? "ENTRY shown" : "ENTRY hidden"); }
+        Sleep(100);
+    }
+}
+
 int main(int c, char** v) {
     if (const int h = option(c, v, "--window", 0)) CreateThread(nullptr, 0, windowThread, reinterpret_cast<void*>(INT_PTR(h)), 0, nullptr);
     setvbuf(stdout, nullptr, _IONBF, 0);
@@ -88,6 +110,12 @@ int main(int c, char** v) {
     for (int i = 0; i < ballast; i++) {
         auto* p = static_cast<float*>(VirtualAlloc(nullptr, 1 << 20, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
         for (int j = 0; j < 1 << 18; j++) p[j] = float((j * 7919 + i) % 200000) * 0.5f;
+    }
+    if (const int m = option(c, v, "--menus", -1); m >= 0) {
+        menuPage = static_cast<Vec*>(VirtualAlloc(nullptr, 65536, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+        menuPage[0] = menuPage[64] = {0, 0, 0, 7643517}; menuPage[8] = menuPage[72] = {0, 0, 0, 7643617}; menuPage[16] = menuPage[24] = {0, 0, 0, 7743629};
+        menuPage[80] = {5, 0, 0, 7743629}; // not ours: x is neither 0 nor 1
+        CreateThread(nullptr, 0, menuThread, reinterpret_cast<void*>(INT_PTR(m)), 0, nullptr);
     }
     // Compiled template copies: right tags, never updated.
     Side templates[2]; templates[0].create(6517421, false); templates[1].create(6617421, false);
@@ -153,6 +181,7 @@ int main(int c, char** v) {
     side.check();
     for (auto& t : templates) t.check();
     for (auto& t : templates) for (int i = 0; i < 5; i++) if (t.get(i).w != (i == 1 ? t.tag : marks[i]) || t.get(i).x != 0) violation("template", t.get(i));
+    if (menuPage && (menuPage[80].x != 5 || menuPage[64].x != 0 || menuPage[72].x != 0)) violation("menu data", menuPage[80]);
     printf("END joined=%d ticks=%d commands=%d challenges=%d moved=%.3f violations=%d\n", joined, ticks, commands, challenges, moved, violations);
     return violations != 0;
 }

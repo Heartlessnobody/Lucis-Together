@@ -52,6 +52,7 @@ void startLink(bool join) {
     bridge.start(join ? lt::Mode::Join : lt::Mode::Host, &link_, trace);
 }
 DWORD WINAPI bridgeThread(void*) { bridge.run(); return 0; }
+DWORD WINAPI menuThread(void*) { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); lt::menus.run(); return 0; }
 
 DWORD WINAPI work(void*) {
     using namespace lt;
@@ -68,6 +69,7 @@ DWORD WINAPI work(void*) {
     const char* problem = "";
     jumps = GetPrivateProfileIntW(L"LucisTogether", L"Jumps", 1, ini) != 0; turns = GetPrivateProfileIntW(L"LucisTogether", L"Turns", 1, ini) != 0;
     trace = GetPrivateProfileIntW(L"LucisTogether", L"Trace", 0, ini) != 0;
+    char opener[8]; iniText(ini, L"Key", opener, sizeof opener); if ((opener[0] | 32) == 'f' && atoi(opener + 1) >= 1 && atoi(opener + 1) <= 12) menuKey = atoi(opener + 1);
     const bool second = GetPrivateProfileIntW(L"LucisTogether", L"SecondCopy", 0, ini) != 0;
     if (GetPrivateProfileIntW(L"LucisTogether", L"CheckGame", 1, ini) && !supportedGame()) problem = "This version of FFXV isn't supported, so co-op is off.";
     // The desktop overlay takes the same lock, so only one of them can drive the script.
@@ -79,7 +81,11 @@ DWORD WINAPI work(void*) {
     const bool window = !_stricmp(mode, "lobby");
     if (problem[0]) { log("STOP: %s", problem); if (!window) return 0; }
     else { AddVectoredExceptionHandler(1, onFault); timeBeginPeriod(1); }
-    if (window) { allowed = !problem[0]; lobby.run(self, problem, second, ini); return 0; }
+    if (window) {
+        allowed = !problem[0];
+        if (allowed && GetPrivateProfileIntW(L"LucisTogether", L"Menus", 0, ini)) if (HANDLE t = CreateThread(nullptr, 0, menuThread, nullptr, 0, nullptr)) CloseHandle(t);
+        lobby.run(self, problem, second, ini); return 0;
+    }
 
     if (!_stricmp(mode, "probe") || !_stricmp(mode, "demo") || !_stricmp(mode, "moves") || !_stricmp(mode, "smooth")) {
         bridge.start(!_stricmp(mode, "demo") ? Mode::Demo : !_stricmp(mode, "moves") ? Mode::Moves : !_stricmp(mode, "smooth") ? Mode::Smooth : Mode::Probe, nullptr, trace); bridge.run(); return 0;

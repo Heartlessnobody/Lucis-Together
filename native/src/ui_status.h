@@ -22,6 +22,10 @@ struct View {
     char friendName[48] = "";
 };
 
+// Opens the co-op menu. FFXV uses F5 to F8 to switch characters. LucisTogether.ini can name another: Key=F1 to F12.
+inline int menuKey = 10;
+inline const char* menuKeyName() { static const char* n[] = {"F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12"}; return n[menuKey - 1]; }
+
 inline const char* characterName(int c) {
     static const char* const names[] = {"Noctis", "Gladiolus", "Ignis", "Prompto"};
     return c >= 0 && c < 4 ? names[c] : "";
