@@ -4,6 +4,7 @@
 // words, ui_draw.h the drawing, ui_pad.h the controller and roster.h the party.
 #pragma once
 #include "bridge.h"
+#include "menus.h"
 #include "roster.h"
 #include "ui_draw.h"
 #include "ui_pad.h"
@@ -19,216 +20,215 @@ bool beginSession(bool join, const char* invite, const char* name, char* error, 
 void endSession();
 
 class Lobby {
-    static constexpr int W = 680, H = 462, Left = 32, Right = 348, Half = 300;
-    enum { InviteId = 10, NameId = 12, Tick = 1, PadTick = 2, Hotkey = 1, Tray = WM_APP + 1, MenuOpen = 20, MenuEnd = 21 };
-    enum Target { None = -1, NameE, InviteE, NetPrev, NetNext, HostB, JoinB, CopyB, BackB, EndB, CloseB, Pick0, Pick3 = Pick0 + 3, Count };
+    // Positions are those of FFXV's menus on a 1280x720 screen. Everything scales with the game's height.
+    static constexpr float RowX = 64, RowY = 142, RowW = 402, RowH = 27.5f, RowStep = 31.3f, PlateY = 540;
+    enum { InviteId = 10, NameId = 12, Tick = 1, PadTick = 2, Hotkey = 1, Tray = WM_APP + 1, Draw = WM_APP + 2, MenuOpen = 20, MenuEnd = 21 };
+    enum Target { None = -1, HostB, JoinB, InviteE, NameE, NetB, BackB, CopyB, EndB, Pick0, Pick3 = Pick0 + 3, NetPrev, NetNext, Yes, No, Count };
     struct Address { std::string ip; std::wstring name; };
-    HINSTANCE module_{}; HWND window_{}, panel_{}, invite_{}, name_{}, game_{};
-    HFONT code_{}, plain_{}; HBRUSH field_{}; ui::Canvas ui_; Pad pad_;
+    HINSTANCE module_{}; HWND window_{}, panel_{}, entry_{}, invite_{}, name_{}, game_{};
+    ui::Canvas ui_; ui::Sheet page_, strip_, line_; Pad pad_;
     std::vector<Address> addresses_; int address_{};
     const wchar_t* ini_ = L""; std::string saved_;
-    char message_[128]{}, blocked_[128]{}; bool bad_{};
-    View view_{}; int64_t since_{}, unsteady_{}, copiedAt_ = -9999, leaveAt_ = -9999;
-    std::string drawn_;                                        // what the panel last showed
-    float scale_ = 1; bool open_{}, started_{}, join_{}, gladio_{}, hotkey_{}, loopback_{}, seen_{}, keys_{};
-    int hot_ = None, focus_ = None; NOTIFYICONDATAW tray_{}; UINT taskbar_{};
+    char blocked_[128]{}, box_[160]{}; bool asking_{};         // box_: text of the open dialog. asking_: it offers to leave
+    View view_{}; int64_t since_{}, unsteady_{}, copiedAt_ = -9999, startedAt_{};
+    std::string drawn_, shown_, lined_;                                // what the panel and the menu last showed
+    float scale_ = 1, wide_ = 1280; bool open_{}, started_{}, join_{}, gladio_{}, hotkey_{}, loopback_{}, seen_{}, dirty_{};
+    int focus_ = HostB; NOTIFYICONDATAW tray_{}; UINT taskbar_{};
 
     static int64_t now() { return int64_t(GetTickCount64()); }
     int px(float v) const { return int(v * scale_ + 0.5f); }
-    bool inviting() const { return started_ && !join_ && !view_.live; }
     int waited() const { return int((now() - since_) / 1000); }
-    bool leaving() const { return now() - leaveAt_ < 4000; }
+    bool dialog() const { return box_[0] != 0; }
+    HWND edit(int t) const { return t == NameE ? name_ : t == InviteE ? invite_ : nullptr; }
+    bool writing() const { const HWND f = GetFocus(); return f && (f == name_ || f == invite_); }
 
     // ---- layout ---------------------------------------------------------
-    RECT rect(int t) const {
-        float x, y, w, h;
-        switch (t) {
-        case NameE: x = Left; y = 156; w = Half; h = 32; break;
-        case InviteE: if (started_) { x = Left + 16; y = 176; w = Half - 32; h = 34; } else { x = Right + 16; y = 290; w = Half - 32; h = 30; } break;
-        case NetPrev: x = Left + 16; y = 290; w = 28; h = 30; break;
-        case NetNext: x = Left + Half - 44; y = 290; w = 28; h = 30; break;
-        case HostB: x = Left + 16; y = 330; w = Half - 32; h = 36; break;
-        case JoinB: x = Right + 16; y = 330; w = Half - 32; h = 36; break;
-        case CopyB: x = Left + 16; y = 222; w = Half - 32; h = 36; break;
-        case BackB: x = Left; y = 392; w = Half; h = 36; break;
-        case EndB: x = Right; y = 392; w = Half; h = 36; break;
-        case CloseB: x = W - 56; y = 18; w = 28; h = 28; break;
-        default: x = Left + 158.f * float(t - Pick0); y = 320; w = 142; h = 54;
-        }
-        return {px(x), px(y), px(x + w), px(y + h)};
+    std::vector<int> rows() const {
+        if (!started_) return {HostB, JoinB, InviteE, NameE, NetB, BackB};
+        if (join_) return {BackB, EndB};
+        return {BackB, CopyB, EndB};
     }
-    bool shown(int t) const {
-        switch (t) {
-        case NameE: case NetPrev: case NetNext: case HostB: case JoinB: return !started_;
-        case InviteE: return !started_ || inviting();
-        case CopyB: return inviting();
-        case BackB: case EndB: case Pick0: case Pick0 + 1: case Pick0 + 2: case Pick3: return started_;
-        default: return true;
-        }
+    float plateX(int i) const { return wide_ - 1280 + 541 + 199.f * float(i); }
+    void place(int t, float& x, float& y, float& w, float& h) const {
+        x = y = w = h = 0;
+        if (t == Yes || t == No) { w = 150; h = RowH; x = wide_ / 2 + (t == Yes ? -w - 12 : 12); y = 388; if (!asking_) x = wide_ / 2 - w / 2; return; }
+        if (t >= Pick0 && t <= Pick3) { x = plateX(t - Pick0) - 74; y = PlateY - 74; w = h = 148; return; }
+        const auto list = rows(); const int row = t == NetPrev || t == NetNext ? int(NetB) : t;
+        for (size_t i = 0; i < list.size(); i++) if (list[i] == row) { x = RowX; y = RowY + RowStep * float(i); w = RowW; h = RowH; }
+        if (w > 0 && t == NetPrev) { x += 100; w = 24; } else if (w > 0 && t == NetNext) { x += RowW - 40; w = 24; }
     }
+    RECT rect(int t) const { float x, y, w, h; place(t, x, y, w, h); return {px(x), px(y), px(x + w), px(y + h)}; }
     bool usable(int t) const {
-        if (!shown(t)) return false;
-        if (blocked_[0] && t != CloseB) return false;
+        if (t < 0) return false;
+        if (dialog()) return t == No || (t == Yes && asking_);
+        if (t == Yes || t == No) return false;
+        const RECT r = rect(t); if (r.right <= r.left) return false;
+        if (t == BackB) return true;
+        if (blocked_[0]) return false;
         if (t == HostB) return !gladio_ && !addresses_.empty();
-        if (t == NetPrev || t == NetNext) return !gladio_ && addresses_.size() > 1;
-        if (t >= Pick0 && t <= Pick3) { char why[96]; return canPick(t - Pick0, why, sizeof why); }
+        if (t == NetB || t == NetPrev || t == NetNext) return !gladio_ && addresses_.size() > 1;
+        if (t >= Pick0 && t <= Pick3) return started_;
         return true;
     }
     int hit(int x, int y) const {
-        for (int i = 0; i < Count; i++) { const RECT r = rect(i); if (usable(i) && PtInRect(&r, {x, y})) return i; }
+        for (int i = Count - 1; i >= 0; i--) { const RECT r = rect(i); if (usable(i) && PtInRect(&r, {x, y})) return i; }
         return None;
     }
 
     // ---- painting -------------------------------------------------------
-    void button(int t, const char* label, bool primary) {
-        const auto r = ui::Canvas::rf(rect(t)); const bool on = usable(t), hot = hot_ == t || (keys_ && focus_ == t);
-        if (primary && on) ui_.fill(r, hot ? 0xFFFFFFFF : ui::Accent);
-        else { ui_.fill(r, hot ? 0x60587AA8 : 0x40587AA8); ui_.frame(r, on ? 0x80C8DAF0 : 0x30C8DAF0); }
-        ui_.text(label, r, ui::Strong, 14, !on ? ui::Faint : primary ? 0xFF14213A : ui::White, ui::Centre);
-        ring(t);
+    const char* label(int t) const {
+        switch (t) { case HostB: return "Host a session"; case JoinB: return "Join a friend"; case InviteE: return "Invite"; case NameE: return "Your name"; case NetB: return "Network";
+                     case BackB: return started_ ? "Resume" : "Return to game"; case CopyB: return "Copy invite"; case EndB: return "Leave session"; default: return ""; }
     }
-    void ring(int t) {
-        if (!keys_ || focus_ != t) return;
-        auto r = ui::Canvas::rf(rect(t)); const float d = 3 * scale_; r.Inflate(d, d); ui_.frame(r, ui::White, 1.5f);
+    std::string help(int t) const {
+        if (blocked_[0]) return blocked_;
+        if (t == NetB || t == NetPrev || t == NetNext) return addresses_.empty() ? "No private network found." : "Host on " + narrow(addresses_[size_t(address_)].name.c_str()) + ", address " + addresses_[size_t(address_)].ip + ".";
+        if (t >= Pick0 && t <= Pick3) {
+            char why[96] = ""; if (t - Pick0 == myCharacter()) return std::string("You are playing ") + characterName(t - Pick0) + ".";
+            return canPick(t - Pick0, why, sizeof why) ? std::string("Switch to ") + characterName(t - Pick0) + "." : std::string(why);
+        }
+        switch (t) {
+        case HostB: return gladio_ ? "Restart FFXV to host. You are Gladiolus until then." : addresses_.empty() ? "No private network found. Connect to one first." : "Start a session and invite a friend. You begin as Noctis.";
+        case JoinB: return "Copy your friend's invite first, then choose this. You begin as Gladiolus.";
+        case InviteE: return "Type or paste your friend's invite here, if you can't copy it.";
+        case NameE: return "Choose the name your friend sees.";
+        case BackB: return started_ ? "Continue playing. Your session stays open." : "Close this menu and play alone.";
+        case CopyB: return "Copy the invite and send it to your friend privately.";
+        case EndB: return "End co-op and go back to playing alone.";
+        }
+        return "";
     }
-    void field(int t) { const auto r = ui::Canvas::rf(rect(t)); ui_.fill(r, ui::Field); ui_.frame(r, GetFocus() == edit(t) ? 0xC0DCE9FA : 0x50C8DAF0); ring(t); }
-    HWND edit(int t) const { return t == NameE ? name_ : t == InviteE ? invite_ : nullptr; }
-    void caption(const char* s, float x, float y, float w = Half - 32) { ui_.text(s, ui_.box(x, y, w, 16), ui::Strong, 11, ui::Soft); }
-    void card(float x, float y, float h, const char* title, const char* detail, bool on = true) {
-        ui_.fill(ui_.box(x, y, Half, h), 0x5A3A5279); ui_.frame(ui_.box(x, y, Half, h), 0x38C8DAF0);
-        if (title) ui_.text(title, ui_.box(x + 16, y + 10, Half - 32, 28), ui::Light, 21, on ? ui::White : ui::Faint);
-        if (detail) ui_.text(detail, ui_.box(x + 16, y + 38, Half - 32, 18), ui::Normal, 13, on ? ui::Soft : ui::Faint);
+    static std::string narrow(const wchar_t* w) { char u[384]{}; WideCharToMultiByte(CP_UTF8, 0, w, -1, u, sizeof u, nullptr, nullptr); u[383] = 0; return u; }
+    void paintRow(int t) {
+        float x, y, w, h; place(t, x, y, w, h); const float m = y + h / 2; const bool on = usable(t), here = !dialog() && (focus_ == t || (t == NetB && (focus_ == NetPrev || focus_ == NetNext)));
+        ui_.row(x, y, w, h); if (here) ui_.glow(x + 4, m, w - 8);
+        const ui::ARGB c = on ? ui::White : ui::Off; ui_.text(label(t), x + 26, m, 130, ui::Menu, 14, c);
+        const float vx = x + 128, vw = w - 152;
+        if (HWND e = edit(t)) {
+            std::string v = textOf(e); const bool typing = GetFocus() == e;
+            if (typing) { DWORD from = 0, to = 0; SendMessageW(e, EM_GETSEL, WPARAM(&from), LPARAM(&to)); if (to > from) ui_.fill(ui_.box(vx + vw - std::fmin(vw, ui_.width(v.c_str(), ui::Menu, 13)), m - 9, std::fmin(vw, ui_.width(v.c_str(), ui::Menu, 13)), 18), 0xA02F66FF); else if (now() / 500 % 2) v += "|"; else v += " "; }
+            // A long invite shows its end while it is being typed.
+            while (typing && v.size() > 8 && ui_.width(v.c_str(), ui::Menu, 13) > vw) { v.erase(0, 1); while (!v.empty() && (v[0] & 0xC0) == 0x80) v.erase(0, 1); }
+            ui_.text(v.empty() || v == " " ? (typing ? " " : t == NameE ? "Not set" : "Uses the copied one") : v.c_str(), vx, m, vw, ui::Menu, 13, v.empty() ? ui::Off : ui::White, ui::Right);
+        } else if (t == NetB && !addresses_.empty()) {
+            const Address& a = addresses_[size_t(address_)]; const float ip = ui_.width(a.ip.c_str(), ui::Menu, 13);
+            ui_.text(narrow(a.name.c_str()).c_str(), vx, m, vw - ip - 26, ui::Menu, 13, on ? ui::Soft : ui::Off, ui::Right); ui_.text(a.ip.c_str(), vx + vw - ip - 16, m, ip + 2, ui::Menu, 13, on || !gladio_ ? ui::White : ui::Off);
+            if (on) for (float d : {1.f, -1.f}) { const float e = d > 0 ? x + 108 : x + w - 24; ui_.line(e + 4 * d, m - 4, e, m, ui::White, 1.4f); ui_.line(e, m, e + 4 * d, m + 4, ui::White, 1.4f); }
+        } else if (t == CopyB && now() - copiedAt_ < 4000) ui_.text("Copied", vx, m, vw, ui::Menu, 13, ui::Teal, ui::Right);
+        if (here) ui_.hand(x + 22, m);
     }
-    void paintStart() {
-        caption("YOUR NAME", Left, 136); field(NameE);
-        ui_.text("Your friend sees this in their game.", ui_.box(Right, 156, Half, 32), ui::Normal, 13, ui::Faint);
-        card(Left, 204, 174, "Host", gladio_ ? "Restart FFXV to host. You are Gladiolus now." : "You play Noctis and send an invite.", !gladio_);
-        card(Right, 204, 174, "Join", "You play Gladiolus. Copy the invite first.");
-        caption("NETWORK", Left + 16, 270); caption("INVITE FROM YOUR FRIEND", Right + 16, 270);
-        const auto a = rect(NetPrev), b = rect(NetNext); const RECT row{a.left, a.top, b.right, b.bottom};
-        ui_.fill(ui::Canvas::rf(row), ui::Field); ui_.frame(ui::Canvas::rf(row), 0x50C8DAF0);
-        wchar_t net[128] = L"No private network found";
-        if (!addresses_.empty()) _snwprintf(net, 127, L"%ls   %hs", addresses_[size_t(address_)].name.c_str(), addresses_[size_t(address_)].ip.c_str());
-        const bool many = addresses_.size() > 1;
-        ui_.text(net, ui_.box(Left + (many ? 46 : 28), 290, Half - (many ? 92 : 56), 30), ui::Normal, 13, gladio_ ? ui::Faint : ui::White, many ? ui::Centre : ui::Left);
-        if (many) for (int t : {NetPrev, NetNext}) { ui_.text(t == NetPrev ? L"\x2039" : L"\x203A", ui::Canvas::rf(rect(t)), ui::Normal, 20, hot_ == t ? ui::White : ui::Soft, ui::Centre); ring(t); }
-        field(InviteE);
-        button(HostB, "Host a session", !gladio_);
-        button(JoinB, GetWindowTextLengthW(invite_) ? "Join" : "Paste invite and join", gladio_ || GetWindowTextLengthW(invite_) > 0);
-        if (message_[0]) ui_.text(message_, ui_.box(Left, 388, W - 64, 22), ui::Strong, 13.5f, bad_ ? ui::Problem : ui::Soft);
-    }
-    void paintFriend() {
-        const ui::ARGB c = ui::toneColour(tone(view_.state));
-        ui_.dial(Left + 66, 220, 46, view_.live, view_.bearing, view_.metres, view_.state == State::Linked ? ui::Good : c);
-        const float x = Left + 130, w = Half - 146; char text[96];
-        ui_.text(friendLabel(view_), ui_.box(x, 158, w, 28), ui::Light, 21, ui::White);
-        ui_.text(characterName(friendCharacter()), ui_.box(x, 186, w, 18), ui::Normal, 13, ui::Soft);
-        distanceText(view_, text, sizeof text);
-        ui_.text(view_.live ? text : "No signal", ui_.box(x, 212, w, 20), ui::Strong, 14, view_.live ? ui::White : ui::Problem);
-        const int bars = signalBars(view_); ui_.bars(x, 258, bars, bars > 2 ? ui::Good : bars ? ui::Busy : ui::Problem);
-        ui_.text(!bars ? "Not connected" : bars > 2 ? "Good connection" : bars == 2 ? "Slow connection" : "Poor connection", ui_.box(x + 28, 244, w - 28, 16), ui::Normal, 12, ui::Soft);
-    }
-    void paintSession() {
-        card(Left, 136, 168, nullptr, nullptr); card(Right, 136, 168, nullptr, nullptr);
-        if (inviting()) {
-            caption("YOUR INVITE", Left + 16, 152); field(InviteE);
-            button(CopyB, now() - copiedAt_ < 4000 ? "Copied" : "Copy invite", true);
-            ui_.text("Send it privately. It works until you leave this session.", ui_.box(Left + 16, 264, Half - 32, 32), ui::Normal, 12, ui::Soft, ui::Left, true);
-        } else paintFriend();
+    void paintSteps(float y) {
         const State s = view_.state; const bool script = s != State::Off && s != State::Searching && s != State::NoScript && s != State::Stopped;
+        const int mine = myCharacter(); char role[48]; snprintf(role, sizeof role, "Playing as %s", mine >= 0 ? characterName(mine) : "one of the party");
         const struct { const char* text; bool done, wrong; } steps[] = {
-            {"Save loaded with the mod", script, s == State::NoScript},
-            {join_ ? "Playing as Gladiolus" : "Playing as Noctis", script && (!join_ || view_.gladio), false},
-            {"Friend connected", view_.live, s == State::Lost},
-            {"Moving together", s == State::Linked || s == State::CatchingUp, false}};
-        bool current = true; float y = 160;
+            {"Save loaded with the mod", script, s == State::NoScript}, {role, script && mine >= 0 && s != State::Switching && s != State::EndBattle, false},
+            {"Friend connected", view_.live, s == State::Lost}, {"Moving together", s == State::Linked || s == State::CatchingUp, false}};
+        ui_.panel(RowX, y, RowW, 134, "Connection"); bool current = true; y += 46;
         for (const auto& p : steps) {
-            const ui::ARGB c = p.done ? ui::Good : p.wrong ? ui::Problem : current ? ui::Busy : ui::Faint;
-            if (p.done) ui_.tick(Right + 26, y, c); else if (current || p.wrong) ui_.disc(Right + 26, y, 4, c); else ui_.ring(Right + 26, y, 4, c, 1.2f);
-            ui_.text(p.text, ui_.box(Right + 46, y - 11, Half - 62, 22), ui::Normal, 14.5f, p.done || current || p.wrong ? ui::White : ui::Faint);
+            const ui::ARGB c = p.done ? ui::Teal : p.wrong ? ui::Red : current ? ui::Amber : ui::Off;
+            if (p.done) ui_.tick(RowX + 30, y, c); else if (current || p.wrong) ui_.disc(RowX + 30, y, 3.5f, c); else ui_.ring(RowX + 30, y, 3.5f, c, 1);
+            ui_.text(p.text, RowX + 48, y, RowW - 60, ui::Menu, 13.5f, p.done || current || p.wrong ? ui::White : ui::Off);
             if (!p.done) current = false;
-            y += 40;
+            y += 23;
         }
-        for (int i = 0; i < 4; i++) tile(i);
-        button(BackB, "Return to game", !inviting()); button(EndB, leaving() ? "Press again to leave" : "Leave session", false);
     }
-    void tile(int i) {
-        const int t = Pick0 + i; const auto r = ui::Canvas::rf(rect(t)); const float x = Left + 158.f * float(i);
-        const bool mine = myCharacter() == i, theirs = !mine && friendCharacter() == i, can = usable(t);
-        ui_.fill(r, mine ? 0x80587AA8 : hot_ == t ? 0x60587AA8 : 0x303A5279); ui_.frame(r, mine ? 0xB0DCE9FA : 0x30C8DAF0);
-        if (mine || theirs) ui_.fill(ui_.box(x, 371, 142, 3), mine ? ui::Accent : ui::Good);
-        ui_.text(characterName(i), ui_.box(x + 12, 326, 120, 22), ui::Normal, 15, mine || theirs || can ? ui::White : ui::Faint);
-        ui_.text(mine ? "You" : theirs ? friendLabel(view_) : can ? "Switch to" : "Game", ui_.box(x + 12, 347, 120, 18), ui::Normal, 12, theirs ? ui::Good : mine || can ? ui::Soft : ui::Faint);
-        ring(t);
+    void paintFriend() { // like the map's compass with a place name below
+        const float x = wide_ - 214, y = 190; char away[64]; distanceText(view_, away, sizeof away); const ui::ARGB c = ui::toneColour(tone(view_.state));
+        ui_.dial(x, y, 66, view_.live && view_.placed, view_.bearing, view_.metres, c == ui::White ? ui::Teal : c);
+        ui_.text(friendLabel(view_), x - 150, y + 86, 300, ui::Menu, 16, ui::White, ui::Centre); ui_.arrows(x - 110, y + 99, 220);
+        ui_.text(view_.live ? view_.placed ? away : "Connecting" : "No signal", x - 150, y + 112, 300, ui::Menu, 13.5f, view_.live ? ui::White : ui::Red, ui::Centre);
     }
-    void paint() {
-        PAINTSTRUCT ps; HDC screen = BeginPaint(window_, &ps); RECT all; GetClientRect(window_, &all);
-        HDC dc = CreateCompatibleDC(screen); HBITMAP bmp = CreateCompatibleBitmap(screen, all.right, all.bottom); const HGDIOBJ old = SelectObject(dc, bmp);
-        {
-            Gdiplus::Graphics g(dc); ui_.begin(g, scale_);
-            ui_.shade(ui::Canvas::rf(all), ui::Deep2, ui::Deep); ui_.frame(ui::Canvas::rf(all), 0x70C8DAF0);
-            ui_.text("L U C I S   T O G E T H E R", ui_.box(Left, 22, 400, 18), ui::Normal, 11, ui::Soft);
-            char title[96] = "Co-op is off"; const char* below = blocked_;
-            if (!blocked_[0]) { View v = view_; if (!started_) v.state = State::Off; headline(v, title, sizeof title); below = advice(v, waited()); }
-            ui_.text(title, ui_.box(Left, 42, W - 64, 44), ui::Light, 31, blocked_[0] ? ui::Problem : started_ ? ui::toneColour(tone(view_.state)) : ui::White);
-            ui_.text(below, ui_.box(Left, 88, W - 64, 22), ui::Normal, 14, ui::Soft);
-            ui_.rule(Left, 120, W - 64, ui::Line);
-            ui_.cross(W - 42, 32, hot_ == CloseB ? ui::White : ui::Soft); ring(CloseB);
-            if (started_) paintSession(); else paintStart();
-            ui_.text(pad_.present() ? "F8 or both sticks: open and close      A: choose      B: back" : "F8: open and close      Tab: next      Enter: choose",
-                ui_.box(Left, 434, W - 64, 18), ui::Normal, 12, ui::Faint);
+    void paintPlates() {
+        const int mine = myCharacter(), theirs = friendCharacter();
+        for (int i = 0; i < 4; i++) {
+            char why[96]; const bool me = mine == i, them = !me && theirs == i, can = canPick(i, why, sizeof why), here = focus_ == Pick0 + i && !dialog(); const float x = plateX(i), y = PlateY - 32;
+            ui_.plate(x, PlateY, me || them, me ? 1 : them ? float(signalBars(view_)) / 4 : 0, them ? ui::toneColour(signalBars(view_) > 2 ? Tone::Good : Tone::Busy) : 0xFF5F7FD8);
+            if (here) ui_.glow(x - 104, y, 190);
+            ui_.text(characterName(i), x - 106, y - 11, 100, ui::Menu, 14.5f, me || them || can ? ui::White : ui::Off, ui::Right); ui_.rule(x - 106, y, 100, me || them ? 0xFFFFFFFF : 0x80FFFFFF);
+            const char* who = me ? "You" : them ? friendLabel(view_) : can ? "Free" : "Game";
+            ui_.text(who, x - 56, PlateY - 6, 112, ui::Menu, 15, me ? ui::White : them ? ui::Teal : ui::Soft, ui::Centre);
+            if (them) { const int b = signalBars(view_); ui_.text(!b ? "No signal" : b > 2 ? "Good signal" : b == 2 ? "Slow signal" : "Weak signal", x - 56, PlateY + 16, 112, ui::Menu, 12, ui::Soft, ui::Centre); }
+            if (here) ui_.hand(x - 108, y);
         }
-        BitBlt(screen, 0, 0, all.right, all.bottom, dc, 0, 0, SRCCOPY);
-        SelectObject(dc, old); DeleteObject(bmp); DeleteDC(dc); EndPaint(window_, &ps);
     }
-    // The in-game panel. Small while all is well and the friend is near.
-    void paintPanel(POINT at) {
-        const bool settled = view_.state == State::Linked && view_.metres < 15 && waited() >= 6;
-        char title[96], detail[128], away[64]; distanceText(view_, away, sizeof away);
-        const State s = view_.state;
-        if (settled) { snprintf(title, sizeof title, "%s", friendLabel(view_)); detail[0] = 0; }
-        else {
-            headline(view_, title, sizeof title);
-            const bool simple = s == State::Linked || s == State::Apart || s == State::CatchingUp || s == State::Checking || s == State::FriendBattle || s == State::MyBattle;
-            if (view_.live && simple) snprintf(detail, sizeof detail, "%s   %s", s == State::Apart ? friendLabel(view_) : characterName(friendCharacter()), away);
-            else snprintf(detail, sizeof detail, "%s", advice(view_, waited()));
+    void paintDialog() {
+        const float x = wide_ / 2 - 300, y = 278; ui_.dialog(x, y, 600, 154); ui_.text(box_, x + 62, y + 30, 476, ui::Menu, 15, ui::White, ui::Left, true, 70);
+        for (int t : {Yes, No}) if (usable(t)) { float rx, ry, w, h; place(t, rx, ry, w, h); if (focus_ == t) ui_.glow(rx, ry + h / 2, w); ui_.text(t == Yes ? "Leave" : asking_ ? "Stay" : "Close", rx, ry + h / 2, w, ui::Menu, 15, focus_ == t ? ui::White : ui::Soft, ui::Centre); if (focus_ == t) ui_.hand(rx + 36, ry + h / 2); }
+    }
+    // Everything the menu shows, to skip drawing when nothing changed.
+    std::string content() const {
+        char k[512]; snprintf(k, sizeof k, "%d|%d|%d|%s|%d|%d|%d|%d|%d|%d|%d|%d|%s|%d|%d|%d|%d|%d|", focus_, started_, address_, box_, int(view_.state), int(view_.metres), int(view_.climb), int(view_.bearing / 4), signalBars(view_), view_.live + 2 * view_.placed,
+            now() - copiedAt_ < 4000, writing() ? int(now() / 500 % 2) : 2, view_.friendName, myCharacter(), friendCharacter(), pad_.present(), gladio_, started_ ? int((now() - startedAt_) / 1000) : 0);
+        return k + textOf(name_) + "|" + textOf(invite_) + advice(view_, waited());
+    }
+    void paint(Gdiplus::Graphics& g) {
+        ui_.begin(g, scale_); char title[96] = "PLAY TOGETHER"; std::string below = help(focus_);
+        if (blocked_[0]) snprintf(title, sizeof title, "CO-OP IS OFF"); else if (started_) headline(view_, title, sizeof title);
+        ui_.page(wide_, "CO-OP", nullptr, below.c_str());
+        ui_.text(title, RowX, RowY - 18, RowW, ui::Menu, 14, blocked_[0] ? ui::Red : started_ && ui::toneColour(tone(view_.state)) != ui::White ? ui::toneColour(tone(view_.state)) : ui::Gold);
+        const auto list = rows(); for (int t : list) paintRow(t);
+        if (started_) {
+            const float y = RowY + RowStep * float(list.size()) + 14; ui_.text(advice(view_, waited()), RowX + 2, y, RowW, ui::Menu, 13, ui::Soft, ui::Left, true, 40); paintSteps(y + 42);
+            if (view_.live || view_.state == State::Lost) paintFriend();
+            paintPlates();
+            char t[32]; const int q = int((now() - startedAt_) / 1000); snprintf(t, sizeof t, "%d:%02d:%02d", q / 3600, q / 60 % 60, q % 60);
+            ui_.ring(73, 690, 6.5f, ui::White, 1); ui_.line(73, 690, 73, 686, ui::White); ui_.line(73, 690, 76, 690, ui::White); ui_.text(t, 86, 690, 100, ui::Menu, 12.5f, ui::White);
         }
-        const int bars = signalBars(view_);
-        char key[320]; snprintf(key, sizeof key, "%s|%s|%d|%d|%d|%d|%d|%ld,%ld|%.2f", title, detail, bars, view_.live, int(view_.bearing / 3), int(view_.metres * 2), int(s), at.x, at.y, double(scale_));
+        float x = wide_ - 64; const bool p = pad_.present(); ui_.keycap(x, 690, p ? "B" : menuKeyName(), writing() ? "Done" : "Close", p); ui_.keycap(x, 690, p ? "A" : "Enter", "Select", p);
+        if (focus_ == NetB && !dialog()) ui_.keycap(x, 690, "< >", "Change", false);
+        if (dialog()) paintDialog();
+    }
+    void draw() {
+        dirty_ = false; if (!open_ || !game_) return;
+        RECT r; POINT o{0, 0}; if (!GetClientRect(game_, &r) || r.bottom < 1) return;
+        ClientToScreen(game_, &o); scale_ = float(r.bottom) / 720; wide_ = float(r.right) / scale_;
+        const std::string k = content() + "|" + std::to_string(o.x) + "," + std::to_string(o.y) + "," + std::to_string(r.right) + "," + std::to_string(r.bottom);
+        if (k == shown_) return;
+        if (page_.show(window_, o, int(r.right), int(r.bottom), [this](Gdiplus::Graphics& g) { paint(g); })) shown_ = k;
+    }
+    // In play: one more bar above the game's party bars, and a line above it when there is news.
+    void paintPanel() {
+        RECT r; POINT o{0, 0}; if (!GetClientRect(game_, &r) || r.bottom < 1) return;
+        ClientToScreen(game_, &o); const float s = float(r.bottom) / 720, W = 520, H = 62, bar = 178, right = W - 4;
+        const bool settled = view_.state == State::Linked && waited() >= 6;
+        char title[96] = "", away[64]; View flat = view_; flat.climb = 0; distanceText(flat, away, sizeof away); if (!settled) headline(view_, title, sizeof title);
+        std::string news = title; const Tone feel = tone(view_.state); if (!settled && feel != Tone::Good && waited() >= 4) news = advice(view_, waited());
+        const int n = signalBars(view_); const char* who = view_.friendName[0] ? view_.friendName : view_.live ? "Friend" : "Co-op";
+        char key[400]; snprintf(key, sizeof key, "%s|%s|%s|%d|%d|%d|%d|%ld,%ld,%ld,%ld", news.c_str(), who, away, n, view_.live, int(view_.bearing / 3), int(view_.metres * 2), o.x, o.y, r.right, r.bottom);
         if (drawn_ == key) return;
-        const HDC screen = GetDC(nullptr), dc = CreateCompatibleDC(screen);
-        float w = 0; const float h = settled ? 36 : 62, x = settled ? 44 : 72;
-        {
-            Gdiplus::Graphics g(dc); ui_.begin(g, scale_); wchar_t a[128];
-            MultiByteToWideChar(CP_UTF8, 0, title, -1, a, 128); w = ui_.width(a, settled ? ui::Normal : ui::Strong, settled ? 14 : 16);
-            MultiByteToWideChar(CP_UTF8, 0, detail, -1, a, 128); w = std::fmax(w, ui_.width(a, ui::Normal, 13));
-        }
-        w = std::fmin(620, x + w + 48);
-        BITMAPINFO info{}; info.bmiHeader = {sizeof(BITMAPINFOHEADER), px(w), -px(h), 1, 32, BI_RGB, 0, 0, 0, 0, 0};
-        void* bits{}; const HBITMAP bmp = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-        if (bmp) {
-            const HGDIOBJ old = SelectObject(dc, bmp);
-            {
-                Gdiplus::Bitmap image(px(w), px(h), px(w) * 4, PixelFormat32bppPARGB, static_cast<BYTE*>(bits));
-                Gdiplus::Graphics g(&image); g.Clear(Gdiplus::Color(0)); ui_.begin(g, scale_);
-                const ui::ARGB c = ui::toneColour(tone(s));
-                ui_.shade(ui_.box(0, 0, w, h), 0xDC1B2942, 0xA0304468, true); ui_.rule(0, h - 1, w, ui::Line); ui_.fill(ui_.box(0, 0, 3, h), c);
-                ui_.dial(settled ? 25 : 38, h / 2, settled ? 12 : 23, view_.live, view_.bearing, view_.metres, s == State::Linked || s == State::Apart ? ui::Good : c);
-                if (settled) ui_.text(title, ui_.box(x, 0, w - x - 36, h), ui::Normal, 14, ui::White);
-                else { ui_.text(title, ui_.box(x, 9, w - x - 34, 22), ui::Strong, 16, c); ui_.text(detail, ui_.box(x, 32, w - x - 10, 18), ui::Normal, 13, 0xFFDDE6F2); }
-                ui_.bars(w - 28, settled ? 25 : 26, bars, bars > 2 ? ui::Good : bars ? ui::Busy : ui::Problem);
-                g.Flush(Gdiplus::FlushIntentionSync);
-            }
-            GdiFlush();
-            SIZE size{px(w), px(h)}; POINT from{0, 0}; BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-            if (UpdateLayeredWindow(panel_, screen, &at, &size, dc, &from, 0, &blend, ULW_ALPHA)) drawn_ = key;
-            SelectObject(dc, old); DeleteObject(bmp);
-        }
-        DeleteDC(dc); ReleaseDC(nullptr, screen);
+        const POINT at{o.x + r.right - int((W + 20) * s), o.y + int(490 * s)};
+        if (strip_.show(panel_, at, int(W * s), int(H * s), [&](Gdiplus::Graphics& g) {
+            ui_.begin(g, s); const ui::ARGB c = ui::toneColour(feel); const float y = 32, x = right - bar;
+            if (!news.empty()) { const float w = std::fmin(W - 8, ui_.width(news.c_str(), ui::Menu, 13) + 40); ui_.shade(ui_.box(right - w, 3, w, 21), 0x00202E5C, 0xD0202E5C, true); ui_.text(news.c_str(), right - w, 13.5f, w - 8, ui::Menu, 13, c, ui::Right); }
+            ui_.shade(ui_.box(x, y, bar, 25), 0xC04A66A8, 0x9080A0D8, true); ui_.rule(x, y, bar, 0x70FFFFFF);
+            ui_.text(who, x + 9, y + 10, 100, ui::Menu, 13, ui::White); ui_.text(view_.live && view_.placed ? away : "--", x + 90, y + 10, bar - 98, ui::Menu, 14, ui::White, ui::Right);
+            ui_.fill(ui_.box(x + 9, y + 19, bar - 17, 2.6f), 0xA0101830); ui_.fill(ui_.box(x + 9, y + 19, (bar - 17) * float(n) / 4, 2.6f), n > 2 ? ui::White : n ? ui::Amber : ui::Red);
+            ui_.dial(x - 19, y + 12.5f, 14, view_.live && view_.placed, view_.bearing, view_.metres, c == ui::White ? ui::Teal : c);
+        })) drawn_ = key;
+    }
+
+    // One more entry in the game's own main menu or Esc menu, under its last one.
+    void paintEntry(int menu) {
+        RECT r; POINT o{0, 0}, p; if (!GetClientRect(game_, &r) || r.bottom < 1) return;
+        ClientToScreen(game_, &o); const float s = float(r.bottom) / 720, W = 420, H = 34; const bool esc = menu == Menus::Esc;
+        const POINT at{o.x + int(54 * s), o.y + int((esc ? 329 : 524) * s)}; const RECT box{at.x, at.y, at.x + int(W * s), at.y + int(H * s)};
+        const bool here = GetCursorPos(&p) && PtInRect(&box, p); char note[80] = "";
+        if (started_) { if (view_.live) snprintf(note, sizeof note, "With %s", friendLabel(view_)); else snprintf(note, sizeof note, "%s", join_ ? "Joining" : "Waiting for a friend"); }
+        char key[200]; snprintf(key, sizeof key, "%d|%d|%s|%ld,%ld,%ld", menu, here, note, at.x, at.y, r.bottom);
+        if (lined_ == key) return;
+        if (line_.show(entry_, at, int(W * s), int(H * s), [&](Gdiplus::Graphics& g) {
+            ui_.begin(g, s); ui_.fill(ui_.box(0, 0, W, H), 0x02000000); const float m = 17; // nearly clear pixels still take the mouse
+            if (esc) ui_.row(10, m - RowH / 2, RowW, RowH);
+            if (here) ui_.glow(esc ? 14 : 30, m, esc ? RowW - 8 : 300);
+            ui_.text(esc ? "Co-op" : "CO-OP", esc ? 36 : 54, m, 90, ui::Menu, esc ? 14 : 15.5f, ui::White);
+            float x = esc ? 412 : 310; ui_.keycap(x, m, menuKeyName(), "", false); ui_.text(note, esc ? 100 : 118, m, x - (esc ? 100 : 118), ui::Menu, 12.5f, view_.live ? ui::Teal : ui::Soft, ui::Right);
+            if (here) ui_.hand(esc ? 32 : 34, m);
+        })) lined_ = key;
     }
 
     // ---- actions --------------------------------------------------------
-    void say(const char* s, bool bad) { snprintf(message_, sizeof message_, "%s", s); bad_ = bad; redraw(); }
+    void say(const char* text, bool asking = false) { snprintf(box_, sizeof box_, "%s", text); asking_ = asking; SetFocus(window_); focus_ = No; redraw(); }
+    void closeBox() { const bool was = asking_; box_[0] = 0; asking_ = false; focus_ = was ? int(EndB) : started_ ? int(BackB) : gladio_ ? int(JoinB) : int(HostB); redraw(); }
     static std::string textOf(HWND w) {
         wchar_t t[96]{}; char u[288]{}; GetWindowTextW(w, t, 96); WideCharToMultiByte(CP_UTF8, 0, t, -1, u, sizeof u, nullptr, nullptr); return u;
     }
@@ -249,18 +249,23 @@ class Lobby {
     }
     void press(int t) {
         if (!usable(t)) return;
-        if (t >= Pick0 && t <= Pick3) pickCharacter(t - Pick0);
+        focus_ = t; if (t != NameE && t != InviteE) SetFocus(window_);
+        if (t >= Pick0 && t <= Pick3) { char why[96]; if (canPick(t - Pick0, why, sizeof why)) pickCharacter(t - Pick0); }
         else switch (t) {
         case NameE: case InviteE: SetFocus(edit(t)); SendMessageW(edit(t), EM_SETSEL, 0, -1); break;
-        case NetPrev: case NetNext: { const int n = int(addresses_.size()); address_ = (address_ + (t == NetNext ? 1 : n - 1)) % n; break; }
+        case NetB: case NetNext: network(1); break;
+        case NetPrev: network(-1); break;
         case HostB: host(); break;
         case JoinB: join(); break;
         case CopyB: copy(); break;
-        case BackB: case CloseB: show(false); break;
-        case EndB: if (leaving()) disconnect(); else leaveAt_ = now(); break;
+        case BackB: show(false); break;
+        case EndB: say("Leave this session? Your friend stops seeing you, and joining again needs a new invite.", true); break;
+        case Yes: box_[0] = 0; asking_ = false; disconnect(); break;
+        case No: closeBox(); break;
         }
         redraw();
     }
+    void network(int way) { const int n = int(addresses_.size()); if (n) address_ = (address_ + n + way) % n; focus_ = NetB; }
     void host() {
         uint8_t key[16]; char text[25], invite[96];
         if (BCryptGenRandom(nullptr, key, 16, BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0) return;
@@ -271,22 +276,22 @@ class Lobby {
         char invite[96]; const std::string typed = textOf(invite_);
         const bool pasted = typed.empty();
         if (!tidy(pasted ? clipboard() : typed, invite)) {
-            say(pasted ? "No invite copied yet. Copy the whole code your friend sent, starting with LT9." : "That isn't a complete invite. It starts with LT9 and ends with ==.", true); return;
+            say(pasted ? "No invite found. Copy the whole code your friend sent, starting with LT9, then choose Join again." : "That isn't a complete invite. It starts with LT9 and ends with ==."); return;
         }
         begin(true, invite);
     }
     void begin(bool join, const char* invite) {
         const std::string name = textOf(name_); keepName(name);
         char error[128] = "Could not start the session.";
-        if (!beginSession(join, invite, name.c_str(), error, sizeof error)) { say(error, true); return; }
-        started_ = true; join_ = join; message_[0] = 0; leaveAt_ = copiedAt_ = -9999; hot_ = None; view_ = status.get(); since_ = now();
+        if (!beginSession(join, invite, name.c_str(), error, sizeof error)) { say(error); return; }
+        menus.session(true); started_ = true; join_ = join; copiedAt_ = -9999; view_ = status.get(); since_ = startedAt_ = now();
         SetWindowTextA(invite_, invite); SendMessageW(invite_, EM_SETREADONLY, TRUE, 0);
-        SetFocus(window_); focus_ = join ? BackB : CopyB; layout(scale_);
+        SetFocus(window_); focus_ = join ? BackB : CopyB; redraw();
     }
     void disconnect() {
         if (!started_) return;
-        endSession(); started_ = false; view_ = View{}; view_.gladio = gladio_; SetWindowTextW(invite_, L""); SendMessageW(invite_, EM_SETREADONLY, FALSE, 0);
-        focus_ = gladio_ ? JoinB : HostB; hot_ = None; layout(scale_); say("You left the session. The next one needs a new invite.", false);
+        endSession(); menus.session(false); started_ = false; view_ = View{}; view_.gladio = gladio_; SetWindowTextW(invite_, L""); SendMessageW(invite_, EM_SETREADONLY, FALSE, 0);
+        focus_ = gladio_ ? JoinB : HostB; redraw();
     }
     void copy() {
         const std::string s = textOf(invite_); if (s.empty() || !OpenClipboard(window_)) return;
@@ -305,28 +310,29 @@ class Lobby {
         wchar_t w[96]{}; MultiByteToWideChar(CP_UTF8, 0, name.c_str(), -1, w, 96); WritePrivateProfileStringW(L"LucisTogether", L"Name", w, ini_);
     }
     void step(int dx, int dy) {
-        RECT r[Count]; bool on[Count]; for (int i = 0; i < Count; i++) { r[i] = rect(i); on[i] = usable(i); }
-        const bool from = keys_ || GetFocus() == name_ || GetFocus() == invite_;
-        const int next = from ? nextTarget(r, on, Count, focus_, dx, dy) : focus_ >= 0 && usable(focus_) ? focus_ : started_ ? int(BackB) : int(JoinB);
-        keys_ = true; if (next >= 0) aim(next);
+        SetFocus(window_); std::vector<int> all;
+        if (dialog()) { if (asking_) focus_ = focus_ == Yes ? No : Yes; redraw(); return; }
+        const bool plates = focus_ >= Pick0 && focus_ <= Pick3;
+        if (dx && focus_ == NetB) { network(dx); redraw(); return; }
+        if (plates && dy) { focus_ = BackB; redraw(); return; }
+        if (dx || plates) { for (int t = Pick0; t <= Pick3; t++) if (usable(t)) all.push_back(t); if (dx < 0 && !all.empty() && focus_ == all[0]) { focus_ = BackB; redraw(); return; } }
+        else for (int t : rows()) if (usable(t)) all.push_back(t);
+        if (all.empty()) return;
+        const int way = dx + dy, n = int(all.size()); int at = -1; for (int i = 0; i < n; i++) if (all[size_t(i)] == focus_) at = i;
+        focus_ = at < 0 ? all[way > 0 || dx ? 0 : size_t(n - 1)] : all[size_t((at + way + n) % n)]; redraw();
     }
-    void aim(int t) { focus_ = t; if (HWND e = edit(t)) { SetFocus(e); SendMessageW(e, EM_SETSEL, 0, -1); } else SetFocus(window_); redraw(); }
-    void cycle(int way) {
-        int t = keys_ || GetFocus() != window_ ? focus_ : way > 0 ? -1 : int(Count); keys_ = true;
-        for (int i = 0; i < Count; i++) { t = (t + way + Count) % Count; if (usable(t)) { aim(t); return; } }
-    }
-    // True when the key was for the lobby.
+    // True when the key was for the menu.
     bool typed(const MSG& m) {
         if (m.message != WM_KEYDOWN || !(m.hwnd == window_ || m.hwnd == invite_ || m.hwnd == name_)) return false;
-        const bool writing = m.hwnd != window_;
+        const bool text = m.hwnd != window_;
         switch (m.wParam) {
-        case VK_ESCAPE: show(false); return true;
-        case VK_TAB: cycle(GetKeyState(VK_SHIFT) < 0 ? -1 : 1); return true;
+        case VK_ESCAPE: if (dialog()) closeBox(); else if (text) SetFocus(window_); else show(false); return true;
+        case VK_TAB: step(0, GetKeyState(VK_SHIFT) < 0 ? -1 : 1); return true;
         case VK_UP: step(0, -1); return true;
         case VK_DOWN: step(0, 1); return true;
-        case VK_LEFT: case VK_RIGHT: if (writing) return false; step(m.wParam == VK_LEFT ? -1 : 1, 0); return true;
+        case VK_LEFT: case VK_RIGHT: if (text) return false; step(m.wParam == VK_LEFT ? -1 : 1, 0); return true;
         case VK_RETURN: if (m.lParam & 1 << 30) return true; // held down
-            if (m.hwnd == invite_ && !started_) press(JoinB); else if (writing) cycle(1); else if (keys_) press(focus_); return true;
+            if (m.hwnd == invite_ && GetWindowTextLengthW(invite_)) press(JoinB); else if (text) SetFocus(window_); else press(focus_); return true;
         }
         return false;
     }
@@ -334,11 +340,11 @@ class Lobby {
         const unsigned p = pad_.read(now());
         if (p & PadToggle) { show(!open_); return; }
         if (!open_ || !p) return;
-        if (p & PadBack) { show(false); return; }
-        if (p & PadGo) { if (!keys_) step(0, 0); else if (focus_ != NameE && focus_ != InviteE) press(focus_); return; }
+        if (p & PadBack) { if (dialog()) closeBox(); else if (writing()) SetFocus(window_); else show(false); return; }
+        if (p & PadGo) { press(focus_); return; }
         if (p & PadUp) step(0, -1); else if (p & PadDown) step(0, 1); else if (p & PadLeft) step(-1, 0); else if (p & PadRight) step(1, 0);
     }
-    void redraw() { InvalidateRect(window_, nullptr, FALSE); }
+    void redraw() { if (!dirty_) { dirty_ = true; PostMessageW(window_, Draw, 0, 0); } }
 
     // ---- windows --------------------------------------------------------
     void listAdapters() {
@@ -368,58 +374,36 @@ class Lobby {
         if (area > f->area) *f = {w, area};
         return TRUE;
     }
-    void font(HFONT& f, float height, const wchar_t* face, HWND user) {
-        const HFONT old = f; f = CreateFontW(-px(height), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, face);
-        SendMessageW(user, WM_SETFONT, WPARAM(f), TRUE); if (old) DeleteObject(old);
-    }
-    void layout(float scale) {
-        if (scale != scale_ || !code_) { scale_ = scale; font(plain_, 15, L"Segoe UI", name_); font(code_, 13, L"Consolas", invite_); }
-        for (int t : {NameE, InviteE}) {
-            const RECT r = rect(t); const int line = px(t == NameE ? 21 : 17), pad = px(8);
-            if (shown(t)) SetWindowPos(edit(t), nullptr, r.left + pad, (r.top + r.bottom - line) / 2, r.right - r.left - 2 * pad, line, SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-            else ShowWindow(edit(t), SW_HIDE);
-        }
-        redraw();
-    }
     void show(bool open) {
         if (open == open_) return;
-        open_ = open; keys_ = false; leaveAt_ = -9999;
+        open_ = open;
         if (open) {
-            if (!started_) { listAdapters(); message_[0] = 0; }
-            place(); ShowWindow(window_, SW_SHOW); ClipCursor(nullptr); redraw();
-            // Allowed only while this process owns the foreground, which F8, the controller and the tray all ensure.
+            if (!started_) listAdapters();
+            box_[0] = 0; asking_ = false; focus_ = started_ ? (join_ || view_.live ? int(BackB) : int(CopyB)) : usable(HostB) ? int(HostB) : int(JoinB); if (blocked_[0]) focus_ = BackB;
+            shown_.clear(); draw(); SetWindowPos(window_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW); ClipCursor(nullptr);
+            // Allowed only while this process owns the foreground, which the key, the controller and the tray all ensure.
             SetForegroundWindow(window_); SetFocus(window_); SetTimer(window_, PadTick, 33, nullptr);
-        } else { KillTimer(window_, PadTick); ShowWindow(window_, SW_HIDE); if (game_) SetForegroundWindow(game_); }
-    }
-    void place() {
-        RECT r; if (!game_ || !GetWindowRect(game_, &r)) return;
-        SetWindowPos(window_, HWND_TOPMOST, (r.left + r.right - px(W)) / 2, (r.top + r.bottom - px(H)) / 2, px(W), px(H), SWP_NOACTIVATE);
+        } else { KillTimer(window_, PadTick); ShowWindow(window_, SW_HIDE); page_.free(); if (game_) SetForegroundWindow(game_); }
     }
     void follow() { // take over the bridge's news
         View v = status.get(); if (!started_) return;
         // The script renews itself every half minute, which looks like a short pause.
         if (v.state == State::Checking && view_.state == State::Linked) { if (!unsteady_) unsteady_ = now(); if (now() - unsteady_ < 1000) v.state = State::Linked; }
         else unsteady_ = 0;
-        const bool invited = inviting();
         if (v.state != view_.state) { since_ = now(); log("Status: %d", int(v.state)); }
+        if (v.live && !view_.live && focus_ == CopyB) focus_ = BackB; // the invite has done its job
         view_ = v;
-        if (invited != inviting()) { if (focus_ == CopyB || focus_ == InviteE) focus_ = BackB; if (GetFocus() == invite_) SetFocus(window_); layout(scale_); }
-        if (open_) redraw();
     }
     void tick() {
         Find f{}; EnumWindows(consider, LPARAM(&f));
         if (f.area < 400 * 300) f.best = nullptr;     // splash screens and hidden helpers
         if (!f.best) { // loading or shutting down
-            game_ = nullptr; if (IsWindowVisible(window_)) ShowWindow(window_, SW_HIDE); ShowWindow(panel_, SW_HIDE);
+            game_ = nullptr; if (IsWindowVisible(window_)) ShowWindow(window_, SW_HIDE); ShowWindow(panel_, SW_HIDE); ShowWindow(entry_, SW_HIDE);
             if (tray_.hWnd) { Shell_NotifyIconW(NIM_DELETE, &tray_); tray_.hWnd = nullptr; }
             open_ = false; key(false); return;
         }
         const bool first = !game_; game_ = f.best;
         if (first) addTray();
-        RECT r; GetClientRect(game_, &r);
-        // As large as a 1080p screen would show it, and never larger than the game.
-        const float s = std::fmax(1.f, std::fmin(std::fmin(2.5f, float(r.bottom) / 1080), float(r.right) / W));
-        if (std::fabs(s - scale_) > 0.05f) layout(s);
         const HWND front = GetForegroundWindow();
         DWORD owner = 0; if (front) GetWindowThreadProcessId(front, &owner);
         const bool focused = owner == GetCurrentProcessId(), minimized = IsIconic(game_) != 0;
@@ -428,15 +412,19 @@ class Lobby {
         follow();
         if (!seen_ && focused) { seen_ = true; show(true); }     // first launch: offer the choice once
         if (focused && !open_) controller();                     // while open, its own timer reads faster
-        const bool lobby = open_ && focused && !minimized, panel = started_ && !open_ && focused && !minimized;
-        if (lobby) place();
+        const bool lobby = open_ && focused && !minimized, clear = !open_ && focused && !minimized, panel = started_ && clear && !menus.open() && !(view_.state == State::Stopped && view_.live && waited() < 60), entry = clear && menus.top() && !blocked_[0];
+        // A click on the game's title bar or a switch back from another app gives the game the keyboard. Take it back.
+        if (lobby && front == game_ && !(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) { SetForegroundWindow(window_); SetFocus(window_); }
+        if (lobby) redraw();
         if (lobby != (IsWindowVisible(window_) != 0)) ShowWindow(window_, lobby ? SW_SHOWNOACTIVATE : SW_HIDE);
-        if (panel) { POINT at{px(20), px(20)}; ClientToScreen(game_, &at); paintPanel(at); SetWindowPos(panel_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE); }
+        if (panel) { paintPanel(); SetWindowPos(panel_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE); }
         if (panel != (IsWindowVisible(panel_) != 0)) ShowWindow(panel_, panel ? SW_SHOWNOACTIVATE : SW_HIDE);
+        if (entry) { paintEntry(menus.top()); SetWindowPos(entry_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE); }
+        if (entry != (IsWindowVisible(entry_) != 0)) ShowWindow(entry_, entry ? SW_SHOWNOACTIVATE : SW_HIDE);
     }
-    void key(bool on) { // F8 belongs to us only while the game is in front
+    void key(bool on) { // the key belongs to us only while the game is in front
         if (on == hotkey_) return;
-        if (on) hotkey_ = RegisterHotKey(window_, Hotkey, MOD_NOREPEAT, VK_F8) != 0; else { UnregisterHotKey(window_, Hotkey); hotkey_ = false; }
+        if (on) hotkey_ = RegisterHotKey(window_, Hotkey, MOD_NOREPEAT, UINT(VK_F1 + menuKey - 1)) != 0; else { UnregisterHotKey(window_, Hotkey); hotkey_ = false; }
     }
     void addTray() {
         tray_ = {}; tray_.cbSize = sizeof tray_; tray_.hWnd = window_; tray_.uID = 1; tray_.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
@@ -452,24 +440,18 @@ class Lobby {
     }
     void fromTray() { if (game_) { if (IsIconic(game_)) ShowWindowAsync(game_, SW_RESTORE); open_ = false; show(true); } }
     LRESULT handle(HWND w, UINT m, WPARAM a, LPARAM b) {
+        if (w == entry_ && entry_) { if (m == WM_MOUSEACTIVATE) return MA_NOACTIVATE; if (m == WM_LBUTTONUP && !open_) { ShowWindow(entry_, SW_HIDE); show(true); return 0; } }
         if (w != window_) return DefWindowProcW(w, m, a, b);
         if (m == taskbar_ && taskbar_ && game_) { addTray(); return 0; }
         switch (m) {
-        case WM_PAINT: paint(); return 0;
-        case WM_ERASEBKGND: return 1;
-        case WM_TIMER: if (a == PadTick) { if (hotkey_) controller(); } else tick(); return 0; // hotkey_: the game or lobby is in front
+        case Draw: draw(); return 0;
+        case WM_TIMER: if (a == PadTick) { if (hotkey_) controller(); } else tick(); return 0; // hotkey_: the game or this menu is in front
         case WM_HOTKEY: show(!open_); return 0;
-        case WM_MOUSEMOVE: { const int h = hit(GET_X_LPARAM(b), GET_Y_LPARAM(b)); if (h != hot_) { hot_ = h; redraw(); } return 0; }
-        case WM_LBUTTONDOWN: keys_ = false; SetFocus(window_); redraw(); return 0;
+        case WM_MOUSEMOVE: { const int h = hit(GET_X_LPARAM(b), GET_Y_LPARAM(b)); if (h != None && h != focus_ && !writing()) { focus_ = h; redraw(); } return 0; }
+        case WM_LBUTTONDOWN: SetFocus(window_); redraw(); return 0;
         case WM_LBUTTONUP: press(hit(GET_X_LPARAM(b), GET_Y_LPARAM(b))); return 0;
-        case WM_COMMAND: {
-            const int what = HIWORD(a);
-            if (what == EN_SETFOCUS) focus_ = LOWORD(a) == NameId ? NameE : InviteE;
-            if (what == EN_CHANGE || what == EN_SETFOCUS || what == EN_KILLFOCUS) redraw();
-            return 0;
-        }
-        case WM_CTLCOLOREDIT: case WM_CTLCOLORSTATIC:
-            SetTextColor(HDC(a), ui::TextRef); SetBkColor(HDC(a), ui::FieldRef); return LRESULT(field_);
+        case WM_RBUTTONUP: if (dialog()) closeBox(); else show(false); return 0;
+        case WM_COMMAND: redraw(); return 0;
         case WM_CLOSE: show(false); return 0;
         case Tray: if (LOWORD(b) == WM_LBUTTONUP) fromTray(); else if (LOWORD(b) == WM_RBUTTONUP) menu(); return 0;
         }
@@ -484,21 +466,21 @@ public:
     // problem: shown in red when the game build is not supported.
     void run(HINSTANCE module, const char* problem, bool loopback, const wchar_t* ini) {
         module_ = module; loopback_ = loopback; ini_ = ini; snprintf(blocked_, sizeof blocked_, "%s", problem);
-        if (!ui_.start()) { log("GDI+ failed to start"); return; }
+        if (!ui_.start(module)) { log("GDI+ failed to start"); return; }
         if (GetPrivateProfileIntW(L"LucisTogether", L"Controller", 1, ini)) pad_.load();
-        field_ = CreateSolidBrush(ui::FieldRef);
         WNDCLASSEXW c{}; c.cbSize = sizeof c; c.lpfnWndProc = proc; c.hInstance = module; c.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512)); c.lpszClassName = L"LucisTogetherLobby";
         if (!RegisterClassExW(&c)) return;
-        window_ = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED, c.lpszClassName, L"Lucis Together", WS_POPUP | WS_CLIPCHILDREN, 0, 0, W, H, nullptr, nullptr, module, this);
+        window_ = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED, c.lpszClassName, L"Lucis Together", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, module, this);
         panel_ = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE, c.lpszClassName, L"Lucis Together status", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, module, this);
-        if (!window_ || !panel_) { log("Lobby window failed (%lu)", GetLastError()); return; }
-        SetLayeredWindowAttributes(window_, 0, 246, LWA_ALPHA);
+        entry_ = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_NOACTIVATE, c.lpszClassName, L"Lucis Together entry", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, module, this);
+        if (!window_ || !panel_ || !entry_) { log("Lobby window failed (%lu)", GetLastError()); return; }
+        // Windows does not draw children of such a window. These two keep the text and handle typing; paintRow shows it.
         for (HWND* e : {&name_, &invite_})
-            *e = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_AUTOHSCROLL, 0, 0, 1, 1, window_, HMENU(INT_PTR(e == &name_ ? NameId : InviteId)), module, nullptr);
+            *e = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 0, 0, 1, 1, window_, HMENU(INT_PTR(e == &name_ ? NameId : InviteId)), module, nullptr);
         SendMessageW(name_, EM_SETLIMITTEXT, 16, 0); SendMessageW(invite_, EM_SETLIMITTEXT, 90, 0);
         wchar_t name[17]{}; GetPrivateProfileStringW(L"LucisTogether", L"Name", L"", name, 17, ini); SetWindowTextW(name_, name); saved_ = textOf(name_);
         taskbar_ = RegisterWindowMessageW(L"TaskbarCreated");
-        layout(1); SetTimer(window_, Tick, 100, nullptr); log("Lobby ready");
+        SetTimer(window_, Tick, 100, nullptr); log("Lobby ready");
         MSG m;
         while (GetMessageW(&m, nullptr, 0, 0) > 0) { if (typed(m)) continue; TranslateMessage(&m); DispatchMessageW(&m); }
     }

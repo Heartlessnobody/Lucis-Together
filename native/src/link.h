@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include "trail.h"
 #include "ui_status.h"
 
 namespace lt {
@@ -34,7 +35,7 @@ class Motion {
     // of the way. Repeat it for Turn updates after the peer's yaw changes.
     static constexpr int Turn = 20;
     float lastYaw = NAN; int still{}, turning{};
-    float vx{}, vz{}; int64_t offset = INT64_MAX;
+    Trail path; int64_t offset = INT64_MAX;
     // Jumps. Slopes rise in proportion to ground covered. A jump rises faster.
     // In the game a vertical command sets an upward speed and normal gravity then
     // acts, so a jump is one push, sized for the peak the peer is heading for.
@@ -47,11 +48,7 @@ class Motion {
 
     void track(const Pose& q, int64_t now) {
         const int64_t gap = valid ? q.ms - other.ms : 0;
-        vx = vz = 0;
-        if (gap > 0 && gap <= 400) {
-            const float x = (q.a[0] - other.a[0]) * 1000 / float(gap), z = (q.a[2] - other.a[2]) * 1000 / float(gap);
-            if (x * x + z * z <= 144) { vx = x; vz = z; }
-        }
+        path.add(q.ms, q.a[0], q.a[2]);
         // Smallest receive minus send time seen lately, rising slowly with clock drift.
         const int64_t seen = now - q.ms;
         offset = offset == INT64_MAX || seen - offset > 2000 ? seen : offset + 1 < seen ? offset + 1 : seen;
@@ -140,15 +137,13 @@ public:
     bool jumps = true, turns = true;           // Jumps=0 and Turns=0 in the ini switch these off
     enum class State { Following, CatchingUp, Apart, Blocked } follow = State::Following;
     bool canPlace{};                           // the installed script has the place command
-    // How far from the player the companion may go. In FFXV it walked and was placed
-    // correctly to 100 units. Past about 170 the ground was not loaded and it fell.
-    float reach = 100;
+    float reach = 100;                         // how far from the player the companion may go
     float kick = 0.25f;                        // upward command for a one-unit jump
     enum Air { Follow, Coast, Straight } air = Follow; // horizontal control in flight; the others are for Mode=moves
     bool connected(int64_t now) const { return valid && now - last < Fresh; }
     bool holding(int64_t now) const { return !connected(now) && valid && now - last < Keep; }
     void forget() {
-        lastYaw = NAN; still = 0; gait = "Idle"; vx = vz = leap = 0; grounded = 0; rising = false;
+        lastYaw = NAN; still = 0; gait = "Idle"; path.clear(); leap = 0; grounded = 0; rising = false;
     }
     void drop() { valid = false; forget(); }
     void newCompanion() { release(); strayed = false; tries = 0; retryAt = -1; }         // another character now stands in for the peer
@@ -201,29 +196,24 @@ public:
             return give(out, other.a[0], PlaceBase + other.a[1], other.a[2]);
         }
         follow = lag > 9 || drop > 2.8f ? State::CatchingUp : State::Following;
-        // Cover time since the pose was due. Full age overshoots when the peer stops.
-        const int64_t late = now - other.ms - offset;
-        const float age = float(late < 0 ? 0 : late > 200 ? 200 : late) / 1000 * 0.4f;
-        x += vx * age; z += vz * age;
-        if (prior && prior[1] > 0 && prior[1] < Face) { x -= prior[0]; z -= prior[2]; }
-        const float distance = std::sqrt(x * x + z * z);
-        const float scale = distance < 0.085f ? 0.f : std::fmin(1.f, 0.9f / distance);
+        const bool under = prior && prior[1] > 0 && prior[1] < Face; // a move is still under way
+        const bool go = path.step(now, offset, double(replica.a[0]) + (under ? prior[0] : 0), double(replica.a[2]) + (under ? prior[2] : 0), x, z);
         if (leap > 0 && flight < 0 && jumps) {
             goal = leap; leap = top = 0; lowered = 0; flight = now; ground = replica.a[1];
             gait = "Air"; still = 0; lastYaw = NAN;
-            const float side = air == Straight ? 0 : scale;
+            const float side = air == Straight ? 0 : 1;
             return lift(out, x * side, kick * std::sqrt(goal), z * side);
         }
         leap = 0;
         // Gravity lands the companion. Help only if it is still up long after.
         if (flight >= 0 && now - flight > 1500 && lowered < 4 && !(prior && vertical(prior[1]))) {
             lowered++; gait = "Air";
-            return lift(out, x * scale, -0.3f, z * scale);
+            return lift(out, x, -0.3f, z);
         }
-        if (flight >= 0 && (scale == 0 || air != Follow)) { gait = "Air"; still = 0; return give(out, 0, Hold, 0); }
-        if (scale != 0) {
-            still = 0; lastYaw = NAN; gait = distance > 0.55f ? "Fast" : "Moving";
-            return give(out, x * scale, float(10 + seq % 990000), z * scale);
+        if (flight >= 0 && (!go || air != Follow)) { gait = "Air"; still = 0; return give(out, 0, Hold, 0); }
+        if (go) {
+            still = 0; lastYaw = NAN; gait = x * x + z * z > 0.3f ? "Fast" : "Moving";
+            return give(out, x, float(10 + seq % 990000), z);
         }
         gait = "Idle";
         const float yaw = wrap(other.a[4]);
@@ -286,7 +276,9 @@ inline bool decodeInvite(const char* text, uint32_t& address, uint8_t key[16]) {
 // own size, which 1.9.1 and older DLLs drop. Nothing depends on it arriving.
 // character: the one this player controls now, 0 to 3 as in characterName().
 // wants: the one they asked for, equal to character when not switching. 255: unknown.
-struct Info { char name[48] = ""; uint8_t character = 255, wants = 255; };
+// While this player's game stands still, as in a menu or while loading, wants is Away.
+// Versions that do not know Away read it as unknown.
+struct Info { char name[48] = ""; uint8_t character = 255, wants = 255; bool away = false; static constexpr uint8_t Away = 254; };
 
 class Link {
     static constexpr uint32_t InfoMagic = 0x3149544c;           // "LTI1"
@@ -337,7 +329,7 @@ class Link {
         for (int i = 0; i < 32; i++) bad |= mac[i] ^ b[InfoSigned + i];
         std::memcpy(&magic, b, 4); std::memcpy(&seq, b + 37, 4);
         if (bad || magic != InfoMagic || (b[4] != 0) == client_ || std::memcmp(b + 5, nonce_, 16) || std::memcmp(b + 21, remote_, 16) || seq <= infoReceived_) return false;
-        infoReceived_ = seq; friendKnown = true; other.character = b[41] < 4 ? b[41] : 255; other.wants = b[42] < 4 ? b[42] : 255;
+        infoReceived_ = seq; friendKnown = true; other.character = b[41] < 4 ? b[41] : 255; other.wants = b[42] < 4 ? b[42] : 255; other.away = b[42] == Info::Away;
         cleanName(reinterpret_cast<const char*>(b + 43), 48, other.name);
         return true;
     }

@@ -8,20 +8,26 @@
 #include <cstring>
 
 namespace lt {
+inline volatile bool stickHeld, heldKey; // the left stick is pushed; HeldKey=1 in the settings
 enum class State { Off, Searching, NoScript, Stopped, EndBattle, Switching, Waiting, Lost, Checking,
-                   Apart, CatchingUp, Blocked, MyBattle, FriendBattle, Holding, Linked, Count };
+                   Apart, CatchingUp, Blocked, MyBattle, FriendBattle, FriendAway, Holding, Linked, Count };
 enum class Tone { Calm, Good, Busy, Problem };
 
 struct View {
     State state = State::Off;
     bool join = false, gladio = false; // gladio: the script has made the switch and cannot go back until a restart
     bool live = false;                 // packets are arriving, so the numbers below are fresh
+    bool placed = true;                // the friend has sent a real position
     float metres = 0, climb = 0;       // ground distance and height to the friend. One game unit is one metre: gravity is 9.8
     float bearing = 0;                 // degrees clockwise from the way this player's character faces
     int ack = -1, friendCharacter = -1;
     char friendName[48] = "";
     char note[96] = "";                // news about who plays whom. Shown in place of the advice
 };
+
+// Opens the co-op menu. FFXV uses F5 to F8 to switch characters. LucisTogether.ini can name another: Key=F1 to F12.
+inline int menuKey = 10;
+inline const char* menuKeyName() { static const char* n[] = {"F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12"}; return n[menuKey - 1]; }
 
 inline const char* characterName(int c) {
     static const char* const names[] = {"Noctis", "Gladiolus", "Ignis", "Prompto"};
@@ -38,7 +44,7 @@ inline float bearingTo(float dx, float dz, float yaw) {
 inline const char* friendLabel(const View& v) { return v.friendName[0] ? v.friendName : "Your friend"; }
 
 inline void distanceText(const View& v, char* out, size_t size) {
-    if (!v.live) { out[0] = 0; return; }
+    if (!v.live || !v.placed) { out[0] = 0; return; }
     int n = v.metres < 1000 ? snprintf(out, size, "%.0f m", double(v.metres)) : snprintf(out, size, "%.1f km", double(v.metres) / 1000);
     if (std::fabs(v.climb) >= 3 && n > 0 && size_t(n) < size)
         snprintf(out + n, size - size_t(n), v.climb > 0 ? ", %.0f m above you" : ", %.0f m below you", double(std::fabs(v.climb)));
@@ -69,6 +75,7 @@ inline void headline(const View& v, char* out, size_t size) {
     case State::Blocked: snprintf(out, size, "Can't reach %s yet", v.friendName[0] ? who : "your friend"); break;
     case State::MyBattle: snprintf(out, size, "You are in battle"); break;
     case State::FriendBattle: snprintf(out, size, "%s is in battle", who); break;
+    case State::FriendAway: snprintf(out, size, "%s is in a menu", who); break;
     case State::Holding: snprintf(out, size, "Weak connection"); break;
     case State::Linked: snprintf(out, size, "Together with %s", v.friendName[0] ? who : "your friend"); break;
     default: snprintf(out, size, "Play together");
@@ -95,6 +102,7 @@ inline const char* advice(const View& v, int waited) {
     case State::CatchingUp: return "Your companion is on the way to your friend.";
     case State::Blocked: return "Something is in the way. Trying again soon.";
     case State::MyBattle: case State::FriendBattle: return "Moving together continues after the fight.";
+    case State::FriendAway: return "Or their game is loading. You stay connected.";
     case State::Holding: return "Your companion waits until the connection is steady.";
     case State::Linked: return "You see each other move. Have fun out there.";
     default: return "One of you hosts and the other joins with an invite.";
@@ -119,24 +127,6 @@ inline void cleanName(const char* in, size_t length, char out[48]) {
     while (n && kept[n - 1] == L' ') n--;
     const int bytes = n ? WideCharToMultiByte(CP_UTF8, 0, kept, int(n), out, 47, nullptr, nullptr) : 0;
     out[bytes > 0 ? bytes : 0] = 0;
-}
-
-// The nearest target in a direction, for arrow keys and controllers. -1 if there is none.
-inline int nextTarget(const RECT* r, const bool* usable, int count, int from, int dx, int dy) {
-    if (from < 0 || from >= count || !usable[from]) { for (int i = 0; i < count; i++) if (usable[i]) return i; return -1; }
-    const RECT& a = r[from]; int best = -1; long low = 0;
-    for (int i = 0; i < count; i++) {
-        if (i == from || !usable[i]) continue;
-        const long gap = dx > 0 ? r[i].left - a.right : dx < 0 ? a.left - r[i].right : dy > 0 ? r[i].top - a.bottom : a.top - r[i].bottom;
-        if (gap < 0) continue;
-        // Sideways distance between the two boxes, zero when they overlap.
-        const long side = dx ? (r[i].top > a.bottom ? r[i].top - a.bottom : a.top > r[i].bottom ? a.top - r[i].bottom : 0)
-                             : (r[i].left > a.right ? r[i].left - a.right : a.left > r[i].right ? a.left - r[i].right : 0);
-        if (dx && side) continue;               // left and right stay in the row
-        const long cost = gap + side * 2;
-        if (best < 0 || cost < low) { best = i; low = cost; }
-    }
-    return best;
 }
 
 struct Status { // written by the bridge thread, read by the window thread

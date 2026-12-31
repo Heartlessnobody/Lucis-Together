@@ -22,13 +22,17 @@ class Sim:
         self.links = collections.defaultdict(list)
         for i, e in self.nodes.items():
             if i < 1155: continue
+            ports = e.find('refInPorts_')
+            for pin in ports if ports is not None else ():
+                for r in pin.findall('./connections_/reference'):
+                    self.links[i, 'refInPorts_.' + pin.tag].append((int(r.get('objectIndex')), r.get('relativePath')))
             for pin in e:
                 for r in pin.findall('./connections_/reference'):
                     self.links[i, pin.tag].append((int(r.get('objectIndex')), r.get('relativePath')))
         self.slots = {i: (0., 0., 0., 0.) for i, k in self.kind.items() if k == 'SequenceVariableVector' and i >= 1155}
         self.closed = {i: self.text(i, 'closed_') == 'True' for i, k in self.kind.items() if k == 'SequenceActionGate' and i >= 1155}
         self.party = {k: [100. + 10 * k, 73., 200. + 10 * k] for k in range(4)}
-        self.player = 0; self.battle = False; self.pending = False; self.request_works = request_works
+        self.player = 0; self.battle = False; self.pending = False; self.changing = False; self.seen = set(); self.locked = False; self.current = 0; self.request_works = request_works
         self.now = 0.; self.queue = []; self.count = itertools.count(); self.log = []; self.held = set(); self.steps = 0
         begin = [i for i, k in self.kind.items() if k == 'SequenceEventPlayerStarted' and i >= 1155]
         assert len(begin) == 1
@@ -60,6 +64,7 @@ class Sim:
         if k == 'SequenceConstVector': return tuple(float(x) for x in self.text(i, 'value_').split(','))
         if k == 'SequenceConstFloat': return float(self.text(i, 'value_'))
         if k == 'SequenceVariableInt': return int(self.text(i, 'value_'))
+        if k == 'SequenceVariableFixid': return self.nodes[i].findtext('data_/prefix_') + self.nodes[i].findtext('data_/value_')
         if k == 'SequenceConversionVectorToFloat': return self.value(*self.one(i, 'v_'))['x_ y_ z_ w_'.split().index(pin)]
         if k == 'SequenceConversionFloatToVector': return tuple(self.value(*self.one(i, a)) for a in ('x_', 'y_', 'z_', 'w_'))
         if k == 'SequenceOperatorCalculateVector':
@@ -87,6 +92,22 @@ class Sim:
         self.log.append((self.now, how, k)); self.pending = True
         def done(): self.player = k; self.pending = False
         self.later(seconds, done)
+    # The game's own switch, as read from entities_.player_change in its script.
+    def event(self, i):
+        heard = self.nodes[519]; own = self.nodes[i]
+        assert own.find('eventId_').get('fixid') == heard.find('eventId_').get('fixid') == '17144314'
+        for n in range(3): # same names and types on both sides, and each argument tied to its own pin
+            a, b = own.find('arguments_/Arg%d' % n), heard.find('arguments_/Arg%d' % n); assert a.get('type') == b.get('type')
+            assert a.find('pDependencyPin_').get('objectIndex') == str(i) and a.find('pDependencyPin_').get('relativePath') == 'refInPorts_.arg%d_' % n
+        who, how, camera = [self.value(*self.one(i, 'refInPorts_.arg%d_' % n)) for n in range(3)]
+        assert how == 2 and camera == 'CONTROL_SEQUENCE_PLAYER_CHANGE_NORMAL' and int(own.findtext('arguments_/Arg0/value_')) == who
+        self.log.append((self.now, 'event', who))
+        if who in (1, 3): assert 'PLAYER_CHANGE_TUTORIAL_' + 'GPI'[who - 1] in self.seen, 'the tips would pause the game'
+        if who == self.current: return
+        assert self.locked == (who != 0), 'the game would put Noctis back'
+        self.changing = True
+        def done(): self.player = self.current = who; self.changing = False
+        self.later(3, done)
     def enter(self, i, pin):
         self.steps += 1; assert self.steps < 2000, 'endless loop inside one update'
         k = self.kind[i]
@@ -108,7 +129,18 @@ class Sim:
             who = self.value(*self.one(i, 'characterNoPin_'))
             if self.request_works: self.change(who, 'request', 1.5)
             else: self.log.append((self.now, 'request', who))
-        elif k == 'SequenceActionChangePlayer': self.change(self.actor(*self.one(i, 'newPlayer_')), 'direct', .5)
+        elif k == 'SequenceActionControlIfGameFlagFixId':
+            assert self.text(i, 'label_') == 'PLAYER_CHANGE_CHANGING' and self.text(i, 'operater_') == 'EQUAL' and self.text(i, 'value_') == '0'
+            self.fire(i, 'false_' if self.changing else 'true_')
+        elif k == 'SequenceRemoteEventRequest': self.event(i)
+        elif k == 'SequenceActionSetPlayerChange':
+            assert pin == 'inPin_' and self.text(i, 'layer_') == 'PLAYER_CHANGE_LAYER_LEVEL'; self.locked = self.text(i, 'isEnable_') != 'True'; self.fire(i, 'outPin_')
+        elif k == 'SequenceActionControlSetGameFlagFixId':
+            assert self.text(i, 'value_') == '1'; label = self.nodes[i].find('label_'); self.seen.add(label.text)
+            assert any(e.findtext('label_') == label.text and e.find('label_').get('fixid') == label.get('fixid') for n, e in self.nodes.items() if n < 1155 and e.find('label_') is not None), 'unknown flag'
+            self.fire(i, 'out_')
+        elif k == 'SequenceActionChangePlayer':
+            self.change(self.actor(*self.one(i, 'newPlayer_')), 'direct', .5); self.fire(i, 'out_')
         elif k == AI:
             who = self.actor(*self.one(i, 'actor_'))
             if pin == 'in_': self.held.add(who); self.log.append((self.now, 'hold', who))
@@ -133,7 +165,7 @@ class Sim:
         phase = self.tagged(INBOX)[0]; at = [i for i, v in self.slots.items() if v[3] == INBOX + phase]; assert len(at) == 1 and self.slots[at[0]][:3] == (0, IDLE, 0)
         self.slots[at[0]] = (float(x), float(y), float(z), float(INBOX + phase))
     def status(self):
-        phase, (features, party, who), _ = self.tagged(STATUS); assert features == 11
+        phase, (features, party, who), _ = self.tagged(STATUS); assert features == 59
         for tag in (POS, OWN, ROT, FACING, ECHO, INBOX): assert self.tagged(tag)[0] == phase, 'vectors out of step'
         who = int(who); played = [k for k in range(4) if who >> k & 1]
         return [k for k in range(4) if int(party) >> k & 1], played[0] if played else None, (who >> 4) - 1
@@ -184,6 +216,14 @@ def main(path):
     # The game ignores the request: the direct change still works.
     s = Sim(path, request_works=False); s.run(5.05); s.send(0, 999903); s.run(3); assert s.status()[1] == 0
     s.send(0, 999908); s.run(1); assert s.status()[1] == 3 and ('direct', 3) in s.since(0); print('PASS direct change when the request is ignored')
+    # The game's own switch, through its script event.
+    s = Sim(path, request_works=False); s.run(5.05)
+    for k in (1, 3, 2, 0):
+        t = s.now; s.send(0, 999915 + k); s.step(); s.send(0, 999915 + (k + 1) % 4); s.step(); assert s.since(t) and [x for x in s.since(t) if x[0] != 'free'] == [('event', k)]
+        s.run(3); assert s.status()[1] == k
+    for k in (2, 0, 1): t = s.now; s.send(0, 999920 + k); s.step(); assert [x for x in s.since(t) if x[0] != 'free'] == [('direct', k), ('event', k)]; s.run(4); assert s.status()[1] == k and s.locked == (k != 0)
+    s.send(0, 999915); s.run(4); s.battle = True; t = s.now; s.send(0, 999916); s.step(); s.battle = False; del s.party[1]; s.send(0, 999916); s.step(); s.send(0, 999915); s.step(); s.send(0, 999921); s.step(); s.send(0, 999920); s.step()
+    assert not [x for x in s.since(t) if x[0] != 'free']; print("PASS the event starts the game's own switch once, never in battle, during a switch or for someone missing")
     # Refusals.
     s = Sim(path); s.run(5.05); s.battle = True; s.run(.2); assert s.tagged(OWN)[2]
     for y in (999901, 999906, 7): s.send(.1, y); s.step()
@@ -197,6 +237,6 @@ def main(path):
     s.party[1] = [1., 2., 3.]; s.run(.2); s.send(.3, 7); s.step(); assert s.held == {1}
     player, s.player = s.player, None; s.run(3); assert not s.held; s.player = player; s.run(1.2); a = s.tagged(POS)[0]; s.run(.1); assert s.tagged(POS)[0] != a and s.status()[1] == 0
     print('PASS a missing companion or player pauses commands, and both recover')
-    s = Sim(path); s.run(5.05); s.send(0, 999950); s.step(); s.send(0, 999919); s.step(); a = s.tagged(POS)[0]; s.run(.1); assert s.tagged(POS)[0] != a and s.status() == ([0, 1, 2, 3], 0, 1)
+    s = Sim(path); s.run(5.05); s.send(0, 999950); s.step(); s.send(0, 999919); s.step(); s.send(0, 999924); s.step(); a = s.tagged(POS)[0]; s.run(.1); assert s.tagged(POS)[0] != a and s.status() == ([0, 1, 2, 3], 0, 1)
     print('PASS unknown commands do not stop the loop')
 if __name__ == '__main__': main(sys.argv[1])
