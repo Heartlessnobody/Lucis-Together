@@ -85,13 +85,25 @@ A companion that is stuck for two seconds, or more than 12 units behind, is plac
 
 `reach` is 100. In the real game Gladio stood on solid ground and was placed correctly up to there. From about 170 the ground was not loaded and he fell. `Mode=roam` repeats that measurement.
 
+## Joining from the main menu
+
+The joining player can choose **Join a friend** at the game's main menu, before any save is loaded. Both games then already see each other. After the joining player loads any save made in the open world (Leide, Duscae or Cleigne), they are taken to the host and become Gladiolus there. Later the co-op menu offers **Go to your friend** whenever the two are more than 100 units apart.
+
+- **How.** Inbox commands above 1040000 carry an absolute position. The script fades out and runs `SequenceActionSetAreaReStart`, set up exactly as in FFXV's own "return to the dungeon entrance". The game shows its loading screen and starts the world again around that position. The first try lets the game choose the area to load. If the player does not arrive, a second try names `area_leide`, `area_duscae` or `area_cleigne`. If the game does nothing for 20 seconds, the script fades back in and play goes on as before.
+- **Story progress stays with each player.** The joining player sees the host's place with their own quests, story characters and time of day. FFXV has no way to load another player's story state.
+- **Saves.** Before the trip the script blocks saving with the game's own `SequenceActionForbidAutoSave`, and the DLL repeats that after the loading screen (999925 blocks, 999926 allows). The player should restart FFXV before playing alone. Loading a save makes FFXV write autosaves by itself, before the trip, as always. A backup is still needed.
+- **Refused.** The trip waits while either player is in battle or the character is changing. It is not made if either is outside the main map, such as Altissia or a story chapter's own area. The script says which with feature bit 256, and a third small signed message (`LTW1`, 74 bytes, about once a second) tells the friend. Alpha 5 ignores that message. An alpha 5 host cannot say it, so then only the position is checked.
+- A save is still needed. FFXV's title screen loads saves through its own list, and no script was found that loads one without it.
+
+This follows the game's own scripts and passes the tests here, but **it has not run in the real game yet**. `Mode=go` checks it on one PC.
+
 ## Settings
 
 Normal play needs no settings. For tests, put `LucisTogether.ini` beside the DLL:
 
 ```ini
 [LucisTogether]
-Mode=lobby            ; lobby (default), probe, demo, moves, roam, swap, leave, smooth, all, short, host, join or off
+Mode=lobby            ; lobby (default), probe, demo, moves, roam, swap, leave, go, smooth, all, short, host, join or off
 Address=192.168.1.20  ; host mode only: this PC's private address
 Invite=               ; join mode: the host's LT9 code
 SecondCopy=0          ; 1 allows two games on one PC and offers 127.0.0.1
@@ -111,6 +123,7 @@ Trace=0               ; 1 logs every update, with the way the companion faces if
 - `roam` leads Gladio away from Noctis, up to 800 units, and logs what the game does with him. It needs the 2.0 mod, takes up to five minutes, and needs no second player.
 - `swap` needs mod 2.0. It plays each party member in turn and walks the other three a few steps with each. No network or second player.
 - `leave` checks that a changed character still answers the keys outside an outpost. Each time you load a save, it becomes Gladiolus in the next way: the game's switch, the full change, and the direct change. Hold W and walk out. It logs where he stops or that he got 120 units away. With the 1.9.1 mod it checks that mod's join instead.
+- `go` checks the trip to a friend with one PC. Load a save in the open world. It goes to three places that FFXV itself returns players to: one, one in another area, and one back in Leide. Then it becomes Gladiolus. For each trip it logs how long the loading took and how far from the target the player arrived. It ends at `GO DONE`.
 - `short` is the last check before a release, in one load. It makes two character changes, with Noctis following and turning on the spot. Then the tester holds W and walks out of the outpost as Gladiolus. If the game puts Noctis back, the log says so, and whether the mod got Gladiolus back and by which way. It ends at `SHORT DONE`.
 - `all` runs `swap`, `smooth`, `moves` and `roam` one after the other, so one launch of the game answers everything.
 - `smooth` walks Gladio at four speeds behind a made-up second player with uneven arrivals. It logs how even each leg was, and how his position moved between frames. It needs no network and no second player.
@@ -125,7 +138,7 @@ Trace=0               ; 1 logs every update, with the way the companion faces if
 
 `./build.sh` needs mingw-w64. `python3 tests/run.py` needs wine, mono, mcs, Xvfb, openbox, xdotool and ImageMagick. The tests run the DLL in a stand-in `ffxv_s.exe` that follows the graph's data protocol. It has no AI, collision, animation or engine timing.
 
-The lobby test uses a real mouse and keyboard path on two virtual screens. `python3 tests/run.py lobby` runs the unit checks and that test only, and `menus` does the same for the entry in the game's menus. The other parts are `unit`, `singles`, `linked` and `picker`. Run them one at a time, because they share a network port. `preview.exe` draws every lobby and panel state, and GitHub keeps the pictures it makes on Windows. GitHub builds the DLL on every push, scans it with Defender and runs the probe on Windows.
+The lobby test uses a real mouse and keyboard path on two virtual screens. `python3 tests/run.py lobby` runs the unit checks and that test only, and `menus` does the same for the entry in the game's menus. The other parts are `unit`, `singles`, `linked` and `picker`, and `travel`, `detour` and `refused` for the trips to a friend. Run them one at a time, because they share a network port. `preview.exe` draws every lobby and panel state, and GitHub keeps the pictures it makes on Windows. GitHub builds the DLL on every push, scans it with Defender and runs the probe on Windows.
 
 `../tests/GraphSim.py graph.xml` runs the nodes of the built mod script outside the game, for every pair of player and companion. It shows the wiring is right, not how FFXV reacts.
 

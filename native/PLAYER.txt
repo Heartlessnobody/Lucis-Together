@@ -8,10 +8,15 @@ one of the two PCs does not work properly with this one.
 WHAT WORKS
   You see each other walk, run, stop, turn and jump.
   You can switch character in the co-op menu, outside battle.
+  The friend can join from the main menu. After loading any save made in
+  the open world, they are taken to the host with a loading screen.
   You can walk up to about 100 metres apart. Farther than that, the
   character that stands in for your friend goes back to being a normal
   party member until you meet again.
 WHAT DOES NOT
+  Each player keeps their own story. The friend stands where the host is,
+  but sees their own quests, story characters and time of day.
+  The friend cannot be taken into story areas such as Altissia.
   Fights, enemies, quests, items and saves are not shared.
   Party members nobody plays act on their own on each PC, so they can
   stand in different places on your two screens.
@@ -23,8 +28,9 @@ WHAT DOES NOT
 YOU BOTH NEED
   - Final Fantasy XV Windows Edition on Steam, up to date
   - Flagrum 1.6.5, the FFXV mod manager
-  - A spare save at Hammerhead that starts as Noctis, on foot, outside
-    combat, with all four characters in the party.
+  - A spare save that starts as Noctis, on foot, outside combat, with all
+    four characters in the party. The host's is best near Hammerhead. The
+    friend's can be anywhere in Leide, Duscae or Cleigne.
   - Windowed or borderless display mode. Fullscreen hides the menu.
 
 
@@ -82,17 +88,24 @@ YOU BOTH NEED
      game, then load the spare save. F10 opens and closes the menu.
      A notice "(Debug) Lucis Together 2.0 - Press F10 for the lobby"
      appears after loading. Close it and carry on.
-  b. BOTH: before you connect, walk out of Hammerhead and across the road.
+  b. HOST: load your save. Walk out of Hammerhead and across the road.
      Stay near the road. Enemies attack about 100 metres past the guard
-     rail. After about ten seconds a quest screen opens. Close it. Stand at
-     the same spot on both PCs. Tell each other which landmark you are at.
+     rail. After about ten seconds a quest screen opens. Close it, and
+     stand still.
+     FRIEND: stay at the game's main menu. Do not load a save yet.
   c. HOST: press F10. You can enter a name for your friend to see. On the
      Network row, use the arrows to pick yours. At home, pick your Wi-Fi
      or Ethernet. Otherwise pick the one that names ZeroTier or Tailscale.
      Check it, because the first one may be wrong. Choose Host a session,
      then Copy invite. Send the code to your friend privately.
   d. FRIEND: copy the code, press F10 and choose Join a friend.
-     Then choose Resume. Your game switches to Gladio by itself.
+     When it says that the host is ready for you, choose Resume, then
+     Continue, and load any save from Leide, Duscae or Cleigne. After a
+     few seconds a second loading screen takes you to the host, and your
+     game switches to Gladio by itself. Stay out of battle until then.
+     Your game does not save from here on.
+     If you had a save loaded already and are far from the host, press F10
+     and choose Go to your friend.
   e. Walk close to each other. The bar above your party's health at the
      bottom right shows your friend's name and distance. For a moment it
      should say "Together with" and their name on both PCs. A line of text
@@ -109,6 +122,8 @@ YOU BOTH NEED
 
 5. STOP AND REMOVE
 
+  FRIEND: always close the game before you play alone. It may not save
+  your progress until you restart it.
   Close the game WITHOUT saving, and restore your backup if you want to
   undo any autosave. To remove everything, delete dinput8.dll
   and the LucisTogether files from the game folder, and disable the mod
@@ -146,7 +161,8 @@ IF SOMETHING GOES WRONG
       and allow FFXV (ffxv_s.exe). With ZeroTier or Tailscale, tick Public
       as well as Private if Private alone does not help.
   "Exploring apart"
-      You are more than 100 metres apart. Walk towards each other. The
+      You are more than 100 metres apart. The friend can press F10 and
+      choose Go to your friend, or walk towards each other. The
       bar shows the distance and direction. Up on its dial is the way your character faces.
   Jumps or turns look wrong
       Make a text file named LucisTogether.ini next to dinput8.dll with:
