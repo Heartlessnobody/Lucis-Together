@@ -8,14 +8,16 @@
 #include <cstring>
 
 namespace lt {
+inline volatile bool stickHeld, heldKey; // the left stick is pushed; HeldKey=1 in the settings
 enum class State { Off, Searching, NoScript, Stopped, EndBattle, Switching, Waiting, Lost, Checking,
-                   Apart, CatchingUp, Blocked, MyBattle, FriendBattle, Holding, Linked, Count };
+                   Apart, CatchingUp, Blocked, MyBattle, FriendBattle, FriendAway, Holding, Linked, Count };
 enum class Tone { Calm, Good, Busy, Problem };
 
 struct View {
     State state = State::Off;
     bool join = false, gladio = false; // gladio: the script has made the switch and cannot go back until a restart
     bool live = false;                 // packets are arriving, so the numbers below are fresh
+    bool placed = true;                // the friend has sent a real position
     float metres = 0, climb = 0;       // ground distance and height to the friend. One game unit is one metre: gravity is 9.8
     float bearing = 0;                 // degrees clockwise from the way this player's character faces
     int ack = -1, friendCharacter = -1;
@@ -42,7 +44,7 @@ inline float bearingTo(float dx, float dz, float yaw) {
 inline const char* friendLabel(const View& v) { return v.friendName[0] ? v.friendName : "Your friend"; }
 
 inline void distanceText(const View& v, char* out, size_t size) {
-    if (!v.live) { out[0] = 0; return; }
+    if (!v.live || !v.placed) { out[0] = 0; return; }
     int n = v.metres < 1000 ? snprintf(out, size, "%.0f m", double(v.metres)) : snprintf(out, size, "%.1f km", double(v.metres) / 1000);
     if (std::fabs(v.climb) >= 3 && n > 0 && size_t(n) < size)
         snprintf(out + n, size - size_t(n), v.climb > 0 ? ", %.0f m above you" : ", %.0f m below you", double(std::fabs(v.climb)));
@@ -73,6 +75,7 @@ inline void headline(const View& v, char* out, size_t size) {
     case State::Blocked: snprintf(out, size, "Can't reach %s yet", v.friendName[0] ? who : "your friend"); break;
     case State::MyBattle: snprintf(out, size, "You are in battle"); break;
     case State::FriendBattle: snprintf(out, size, "%s is in battle", who); break;
+    case State::FriendAway: snprintf(out, size, "%s is in a menu", who); break;
     case State::Holding: snprintf(out, size, "Weak connection"); break;
     case State::Linked: snprintf(out, size, "Together with %s", v.friendName[0] ? who : "your friend"); break;
     default: snprintf(out, size, "Play together");
@@ -99,6 +102,7 @@ inline const char* advice(const View& v, int waited) {
     case State::CatchingUp: return "Your companion is on the way to your friend.";
     case State::Blocked: return "Something is in the way. Trying again soon.";
     case State::MyBattle: case State::FriendBattle: return "Moving together continues after the fight.";
+    case State::FriendAway: return "Or their game is loading. You stay connected.";
     case State::Holding: return "Your companion waits until the connection is steady.";
     case State::Linked: return "You see each other move. Have fun out there.";
     default: return "One of you hosts and the other joins with an invite.";

@@ -171,12 +171,27 @@ $takes=@(foreach($k in 0..3){
   # Gladio's and Ignis's first switch ends with tips that pause the game until they are
   # closed, which would hold up the other player. FFXV shows them while this flag is 0.
   $tips=@{1='fixid="17193629">PLAYER_CHANGE_TUTORIAL_G';3='fixid="17193637">PLAYER_CHANGE_TUTORIAL_I'}[$k]
+  # FFXV put Noctis back 0.6 s after its switch allowed player changes again, inside and
+  # probably outside an outpost. Keep them locked while someone else is played.
+  # The switch itself locks another layer, and does not ask this one.
+  $lock=New-TestNode 'Black.Sequence.Action.Level.System.SequenceActionSetPlayerChange' ($isolated+'<isEnable_ type="bool">'+($k -eq 0)+'</isEnable_><layer_ value="0" type="enum">PLAYER_CHANGE_LAYER_LEVEL</layer_>')
+  Connect-Pins $still true_ $lock inPin_
   if($tips){
     $seen=New-TestNode 'Black.Sequence.Control.GameFlag.SequenceActionControlSetGameFlagFixId' ('<label_ type="Fixid" '+$tips+'</label_><value_ type="int">1</value_><isFixid_ type="bool">False</isFixid_>')
-    Connect-Pins $still true_ $seen in_
-    Connect-Pins $seen out_ $event in_
-  }else{$seen=$still;Connect-Pins $still true_ $event in_}
-  @{ask=$ask;force=$force;begin=$begin;still=$still;seen=$seen;event=$event;number=$number;request=$request;direct=$direct}
+    Connect-Pins $lock outPin_ $seen in_
+    $last=$seen;$lastPin='out_'
+  }else{$last=$lock;$lastPin='outPin_'}
+  Connect-Pins $last $lastPin $event in_
+  # The full change first hands over control directly, which also makes $k the party's
+  # leader, and then starts the game's switch for the body, moves and weapons.
+  $full=New-Guard $k
+  $free=New-TestNode 'Black.Sequence.Control.GameFlag.SequenceActionControlIfGameFlagFixId' '<label_ type="Fixid" fixid="17190020">PLAYER_CHANGE_CHANGING</label_><value_ type="int">0</value_><operater_ value="0" type="enum">EQUAL</operater_>'
+  $lead=New-TestNode 'Black.Sequence.Action.Level.SequenceActionChangePlayer' ($isolated+'<playerBankNumber_ value="-1" type="enum">SAVE_PLAYER_NONE</playerBankNumber_>')
+  Connect-Pins $party $members[$k] $lead newPlayer_
+  Connect-Pins $full.go false_ $free in_
+  Connect-Pins $free true_ $lead in_
+  Connect-Pins $lead out_ $lock inPin_
+  @{ask=$ask;force=$force;begin=$begin;still=$still;last=$last;lock=$lock;full=$full;lead=$lead;free=$free;event=$event;number=$number;request=$request;direct=$direct}
 })
 
 function New-SumVector($first,$firstPin,$second,$secondPin) {
@@ -219,7 +234,7 @@ $echo=New-VectorSlot
 # Status vector, tag 6817421. X: feature bits. Y: party members present, one bit
 # each. Z: the controlled member's bit, plus 16 * (1 + the companion's number).
 # Feature bits: 1 = place command, 2 = character swap, 8 = the companion's rotation, tag 6917421.
-$features=27
+$features=59
 $status=New-VectorSlot
 $sum=New-VectorSlot
 $bits=@(foreach($k in 0..3){@{party=New-ConstVector 0 (1 -shl $k) 0;player=New-ConstVector 0 0 (1 -shl $k)}})
@@ -272,9 +287,10 @@ $idleCmp=New-CommandComparison 999998
 # 999900+k requests character k, 999905+k changes to k directly, 999910+k makes
 # k the companion that follows commands. None of them moves an actor.
 $controlLow=New-Threshold 999899 $true
-$controlHigh=New-Threshold 999920 $false
+$controlHigh=New-Threshold 999925 $false
 $askCmp=@(foreach($k in 0..3){New-CommandComparison (999900+$k)})
 $forceCmp=@(foreach($k in 0..3){New-CommandComparison (999905+$k)})
+$fullCmp=@(foreach($k in 0..3){New-CommandComparison (999920+$k)})
 $eventCmp=@(foreach($k in 0..3){New-CommandComparison (999915+$k)})
 $laneCmp=@(foreach($k in 0..3){New-CommandComparison (999910+$k)})
 $airVector=New-TestNode "$framework.Variable.Conversion.SequenceConversionFloatToVector" ''
@@ -375,7 +391,7 @@ function New-Phase($phase) {
   }
   Connect-Pins $from false_ $delay in_
   foreach($j in 0..3){
-    foreach($way in @($askCmp[$j],$takes[$j].ask),@($forceCmp[$j],$takes[$j].force),@($eventCmp[$j],$takes[$j].begin)){
+    foreach($way in @($askCmp[$j],$takes[$j].ask),@($forceCmp[$j],$takes[$j].force),@($eventCmp[$j],$takes[$j].begin),@($fullCmp[$j],$takes[$j].full)){
       $isTake=New-Branch $way[0] out_
       Connect-Pins $from $pin $isTake in_
       Connect-Pins $isTake true_ $way[1].enter in_
@@ -490,7 +506,9 @@ foreach($k in 0..3){
   $lane=$lanes[$k];$take=$takes[$k]
   Assert-Links $take.request inPin_ @($take.ask.go)
   Assert-Links $take.direct in_ @($take.force.go)
-  Assert-Links $take.event in_ @($take.seen)
+  Assert-Links $take.event in_ @($take.last)
+  Assert-Links $take.lock inPin_ @($take.still,$take.lead)
+  Assert-Links $take.lead in_ @($take.free)
   $sent=$actual[[int]$take.event.objectIndex]
   $listens=$actual[519]
   if($sent.eventId_.fixid -ne $listens.eventId_.fixid -or $sent.arguments_.Arg0.value_.InnerText -ne "$k"){throw 'Wrong change event'}

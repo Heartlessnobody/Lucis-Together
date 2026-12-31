@@ -64,6 +64,15 @@ def track(a, b):
         while j + 1 < len(b) and abs(b[j + 1][0] - r[0]) <= abs(b[j][0] - r[0]): j += 1
         if r[0] > from_ and abs(b[j][0] - r[0]) < 80: errors.append(math.hypot(r[6] - b[j][2], r[8] - b[j][4]))
     errors.sort(); return errors[len(errors) // 2], errors[int(len(errors) * .95)], math.hypot(a[-1][6] - b[-1][2], a[-1][8] - b[-1][4])
+def jumps(a, b, log):
+    """Host's jumps seen by the guest, and missed ones that no gap explains. After 400 ms of silence a jump looks
+    like a slope, so one that takes off in a gap is left out on purpose."""
+    ups = [q[0] for p, q in zip(a, a[1:]) if p[3] <= 73.05 < q[3]]; day = 86400000; seen = odd = 0
+    gaps = [((int(h) * 60 + int(m)) * 60 + int(s)) * 1000 + int(ms) for h, m, s, ms in re.findall(r'^(\d+):(\d+):(\d+)\.(\d+) Peer quiet', log, re.M)]
+    for t in ups:
+        if any(t - 100 < r[0] < t + 2000 and r[7] > 73.4 for r in b): seen += 1
+        elif not any(-600 < (g - t + day / 2) % day - day / 2 < 900 for g in gaps): odd += 1
+    return len(ups), seen, odd
 chosen = sys.argv[1:] or list(PROFILES)
 if len(chosen) > 1: # each profile gets its own network namespace and Wine server, because Wine shares one port 41771
     ps = []
@@ -78,14 +87,14 @@ fcntl.ioctl(lo, 0x8914, struct.pack('16sH14x', b'lo', 0x49)) # up
 try: fcntl.ioctl(lo, 0x8916, struct.pack('16sHH4s8x', b'lo:9', socket.AF_INET, 0, socket.inet_aton('10.9.9.2')))
 except FileExistsError: pass
 name = chosen[0]; proxy = Proxy('10.9.9.2', '127.0.0.1', PROFILES[name], 5); proxy.start()
-runs = {name: (proxy, game(name + '-host', 'host', '127.0.0.1', '--jump', 30, *MOD), game(name + '-join', 'join', '10.9.9.2', '--seed', 2, *MOD))}
+runs = {name: (proxy, game(name + '-host', 'host', '127.0.0.1', '--jump', 30, '--again', 8, *MOD), game(name + '-join', 'join', '10.9.9.2', '--seed', 2, *MOD))}
 failed = []
 for name, (proxy, h, j) in runs.items():
     for p, _ in (h, j): p.wait(timeout=SECONDS * 3)
     proxy.stop = True; (a, ea, la), (b, eb, lb) = read(h[1]), read(j[1]); peak = max(r[7] for r in b) - 73
-    x, y = track(a, b), track(b, a); quiet = [l.count('Peer quiet') for l in (la, lb)]; delay = PROFILES[name][0]
-    good = max(x[0], y[0]) < 1.2 + delay / 100 and max(x[2], y[2]) < .3 and .6 < peak < 1.6 and abs(b[-1][7] - 73) < .1 and not ea['violations'] and not eb['violations']
-    print('%s %-17s behind: median %.2f and %.2f, worst 5%% %.2f and %.2f, final %.2f and %.2f units; jump +%.2f; 400 ms gaps %d and %d' %
-          ('ok  ' if good else 'FAIL', name, x[0], y[0], x[1], y[1], x[2], y[2], peak, *quiet), flush=True)
+    x, y = track(a, b), track(b, a); quiet = [l.count('Peer quiet') for l in (la, lb)]; delay = PROFILES[name][0]; made, seen, odd = jumps(a, b, lb)
+    good = max(x[0], y[0]) < 1.2 + delay / 100 and max(x[2], y[2]) < .65 and made == 2 and seen and not odd and .6 < peak < 1.6 and abs(b[-1][7] - 73) < .1 and not ea['violations'] and not eb['violations']
+    print('%s %-17s behind: median %.2f and %.2f, worst 5%% %.2f and %.2f, final %.2f and %.2f units; jumps %d of %d, +%.2f; 400 ms gaps %d and %d' %
+          ('ok  ' if good else 'FAIL', name, x[0], y[0], x[1], y[1], x[2], y[2], seen, made, peak, *quiet), flush=True)
     if not good: failed.append(name)
 print('    ', tmp) if failed else shutil.rmtree(tmp); sys.exit(bool(failed))

@@ -276,7 +276,9 @@ inline bool decodeInvite(const char* text, uint32_t& address, uint8_t key[16]) {
 // own size, which 1.9.1 and older DLLs drop. Nothing depends on it arriving.
 // character: the one this player controls now, 0 to 3 as in characterName().
 // wants: the one they asked for, equal to character when not switching. 255: unknown.
-struct Info { char name[48] = ""; uint8_t character = 255, wants = 255; };
+// While this player's game stands still, as in a menu or while loading, wants is Away.
+// Versions that do not know Away read it as unknown.
+struct Info { char name[48] = ""; uint8_t character = 255, wants = 255; bool away = false; static constexpr uint8_t Away = 254; };
 
 class Link {
     static constexpr uint32_t InfoMagic = 0x3149544c;           // "LTI1"
@@ -327,7 +329,7 @@ class Link {
         for (int i = 0; i < 32; i++) bad |= mac[i] ^ b[InfoSigned + i];
         std::memcpy(&magic, b, 4); std::memcpy(&seq, b + 37, 4);
         if (bad || magic != InfoMagic || (b[4] != 0) == client_ || std::memcmp(b + 5, nonce_, 16) || std::memcmp(b + 21, remote_, 16) || seq <= infoReceived_) return false;
-        infoReceived_ = seq; friendKnown = true; other.character = b[41] < 4 ? b[41] : 255; other.wants = b[42] < 4 ? b[42] : 255;
+        infoReceived_ = seq; friendKnown = true; other.character = b[41] < 4 ? b[41] : 255; other.wants = b[42] < 4 ? b[42] : 255; other.away = b[42] == Info::Away;
         cleanName(reinterpret_cast<const char*>(b + 43), 48, other.name);
         return true;
     }

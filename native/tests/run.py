@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Cloud test suite: build.sh first, then run this. Needs wine, mono, mcs, Xvfb, openbox, xdotool and ImageMagick."""
-import math, os, random, re, shutil, subprocess, sys, tempfile, time
+import fcntl, math, os, random, re, shutil, socket, struct, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 here = os.path.dirname(os.path.abspath(__file__)); root = os.path.dirname(os.path.dirname(here)); out = os.path.join(root, 'native/out')
 tmp = tempfile.mkdtemp(prefix='lt-')
 env = {'HOME': os.environ['HOME'], 'PATH': os.environ['PATH'], 'WINEDEBUG': '-all', 'WINEDLLOVERRIDES': 'dinput8=n,b'}
+if 'WINEPREFIX' in os.environ: env['WINEPREFIX'] = os.environ['WINEPREFIX']
 KEY = 'AAECAwQFBgcICQoLDA0ODw=='
 INVITE = 'LT9-127.0.0.1-' + KEY
 failed = []
@@ -87,14 +88,14 @@ def singles():
         'strong': Game('strong', 'Mode=moves', '--seconds', 72, '--walk', 0, '--lift', 270),
         'roam': Game('roam', 'Mode=roam', '--seconds', 200, '--walk', 0, '--wall', 160, '--loaded', 210, '--mod2', 1),
         'swap': Game('swap', 'Mode=swap', '--seconds', 125, '--walk', 0, '--mod2', 1),
-        'request': Game('request', 'Mode=swap', '--seconds', 145, '--walk', 0, '--mod2', 1, '--events', 0),
+        'request': Game('request', 'Mode=swap', '--seconds', 160, '--walk', 0, '--mod2', 1, '--events', 0),
         'olddirect': Game('olddirect', 'Mode=swap', '--seconds', 125, '--walk', 0, '--mod2', 1, '--features', 11),
-        'leave': Game('leave', 'Mode=leave', '--seconds', 345, '--walk', 0, '--mod2', 1, '--requests', 0, '--leave', 85, '--stuck', 130, '--undo', 1, '--menu-at', 265, '--menu-to', 1),
+        'leave': Game('leave', 'Mode=leave\nHeldKey=1', '--seconds', 250, '--walk', 0, '--mod2', 1, '--leave', 80, '--stuck', 130, '--undo', 1),
         'leave1': Game('leave1', 'Mode=leave', '--seconds', 45, '--walk', 0, '--leave', 60, '--stuck', 130),
         'absent': Game('absent', 'Mode=swap', '--seconds', 80, '--walk', 0, '--mod2', 1, '--party', 11),
         'oldmod': Game('oldmod', 'Mode=swap', '--seconds', 14, '--walk', 0),
         'moves1': Game('moves1', 'Mode=moves', '--seconds', 72, '--walk', 0),
-        'all': Game('all', 'Mode=all', '--seconds', 470, '--walk', 0, '--mod2', 1, '--loaded', 210),
+        'all': Game('all', 'Mode=all', '--seconds', 520, '--out', 300, '--walk', 0, '--mod2', 1, '--loaded', 210),
         'smooth': Game('smooth', 'Mode=smooth', '--seconds', 72, '--walk', 0),
         'demo': Game('demo', 'Mode=demo', '--seconds', 30, '--walk', 0, '--reload', 12, '--battle', 20),
     }
@@ -115,59 +116,69 @@ def singles():
     check('place PASS' in done and 'meeting again PASS' in done and 'PLACED' in r.log and 'DIRECT 200 units: ok' in r.log and 'FALLING' in r.log and ', 0 missed' in done, 'roam: walked out past a wall, was placed at every mark and came back')
     x = g['swap']; print('     ' + '\n     '.join(re.findall('SWAPS? .*', x.log)))
     check('SWAPS DONE: 4 of 4 changes, 12 of 12 companions, 12 of 12 turns, 0 missed, PASS' in x.log and x.log.count(', game switch') == 4 and 'ASK direct' not in x.text, 'swap: plays all four, and all 12 companions walk and turn on command')
-    x = g['request']; check('SWAPS DONE: 4 of 4 changes, 12 of 12 companions, 12 of 12 turns, 0 missed, PASS' in x.log and x.log.count(', game request') == 4 and x.text.count('ASK switch') == 1 and 'ASK direct' not in x.text, 'swap: finds the game request when the switch event is ignored, then keeps using it')
+    x = g['request']; check('SWAPS DONE: 4 of 4 changes, 12 of 12 companions, 12 of 12 turns, 0 missed, PASS' in x.log and x.log.count(', direct change') == 4 and x.text.count('ASK switch') == 1 and x.text.count('ASK full') == 1, 'swap: finds the direct change when the switch event is ignored, then keeps using it')
     x = g['olddirect']; check('12 of 12 turns, 0 missed, PASS' in x.log and x.log.count(', direct change') == 4 and 'ASK switch' not in x.text, 'swap: a 2.0 script without the switch event still gets the direct change')
-    x = g['leave']; print('     ' + '\n     '.join(re.findall('LEAVE.*(?:playing|STANDS|WALKED|NO CHANGE|DONE).*', x.log)))
-    check('LEAVE 1 game-switch: the game was paused, still Gladiolus' in x.log and 'LEAVE 1 game-switch: PUT BACK as Noctis' in x.log and 'LEAVE 1 game-switch: WALKED' in x.log and 'LEAVE 2 game-request: NO CHANGE in 70 s' in x.log and 'LEAVE 3 direct-change: STANDS STILL' in x.log and 'LEAVE 4 f6-key: WALKED' in x.log and 'LEAVE DONE' in x.log, 'leave: tries one way after each load and tells a stuck character from a walking one')
+    x = g['leave']; print('     ' + '\n     '.join(re.findall('LEAVE.*(?:playing|STANDS|WALKED|NO CHANGE|PUT BACK|paused|DONE).*|.*again', x.log)))
+    check(all(a in x.log for a in ('LEAVE: the game was paused', 'LEAVE 1 locked-switch: WALKED', 'LEAVE 2 full-change: WALKED', 'Gladiolus does not answer. Taking him again', 'LEAVE 3 direct-change: WALKED', 'LEAVE DONE')), 'leave: tries one way after each load, survives the tips, and takes a stuck character again')
     x = g['leave1']; check('LEAVE 1 1.9.1-join: WALKED' in x.log and 'LEAVE DONE' in x.log, 'leave: follows the 1.9.1 join')
     x = g['absent']; check('SWAP Prompto refused: Prompto is not in your party' in x.log and 'SWAPS DONE: 3 of 4 changes' in x.log, 'swap: a missing party member is refused')
     check('STOP: the 2.0 mod is not loaded' in g['oldmod'].log and g['oldmod'].end['commands'] == 0, 'swap: says when the old mod is loaded')
     check('MOVES DONE: turns NOT PROVEN, jumps PASS' in g['moves1'].log, 'moves: works with the 1.9.1 mod, which cannot report turns')
     x = g['all']; print('     ' + '\n     '.join(re.findall('(?:SWAPS|SMOOTH|MOVES|ROAM|ALL) DONE.*', x.log)))
-    check(re.search('12 of 12 turns, 0 missed, PASS.*SMOOTH DONE: 6 of 6.*turns PASS, jumps PASS.*place PASS.*meeting again PASS, 0 missed.*ALL DONE', x.log, re.S) and not x.end['violations'], 'all: the four checks run in one launch')
+    check(re.search('12 of 12 turns, 0 missed, PASS.*SMOOTH DONE: 6 of 6.*turns PASS, jumps PASS.*place PASS.*meeting again PASS, 0 missed.*LEAVE 1 normal-play: WALKED.*ALL DONE', x.log, re.S) and not x.end['violations'], 'all: the five checks run in one launch')
     s = g['smooth']; legs = re.findall(r'SMOOTH (\S+) at .*', s.log); print('     ' + '\n     '.join(re.findall(r'SMOOTH \S+ at .*', s.log)))
     check(len(legs) == 6 and 'SMOOTH DONE: 6 of 6 legs even' in s.log and s.log.count('FILM') == 6, 'smooth: companion walks, jogs and runs at an even pace')
     d = g['demo']; check(d.end['moved'] > 3 and d.log.count('Live script found') >= 2 and ' BATTLE' in d.log, 'demo: companion walked %.1f units, recovered after reload and battle' % d.end['moved'])
 
 
-def linked(): # one at a time, and before lobby(): they share UDP port 41771
-    def pair(name, hostArgs, joinArgs, seconds=45):
-        h = Game(name + '-host', 'Mode=host\nInvite=' + INVITE, '--seconds', seconds, *hostArgs)
-        j = Game(name + '-join', 'Mode=join\nInvite=' + INVITE, '--seconds', seconds, '--seed', 2, *joinArgs)
-        return h.done(), j.done()
+def pair(name, hostArgs, joinArgs, seconds=45):
+    h = Game(name + '-host', 'Mode=host\nInvite=' + INVITE, '--seconds', seconds, *hostArgs)
+    j = Game(name + '-join', 'Mode=join\nInvite=' + INVITE, '--seconds', seconds, '--seed', 2, *joinArgs)
+    return h.done(), j.done()
+def follows(a, b, what, last=8000):
+    e = sorted(d for t, d in track(a, b, 0) if t > a.rows[-1][0] - last); mid = e[len(e) // 2] if e else 99
+    check(mid < 1.0, '%s: median error %.2f units' % (what, mid))
+def cast(g): return tuple(int(v) for v in g.rows[-1][10:12]) # who this copy plays, and its companion, in the game's numbering
+def settled(name, a, b, want): check(cast(a) == want and cast(b) == want[::-1] and not a.end['violations'] and not b.end['violations'], '%s: host plays %d and joiner %d, each follows the other' % (name, *want))
+new = ['--mod2', 1]
+def basics():
     h, j = pair('two', ['--jump', 30], [])
     check(j.end['joined'] == 1 and 'SWITCHED' in j.text, 'two games: joiner became Gladio')
     for a, b, who in ((h, j, "host's Gladio"), (j, h, "joiner's Noctis")):
         e = track(a, b, 0); late = [x for t, x in e if t > a.rows[-1][0] - 15000]; mid = sorted(late)[len(late) // 2] if late else 99
         end = math.hypot(a.rows[-1][6] - b.rows[-1][2], a.rows[-1][8] - b.rows[-1][4])
-        check(mid < 1.0 and end < .4, # he may rest up to .35 off rather than shuffle
+        check(mid < 1.0 and end < .65, # he may rest up to .6 off rather than shuffle
               '%s followed the other game: median error %.2f, final error %.2f units' % (who, mid, end))
     peak = max(r[7] for r in j.rows); check(peak > 73.4 and abs(j.rows[-1][7] - 73) < .1, "host's jump seen by joiner: peak +%.2f, landed" % (peak - 73))
     check(not h.end['violations'] and not j.end['violations'], 'no write outside the inbox in either game')
 
-    new = ['--mod2', 1]
+    h, j = pair('stall', ['--walk', 0, '--stall', 25, '--for', 7], ['--walk', 0], 40) # the host opens a menu that stops the script
+    lj = j.log.split('Friend is in a menu')
+    back = h.log.split('Searching again')[1] # the guest's program ends first, so the peer goes quiet at the end
+    back = back[:back.index('Peer quiet')] if 'Peer quiet' in back else back
+    check(len(lj) == 2 and 'Friend is back' in lj[1] and 'Peer quiet' not in j.log and 'Peer quiet' not in h.log.split('Searching again')[0],
+          'a menu that stops the script keeps the connection and tells the friend')
+    check(back.count('peer=live') > 1 and not h.end['violations'], 'the host carries on after the menu')
+def apart():
     h, j = pair('apart', ['--trek', 130, '--walk', 0, *new], ['--walk', 0, *new], 96)
     end = math.hypot(j.rows[-1][6] - h.rows[-1][2], j.rows[-1][8] - h.rows[-1][4]); far = max(r[2] for r in h.rows) - 100; follow = max(r[6] for r in j.rows) - 102
     check(far > 125 and 85 < follow < 110 and end < .3, 'friend went %.0f units away and came back: companion went along for %.0f, stayed with the player, then rejoined to %.2f' % (far, follow, end))
+def walls():
     h, j = pair('behind-wall', ['--trek', 25, '--walk', 0, *new], ['--walk', 0, '--wall', 110, *new], 48)
     check(j.end['placed'] >= 1 and max(r[6] for r in j.rows) > 120, 'companion stuck behind a wall was placed beside the friend')
     h, j = pair('old-mod', ['--trek', 25, '--walk', 0], ['--walk', 0, '--wall', 110], 45)
     check(not h.end['violations'] and not j.end['violations'] and j.end['placed'] == 0, 'the 1.9.1 script never gets a place command')
-
-    def follows(a, b, what, last=8000):
-        e = sorted(d for t, d in track(a, b, 0) if t > a.rows[-1][0] - last); mid = e[len(e) // 2] if e else 99
-        check(mid < 1.0, '%s: median error %.2f units' % (what, mid))
-    def cast(g): return tuple(int(v) for v in g.rows[-1][10:12]) # who this copy plays, and its companion, in the game's numbering
-    def settled(name, a, b, want): check(cast(a) == want and cast(b) == want[::-1] and not a.end['violations'] and not b.end['violations'], '%s: host plays %d and joiner %d, each follows the other' % (name, *want))
+def chosen():
     h = Game('cast-host', 'Mode=host\nCharacter=prompto\nInvite=' + INVITE, '--seconds', 40, *new); j = Game('cast-join', 'Mode=join\nCharacter=ignis\nInvite=' + INVITE, '--seconds', 40, '--seed', 2, *new)
     h.done(); j.done(); settled('chosen characters', h, j, (2, 3)); follows(h, j, "host's Ignis"); follows(j, h, "joiner's Prompto")
     h = Game('clash-host', 'Mode=host\nCharacter=ignis\nInvite=' + INVITE, '--seconds', 40, *new); j = Game('clash-join', 'Mode=join\nCharacter=ignis\nInvite=' + INVITE, '--seconds', 40, '--seed', 2, *new)
     h.done(); j.done(); check(cast(h)[0] == 3 and cast(j)[0] != 3 and cast(h)[1] == cast(j)[0] and cast(j)[1] == 3, 'both want Ignis: host keeps him, joiner plays %d' % cast(j)[0]); follows(h, j, 'after the clash')
+def changed():
     h = Game('menu-host', 'Mode=host\nInvite=' + INVITE, '--seconds', 45, '--menu-at', 22, '--menu-to', 2, *new); j = Game('menu-join', 'Mode=join\nInvite=' + INVITE, '--seconds', 45, '--seed', 2, '--menu-at', 30, '--menu-to', 2, *new)
     h.done(); j.done(); settled("the game's own menu: a free character is kept, the friend's is given back", h, j, (2, 1)); check('PLAYING 2' in j.text and j.text.rstrip().count('PLAYING') >= 3, 'joiner took Prompto in the menu and was switched back'); follows(h, j, 'after menu changes')
     h = Game('mixed-host', 'Mode=host\nCharacter=ignis\nInvite=' + INVITE, '--seconds', 40, *new); j = Game('mixed-join', 'Mode=join\nInvite=' + INVITE, '--seconds', 40, '--seed', 2)
     h.done(); j.done(); check(cast(h) == (3, 1) and cast(j) == (1, 0), 'a joiner with the 1.9.1 mod still links with a host on 2.0'); follows(h, j, 'mixed mods')
-
+def interop():
     for role in ('join', 'host'): # shipped C# link as the other player
         mine = 'host' if role == 'join' else 'join'
         c = None if role == 'join' else mono('host', KEY, '32')
@@ -180,6 +191,18 @@ def linked(): # one at a time, and before lobby(): they share UDP port 41771
     x = Game('live-script', 'Mode=join\nInvite=' + INVITE, '--seconds', 58, '--walk', 0).done(); t = c.communicate(timeout=60)[0]
     peak = max(r[7] for r in x.rows); held = [round(r[9]) % 360 for r in x.rows]; yaws = {a for a, b in zip(held, held[8:]) if a == b} # headings kept for 0.8 s
     check('PEER DONE' in t and peak > 73.9 and len({0, 90, 180, 270} & {round(y / 10) * 10 % 360 for y in yaws}) >= 3, 'live check script: jump +%.2f, headings %s' % (peak - 73, sorted(yaws)))
+LINKED = {'basics': basics, 'apart': apart, 'walls': walls, 'chosen': chosen, 'changed': changed, 'interop': interop}
+def linked():
+    """Two linked games at a time. They all use UDP port 41771, so each group gets its own network namespace and Wine server."""
+    ps = []
+    for name in LINKED:
+        prefix = '%s/linked-%s' % (tmp, name); subprocess.run(['cp', '-a', os.environ['HOME'] + '/.wine', prefix], check=True)
+        ps.append((name, prefix, subprocess.Popen(['unshare', '-n', sys.executable, os.path.abspath(__file__), name], env=dict(os.environ, WINEPREFIX=prefix), stdout=subprocess.PIPE, text=True)))
+    for name, prefix, p in ps:
+        text = p.communicate()[0]; print(text, end='', flush=True); shutil.rmtree(prefix, ignore_errors=True)
+        failed.extend(re.findall('^FAIL (.*)', text, re.M) or ([name + ' stopped early'] if p.returncode else []))
+def loopback(): # a new namespace starts with it down
+    fcntl.ioctl(socket.socket(socket.AF_INET, socket.SOCK_DGRAM), 0x8914, struct.pack('16sH14x', b'lo', 0x49))
 
 OPEN = 'F10' # opens the co-op menu
 def lobby(new=()): # new: mod 2.0, and the characters are picked by clicking
@@ -203,13 +226,13 @@ def lobby(new=()): # new: mod 2.0, and the characters are picked by clicking
         time.sleep(6)
         for d in (A, B): x(d, 'mousemove', 60, 650, 'click', 1) # the virtual desktop does not focus a new window by itself
         check(until(h, 'LOBBY open') and until(j, 'LOBBY open'), 'lobby opens by itself once the game has focus'); time.sleep(.5); shot(A, 'lobby-start')
-        click(B, 200, 141); time.sleep(.3); shot(B, 'lobby-no-invite'); x(B, 'key', 'Escape')
+        click(B, 200, 187); time.sleep(.3); shot(B, 'lobby-no-invite'); x(B, 'key', 'Escape')
         check('Joining' not in open(j.dir + '/LucisTogether.log').read(), 'join without an invite is refused')
-        click(A, 200, 204); x(A, 'type', 'Nyx'); click(B, 200, 204); x(B, 'type', 'Crowe'); time.sleep(.3)
+        click(A, 200, 250); x(A, 'type', 'Nyx'); click(B, 200, 250); x(B, 'type', 'Crowe'); time.sleep(.3)
         x(A, 'key', 'Return'); x(A, 'key', 'Up', 'Up', 'Up'); x(A, 'key', 'Return')                  # from the name to Host, with keys only
         check(until(h, 'INVITE LT9-', 5), 'arrow keys and Enter start a session'); code = re.findall('INVITE (LT9-\\S+)', h.sofar())[-1]
         x(A, 'key', 'Return'); time.sleep(.3); shot(A, 'lobby-hosting') # Copy invite has the focus
-        click(B, 200, 172); x(B, 'type', 'Join me: ' + code + ' bye'); time.sleep(.3); click(B, 200, 141)
+        click(B, 200, 218); x(B, 'type', 'Join me: ' + code + ' bye'); time.sleep(.3); click(B, 200, 187)
         check(until(j, 'PLAYING 1' if new else 'SWITCHED'), 'an invite with other words around it joins as Gladio'); time.sleep(6); shot(A, 'lobby-linked')
         if new: # Prompto is the fourth plate here and player 2 in the game
             click(A, 1138, 540); check(until(h, 'PLAYING 2', 15), 'picker: host clicks Prompto and becomes him'); time.sleep(2.5); shot(A, 'swapped')
@@ -219,7 +242,7 @@ def lobby(new=()): # new: mod 2.0, and the characters are picked by clicking
             check(a == (2, 0) and b == (0, 2) and not h.end['violations'] and not j.end['violations'], 'picker: both games agree on who plays whom: %s %s' % (a, b)); return
         x(B, 'key', OPEN); time.sleep(.6); shot(B, 'panel-linked'); x(B, 'key', OPEN); time.sleep(.6)
         check(j.sofar().count('LOBBY open') == 2, OPEN + ' opens and closes the lobby')
-        click(A, 200, 172); time.sleep(.5); shot(A, 'lobby-leave'); check('Disconnected' not in open(h.dir + '/LucisTogether.log').read(), 'leaving asks for a second press')
+        click(A, 200, 218); time.sleep(.5); shot(A, 'lobby-leave'); check('Disconnected' not in open(h.dir + '/LucisTogether.log').read(), 'leaving asks for a second press')
         click(A, 550, 402); time.sleep(1.5); shot(A, 'lobby-disconnected'); shot(B, 'panel-lost')
         saved = open(h.dir + '/LucisTogether.ini', 'rb').read(); check(b'Name=Nyx' in saved.replace(b'\0', b''), 'name is remembered')
         h.done(); j.done(); lh, lj = h.log, j.log
@@ -227,7 +250,7 @@ def lobby(new=()): # new: mod 2.0, and the characters are picked by clicking
         check(code not in lh + lj and code.split('-')[2] not in lh + lj, 'invite never logged')
         check(not h.end['violations'] and not j.end['violations'], 'lobby games: no write outside the inbox and the session flag')
         flags = [re.findall(r'COOP%d (\d)' % i, g.text) for g in (h, j) for i in (0, 1)]
-        check(flags[:2] == [['1', '0']] * 2 and flags[2:] == [['1']] * 2, "menus keep the game running from the first contact until the session ends: %s" % flags)
+        check(flags[:2] == [['1', '0']] * 2 and flags[2:] == [['1']] * 2, "menus keep the game running while the session is open: %s" % flags)
     finally:
         for s in screens: s.terminate()
         for d in (A[1:], B[1:]): shutil.rmtree(tmp + '/wine' + d, ignore_errors=True)
@@ -245,22 +268,25 @@ def menus():
     try:
         subprocess.run(['cp', '-a', os.environ['HOME'] + '/.wine', tmp + '/wine75'], check=True)
         time.sleep(1); screens.append(subprocess.Popen(['openbox', '--sm-disable'], env=dict(env, DISPLAY=d), stderr=subprocess.DEVNULL))
-        g = Game('menus', 'Menus=1', '--seconds', 40, '--window', 720, '--walk', 0, '--menus', 18, display=d)
+        g = Game('menus', 'Menus=1', '--seconds', 40, '--window', 720, '--walk', 0, '--menus', 18, '--steal', 31, display=d)
         time.sleep(6); x('mousemove', 60, 650, 'click', 1); check(until('LOBBY open'), 'menus: lobby opens'); x('key', OPEN); check(until('LOBBY closed'), 'menus: lobby closed')
         check(until('ENTRY shown'), 'menus: entry shows in the main menu'); shown = g.sofar(); check(shown.index('MENU open 1') < shown.index('ENTRY shown'), 'menus: not before the menu opens')
         subprocess.run(['import', '-display', d, '-window', 'root', out + '/entry-main.png'], check=False)
         check(until('ENTRY hidden', 1, 6) and until('ENTRY shown', 2, 6), 'menus: hidden on a sub page, back on the first page'); check(until('ENTRY hidden', 2, 6), 'menus: hidden when the menu closes')
         check(until('ENTRY shown', 3, 12) and 'MENU open 2' in g.sofar(), 'menus: entry shows in the Esc menu'); x('mousemove', 200, 346); time.sleep(.4)
         subprocess.run(['import', '-display', d, '-window', 'root', out + '/entry-esc.png'], check=False); x('click', 1)
-        check(until('LOBBY open', 2, 5), 'menus: a click on the entry opens the lobby'); g.done()
+        check(until('LOBBY open', 2, 5), 'menus: a click on the entry opens the lobby')
+        check(until('STOLE', 1, 12), 'menus: the game takes the keyboard'); time.sleep(.6); x('key', 'Down'); time.sleep(.3); x('key', OPEN)
+        check(until('LOBBY closed', 2, 4) and 'GAMEKEY 40' not in g.sofar(), 'menus: the lobby takes it back, so no key reaches the game'); g.done()
         check(not g.end['violations'] and 'COOP' not in g.text, 'menus: nothing written without a session')
     finally:
         for s in screens: s.terminate()
         shutil.rmtree(tmp + '/wine75', ignore_errors=True)
 
 MOD2 = ('--mod2', 1)
-parts = {'unit': unit, 'singles': singles, 'linked': linked, 'lobby': lobby, 'picker': lambda: lobby(MOD2), 'menus': menus}
+parts = {'unit': unit, 'singles': singles, 'linked': linked, 'lobby': lobby, 'picker': lambda: lobby(MOD2), 'menus': menus, **LINKED}
 if sys.argv[1:]: # only these parts
+    if 'WINEPREFIX' in os.environ: loopback()
     for a in sys.argv[1:]: parts[a]()
     print('FAILED: ' + '; '.join(failed) if failed else 'PASSED: ' + ' '.join(sys.argv[1:])); sys.exit(bool(failed))
 unit()

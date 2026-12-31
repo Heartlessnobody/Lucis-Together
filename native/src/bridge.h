@@ -58,10 +58,11 @@ class Bridge {
     Slot pos_, rot_, own_, inbox_, echo_, state_, face_; bool modded_; // modded_: mod 2.0, which reports its state
     Mode mode_; Link* link_; Motion demo_; std::atomic<bool> stop_;
     float ownTag_ = TagHost;
-    bool ready_, havePending_, canPlace_, facing_, chain_, events_, join_; float pending_[3];
+    bool ready_, havePending_, canPlace_, facing_, chain_, events_, join_; int heldFor_; float held_[6], stood_[3]; float pending_[3];
     Roam roam_;
     int seq_, refresh_, verified_, commands_, misses_, demoStart_;
     int64_t previous_, lastReport_; bool wasLinked_, wasBattle_;
+    Pose last_; int64_t beatAt_, stalledAt_; bool placed_, wasAway_; // last_: what the friend was told last. placed_: the friend has sent a real position
     float anchor_[3], target_[3]; bool trace_; Smooth smooth_;
     int step_, stepAt_; float want_, topUp_; int topAt_, upAt_, downAt_; bool turnsOk_, jumpsOk_;
     int swapStep_, swapAt_, swaps_, pairs_, spots_, tried_, toward_; int swapShot_; LeaveTest leave_; float away_[2];
@@ -96,7 +97,7 @@ class Bridge {
         slotCount_ = 0;
         const int64_t begin = now();
         const uint64_t total = walkMemory(buffer_, Chunk, stop_, [this](uint8_t* from, size_t size) {
-            const int before = slotCount_;
+            beat(); const int before = slotCount_;
             candidates(size, from);
             // A vector on a chunk seam is seen twice. Keep one.
             if (before && slotCount_ > before && slots_[before].at == slots_[before - 1].at)
@@ -124,7 +125,7 @@ class Bridge {
     // Compiled templates carry the same tags but never change phase.
     bool confirm() {
         for (int i = 0; i < 200 && !stop_; i++) {
-            Sleep(10);
+            Sleep(10); beat();
             int kept = 0;
             for (int j = 0; j < slotCount_; j++) if (slots_[j].sample()) { if (kept != j) slots_[kept] = slots_[j]; kept++; }
             slotCount_ = kept;
@@ -144,7 +145,7 @@ class Bridge {
                 modded_ = s != nullptr; if (s) state_ = *s;
                 facing_ = f && (features & 8); if (facing_) face_ = *f;
                 pos_ = *p; rot_ = *r; own_ = *o; echo_ = *e; inbox_ = *c; ownTag_ = own_.tag;
-                events_ = features & 16; canPlace_ = features & 1; demo_.canPlace = canPlace_; if (link_) link_->motion.canPlace = canPlace_;
+                events_ = features & 32; canPlace_ = features & 1; demo_.canPlace = canPlace_; if (link_) link_->motion.canPlace = canPlace_;
                 log("Script features: %d", features);
                 return true;
             }
@@ -197,7 +198,7 @@ class Bridge {
             const int before = roster.me(); roster.events(events_);
             if (roster.script(me, lane, unsigned(state_.v.y), own_.battle, started)) { if (link_) link_->motion.newCompanion(); demo_.newCompanion(); }
             if (roster.me() != before) log("Playing %s, companion %s, party %d", Roster::name(roster.me()), Roster::name(lane), int(state_.v.y));
-            roster.check(started);
+            roster.check(started); unstick(started);
         } else roster.fixed(ownTag_ == TagJoin ? Roster::Gladio : Roster::Noctis);
         if (mode_ == Mode::Leave && leave_.tick(me.a, roster.me(), modded_, own_.battle, seq_, started)) join_ = true;
         if ((mode_ == Mode::Join || join_) && !modded_ && ownTag_ == TagHost) {
@@ -214,12 +215,14 @@ class Bridge {
         else if (mode_ == Mode::Moves) go = moves(me, replica, prior, d);
         else if (mode_ == Mode::Roam) { go = roam_.tick(demo_, me, replica, seq_, prior, d, misses_); if (roam_.done()) advance(); }
         else if (mode_ == Mode::Swap) go = swapTest(me, replica, prior, d);
-        else if (mode_ == Mode::Leave) go = false;
+        else if (mode_ == Mode::Leave) { go = false; if (chain_ && leave_.done()) advance(); }
         else if (mode_ == Mode::Smooth) { go = smooth_.run(me, replica, prior, seq_, d); if (smooth_.over()) advance(); }
         else {
-            const int mine = character(roster.me()), wants = character(roster.want());
+            const int mine = character(roster.refreshing() ? roster.want() : roster.me()), wants = character(roster.want());
             link_->me.character = mine < 0 ? 255 : uint8_t(mine); link_->me.wants = wants < 0 ? 255 : uint8_t(wants);
-            link_->exchange(me);
+            // While the same character is taken again, the friend keeps seeing where he stood.
+            Pose out = me; if (roster.refreshing()) std::memcpy(out.a, held_, sizeof held_); else std::memcpy(held_, me.a, sizeof held_);
+            link_->exchange(out); last_ = out; beatAt_ = started;
             const Info& f = link_->other; // 255 means unknown, and is -1 here
             if (roster.peer(link_->connected(), link_->friendKnown, f.character < 4 ? character(f.character) : -1, f.wants < 4 ? character(f.wants) : -1, started)) {
                 link_->motion.forget(); log("Friend plays %s", Roster::name(roster.standIn()));
@@ -239,23 +242,48 @@ class Bridge {
         if (ready_) {
             if (send(phase, d[0], d[1], d[2]) && order != 0) {
                 roster.sent(order, started);
-                const int code = int(order - Roster::Ask); // four groups of five
-                log("Asked for %s: %s", code >= 15 ? "the game's own switch to" : code >= 10 ? "companion" : code >= 5 ? "direct change to" : "change to", Roster::name(code % 5));
+                const int code = int(order - Roster::Ask); // five groups of five
+                log("Asked for %s: %s", code >= 20 ? "the full change to" : code >= 15 ? "the game's own switch to" : code >= 10 ? "companion" : code >= 5 ? "direct change to" : "change to", Roster::name(code % 5));
             }
         }
         else send(phase, 0, -float(1 + seq_ % 990000), 0);
     }
+    // A character taken directly inside an outpost stops answering outside it. If the player has held
+    // a direction for 1.5 s and has not moved, take him again. A wall looks the same, and costs little.
+    void unstick(int64_t t) {
+        const float x = own_.v.x - stood_[0], z = own_.v.z - stood_[2];
+        if (!moveHeld() || x * x + z * z > 0.04f || own_.battle || roster.refreshing()) { heldFor_ = 0; stood_[0] = own_.v.x; stood_[2] = own_.v.z; return; }
+        if (++heldFor_ >= 15) { heldFor_ = 0; if (roster.refresh(t)) log("%s does not answer. Taking him again", Roster::name(roster.want())); }
+    }
+    static bool moveHeld() {
+        if (heldKey) return true;
+        DWORD who = 0; GetWindowThreadProcessId(GetForegroundWindow(), &who); if (who != GetCurrentProcessId()) return false;
+        for (int k : {'W', 'A', 'S', 'D'}) if (GetAsyncKeyState(k) & 0x8000) return true;
+        return stickHeld;
+    }
     void wait(State s) { View v; v.state = s; v.join = mode_ == Mode::Join; v.gladio = !modded_ && ownTag_ == TagJoin; status.set(v); }
+    // The game's own menus and loading screens stop the script. Keep telling the friend where this
+    // player stands, or the connection would look lost. Called from every loop that waits for the script.
+    void beat() {
+        const int64_t t = now(); if (!link_ || !last_.ms) return;
+        if (last_.seq) { if (t - previous_ < 350) return; last_.seq = 0; stalledAt_ = t; } // seq is unused on the way out, so it marks the start
+        else if (t - beatAt_ < 100) return;
+        previous_ = beatAt_ = last_.ms = t; // the next update continues instead of restarting the link
+        ready_ = havePending_ = false; link_->me.wants = Info::Away; link_->exchange(last_);
+        if (t - stalledAt_ < 1200) return;
+        View v = status.get(); v.state = State::Stopped; v.live = link_->connected(); status.set(v);
+    }
     void show(const Pose& me, bool go) {
         const Motion& m = link_->motion; const Pose& q = m.other;
-        const bool live = link_->connected();
-        View v; v.join = mode_ == Mode::Join; v.gladio = !modded_ && ownTag_ == TagJoin; v.live = live; v.ack = link_->ackMs;
+        const bool live = link_->connected(), away = live && link_->friendKnown && link_->other.away;
+        if (live && (std::fabs(q.a[0]) > .01f || std::fabs(q.a[1]) > .01f || std::fabs(q.a[2]) > .01f)) placed_ = true; // a client that is still loading sends zeros
+        View v; v.join = mode_ == Mode::Join; v.gladio = !modded_ && ownTag_ == TagJoin; v.live = live; v.placed = placed_; v.ack = link_->ackMs;
         roster.explain(v.note, sizeof v.note, now());
-        v.state = me.battle ? State::MyBattle : live && q.battle ? State::FriendBattle : roster.want() != roster.me() ? State::Switching : link_->holding() && go ? State::Holding :
-            !live ? (link_->count ? State::Lost : State::Waiting) : !roster.steady() ? State::Checking : m.follow == Motion::State::Blocked ? State::Blocked :
-            !go || m.follow == Motion::State::Apart ? State::Apart : m.follow == Motion::State::CatchingUp ? State::CatchingUp :
+        v.state = me.battle ? State::MyBattle : live && q.battle ? State::FriendBattle : roster.want() != roster.me() ? State::Switching : away ? State::FriendAway :
+            link_->holding() && go ? State::Holding : !live ? (placed_ ? State::Lost : State::Waiting) : !placed_ || !roster.steady() ? State::Checking :
+            m.follow == Motion::State::Blocked ? State::Blocked : !go || m.follow == Motion::State::Apart ? State::Apart : m.follow == Motion::State::CatchingUp ? State::CatchingUp :
             ready_ && commands_ > 0 ? State::Linked : State::Checking;
-        if (live) {
+        if (live && placed_) {
             const float dx = q.a[0] - me.a[0], dz = q.a[2] - me.a[2];
             v.metres = std::sqrt(dx * dx + dz * dz); v.climb = q.a[1] - me.a[1]; v.bearing = bearingTo(dx, dz, me.a[4]);
         }
@@ -263,6 +291,7 @@ class Bridge {
         if (link_->friendKnown) std::memcpy(v.friendName, link_->other.name, sizeof v.friendName);
         status.set(v);
         if (live != wasLinked_) { wasLinked_ = live; if (live) log("Peer live, reconnects=%d", link_->resumes); else log("Peer quiet for 400 ms"); }
+        if (away != wasAway_) { wasAway_ = away; log(away ? "Friend is in a menu or loading" : "Friend is back"); }
         if (me.battle != wasBattle_) { wasBattle_ = me.battle; log(me.battle ? "Native battle started" : "Native battle ended"); }
     }
     // One-PC check: walk the companion around a 1.5 unit circle beside its starting point.
@@ -332,7 +361,8 @@ class Bridge {
     // Mode=all: the four checks in one launch.
     void advance() {
         if (!chain_) return;
-        if (mode_ == Mode::Roam) { chain_ = false; log("ALL DONE"); return; }
+        if (mode_ == Mode::Leave) { chain_ = false; log("ALL DONE"); return; }
+        if (mode_ == Mode::Roam) { mode_ = Mode::Leave; leave_.begin(true); leave_.loaded(seq_); return; }
         mode_ = mode_ == Mode::Swap ? Mode::Smooth : mode_ == Mode::Smooth ? Mode::Moves : Mode::Roam;
         demo_ = Motion{}; demo_.canPlace = canPlace_; step_ = -1; stepAt_ = 0; misses_ = 0;
     }
@@ -418,11 +448,11 @@ class Bridge {
                 tick(last, changed);
                 if (ownTag_ != tag) break;
             }
-            Sleep(2);
+            beat(); Sleep(2);
         }
         ready_ = havePending_ = false;
         if (stop_) return;
-        if (ownTag_ == tag) wait(State::Stopped);
+        if (ownTag_ == tag) { if (last_.ms) beat(); else wait(State::Stopped); }
         log("Script vectors stopped updating. Searching again.");
     }
 public:
@@ -430,10 +460,10 @@ public:
     // Everything here lives in zeroed static storage, so a session starts by clearing it.
     void start(Mode mode, Link* link, bool trace = false) {
         trace_ = trace || mode == Mode::Moves; step_ = -1; stepAt_ = 0; want_ = NAN; topUp_ = 0; turnsOk_ = jumpsOk_ = true;
-        swapStep_ = swapAt_ = swaps_ = pairs_ = spots_ = tried_ = toward_ = 0; swapShot_ = -1; modded_ = events_ = join_ = false; leave_.begin();
+        swapStep_ = swapAt_ = swaps_ = pairs_ = spots_ = tried_ = toward_ = 0; swapShot_ = -1; modded_ = events_ = join_ = false; heldFor_ = 0; leave_.begin();
         if (mode >= Mode::Swap) roster.begin(mode != Mode::Join, prefer);
         mode_ = mode; link_ = link; demo_ = Motion{}; roam_ = Roam{}; canPlace_ = facing_ = false; chain_ = false; previous_ = -1000; lastReport_ = 0; ownTag_ = TagHost;
-        ready_ = havePending_ = wasLinked_ = wasBattle_ = false;
+        ready_ = havePending_ = wasLinked_ = wasBattle_ = placed_ = wasAway_ = false; last_ = Pose{}; beatAt_ = stalledAt_ = 0;
         seq_ = refresh_ = verified_ = commands_ = misses_ = demoStart_ = 0; stop_ = false;
         wait(State::Searching);
     }
@@ -450,6 +480,6 @@ public:
         smooth_.stop();
     }
 private:
-    void pause(int ms) { for (; ms > 0 && !stop_; ms -= 50) Sleep(50); }
+    void pause(int ms) { for (; ms > 0 && !stop_; ms -= 50) { Sleep(50); beat(); } }
 };
 } // namespace lt

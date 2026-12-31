@@ -79,7 +79,7 @@ static class NetSim {
         public float[] inbox; float[] moving;
         Random random; public double next; int seq;
         public int ticks,active,released,releases,air,sprint,stalls,back,hops,followed; long jumpWindow; double peak;public double highest; bool held,pushed;double climb;
-        public double uneven;public int even,halts,shuffles;int run;double[] glide={0,0};int gliding; long looseUntil;
+        public double uneven;public int even,halts,shuffles;static readonly double[] Slide={.045,.067,.065,.061,.055,.047,.038,.028,.017};double[] glide={0,0};int gliding; long looseUntil;
         public double linkedAt=-1;
         public void Place(double t){Array.Clear(me.a,0,6);path(t,me);me.a[0]+=(float)side;}
         public void Tick(long now,Player peer,Random r){
@@ -96,16 +96,17 @@ static class NetSim {
                 puppet.a[1]+=(float)(climb-0.05);climb-=0.1;
                 if(puppet.a[1]<=0){puppet.a[1]=0;climb=0;}
             }
-            // After a steady walk the game glides on: 0.3, 0.45 and 0.44 of the last step,
-            // as recorded on 31 December. Broken-up steps did not glide.
+            // Every move ends in a stopping animation that carries the companion on by
+            // 0.41 to 0.58 units over nine updates, as recorded in the game.
             double[] went={0,0};
             if(moving!=null){
                 went[0]=moving[0];went[1]=moving[2];
                 double size=Math.Sqrt(went[0]*went[0]+went[1]*went[1]);
-                run=size>0?run+1:0;gliding=run>=5 && size<0.25?1:0;glide[0]=went[0];glide[1]=went[1];
+                gliding=size>0?1:0;glide[0]=went[0];glide[1]=went[1];
             }else{
-                run=0;
-                if(gliding>0 && gliding<4){double f=gliding==1?0.3:gliding==2?0.45:0.44;went[0]=glide[0]*f;went[1]=glide[1]*f;gliding++;}
+                if(gliding>0 && gliding<10){
+                    double size=Math.Sqrt(glide[0]*glide[0]+glide[1]*glide[1]),f=Slide[gliding-1]*(0.4+0.35*size)/0.423/size;went[0]=glide[0]*f;went[1]=glide[1]*f;gliding++;
+                }
             }
             puppet.a[0]+=(float)went[0];puppet.a[2]+=(float)went[1];moving=null;
             if(path==Stroll){
@@ -124,7 +125,7 @@ static class NetSim {
                 else if(echo[1]<PartyLink.Face)moving=new float[]{echo[0],0,echo[2]};
             }else{
                 // Released companions walk back to the local player.
-                looseUntil=now+1500;
+                looseUntil=now+2500; // with the glide after it
                 float x=me.a[0]-puppet.a[0],z=me.a[2]-puppet.a[2];
                 float gap=(float)Math.Sqrt(x*x+z*z);
                 if(gap>2)moving=new float[]{x/gap*0.3f,0,z/gap*0.3f};
@@ -247,9 +248,9 @@ static class NetSim {
             // One planned release per side keeps the game's AI wait alive.
             int planned=2*runs;
             Expect(r.first<2000,at+"took "+r.first+" ms to link");
-            Expect(r.still<0.4 && r.height<0.2,at+"characters end apart");
+            Expect(r.still<0.65 && r.height<0.2,at+"characters end apart");
             Expect(r.releases<=(net.outFor>1200 || net.restartAt>=0?2:1)*planned,at+"companion handed to party AI "+r.releases+" times");
-            if(!harsh)Expect(r.linked>99.5 && r.max<5,at+"unsteady link");
+            if(!harsh)Expect(r.linked>99.5 && r.max<5.3,at+"unsteady link");
             if(path==Stroll && !harsh){
                 Expect(r.uneven<=0.12*r.even,at+"uneven steps");
                 Expect(r.halts*100<=r.even,at+"stops and starts while the peer walks");
