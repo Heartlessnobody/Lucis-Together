@@ -15,7 +15,7 @@ flowchart LR
 
 Nothing else is shared. Enemies, quests, items and saves belong to each game on its own.
 
-This page describes mod 1.9.1 and the DLL on the main branch. The [DLL reference](../native/README.md) covers its modes, settings and design choices.
+This page describes mod 2.0 and the DLL on the main branch. The drawing shows the characters at the start. Both players can switch. The [DLL reference](../native/README.md) covers its modes, settings and design choices.
 
 ## The Flagrum mod
 
@@ -26,7 +26,7 @@ About ten times a second the script:
 1. Writes the player's position and rotation, and the companion's position.
 2. Reads one command from an inbox, carries it out, and writes it back as an echo.
 
-Two copies of this loop take turns, called phases 0 and 1. When the friend joins, the same script asks the game to make Gladiolus the player.
+Two copies of this loop take turns, called phases 0 and 1. The script also reports who the player controls and who is in the party. When a player joins or picks a character, the DLL asks it to change.
 
 ## The DLL
 
@@ -62,7 +62,12 @@ The second number of a command says what it is:
 | 10 and up | Walk by the given step, at most 0.9 units |
 | 999997 | Turn to face a direction |
 | 999998 | Stand still |
-| 999999 | Make Gladiolus the player |
+| 999905 to 999908 | Give the player control of one character. The last digit, counted from 5, is the character |
+| 999910 to 999913 | Choose the companion that copies the friend |
+| 999930 to 999933 | Make a new party of the same four, led by the chosen character |
+| 999999 | Make Gladiolus the player, for older versions of the mod |
+
+The characters are numbered 0 Noctis, 1 Gladiolus, 2 Prompto and 3 Ignis. The [DLL reference](../native/README.md#swapping-characters-mod-20) says why there is more than one way to change.
 
 ## The network link
 
@@ -95,7 +100,7 @@ Rules that keep the link safe:
 - **Even walking:** the companion replays the friend's path slightly late, instead of chasing the newest position. This stops short, jerky steps.
 - **Jumps:** a quick rise is read as a jump and copied as one push, sized for the height it is heading for.
 - **Lost messages:** the companion stands still after 0.4 seconds without news, and goes back to the game's AI after 1.2 seconds.
-- **Distance:** the companion goes back to the game's AI when the players are more than 15 units apart, when it is more than 12 units from where it should be, or when the height difference is about 3 units.
+- **Distance:** up to 100 units apart, the companion walks or is placed where the friend is. Farther apart, it goes back to the game's AI until the players meet again.
 - **Battle:** movement sharing stops while either player is fighting.
 
 The same rules exist twice, in `src/PartyLink.cs` and in `native/src/link.h` with `trail.h`. A test checks that both make the same decisions.
@@ -104,7 +109,7 @@ The same rules exist twice, in `src/PartyLink.cs` and in `native/src/link.h` wit
 
 | Limit | Cause |
 | --- | --- |
-| Gladiolus can't attack or jump | The script hands over control of him, but the game doesn't give him a player's moves |
-| He freezes after joining in Hammerhead | Not fully understood. It has been seen when the change happens inside the outpost, and not in the one test that made it outside |
+| Characters other than Noctis may not jump | Not fully understood. As Gladiolus, holding the jump key made him bend down and get up, but no picture shows him off the ground |
+| Switching needs all four in the party | The change makes a new party that names all four. With someone away, the DLL only hands over control, and that character can't attack or jump |
 | Menus stop shared movement | The game pauses its scripts behind its main menu, map and loading screens |
 | One game version only | The script comes from build 6575095, and the DLL checks that file before it starts |
