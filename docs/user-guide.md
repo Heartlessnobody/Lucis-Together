@@ -137,7 +137,7 @@ Switching needs all four characters in your party. The new character keeps their
 *The bar above your party's health. Up on the dial is the way your character faces, not the camera.*
 
 - **You can split up.** Where your game has no ground loaded that far out, its AI takes over your friend's character until you meet again.
-- **Close menus, maps and tips quickly.** They stop your game's script, so your friend sees you stand still and reads that you are in a menu. It carries on by itself afterwards.
+- **The game doesn't pause during a session.** You can open the main menu, map, Esc menu, quest list and tips while your friend plays on, but enemies can still hit you. Loading screens still stop your game, and your friend then reads that you are in a menu.
 - **Fights are your own.** Movement stops being shared until the fight ends, and your friend sees no enemy. Your friend's character can be far behind by then. It links again once you are close.
 - **Avoid** cars, cutscenes, slopes and ledges.
 - **Don't save.**
@@ -211,7 +211,7 @@ Your friend is farther away than your game loads the ground. Walk towards each o
 
 ### "Waiting for the game"
 
-A menu, tip, quest screen or loading screen is open. Close it. If nothing is open, load the save again.
+A loading screen or another window is open, or a story scene is playing. Wait, or close it. If nothing is open, load the save again.
 
 ### Your character doesn't move after joining or switching
 

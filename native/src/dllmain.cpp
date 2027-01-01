@@ -89,7 +89,7 @@ DWORD WINAPI work(void*) {
     else { AddVectoredExceptionHandler(1, onFault); timeBeginPeriod(1); }
     if (window) {
         allowed = !problem[0];
-        if (allowed && GetPrivateProfileIntW(L"LucisTogether", L"Menus", 0, ini)) if (HANDLE t = CreateThread(nullptr, 0, menuThread, nullptr, 0, nullptr)) CloseHandle(t);
+        if (allowed && GetPrivateProfileIntW(L"LucisTogether", L"Menus", 1, ini)) if (HANDLE t = CreateThread(nullptr, 0, menuThread, nullptr, 0, nullptr)) CloseHandle(t);
         lobby.run(self, problem, second, ini); return 0;
     }
 
