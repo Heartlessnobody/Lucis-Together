@@ -2,7 +2,7 @@
 
 Two-player co-op for **Final Fantasy XV Windows Edition** on Steam. Each of you runs your own copy of the game, plays one of the four friends, and sees the other move in both games.
 
-**Status: early alpha (2.0 alpha 7).** Alpha 7 passed its first test on two real PCs over a home network. What the tests find goes in the [to-do list](TODO.md).
+**Status: early alpha (2.0 alpha 9).** Alpha 9 passed its test on two real PCs over a home network. What the tests find goes in the [to-do list](TODO.md).
 
 [Download](https://github.com/Heartlessnobody/Lucis-Together/releases) · [Install](#install-and-play) · [What doesn't work yet](#what-doesnt-yet) · [To-do list](TODO.md) · [User guide](docs/user-guide.md) · [Troubleshooting](docs/user-guide.md#troubleshooting)
 
@@ -82,10 +82,10 @@ The goal is a world that is fully synced to the host. The [to-do list](TODO.md) 
 
 | Part | State |
 | --- | --- |
-| Walking around together | In alpha 7 |
-| Switching characters | In alpha 7 |
+| Walking around together | In alpha 9 |
+| Switching characters | In alpha 9, with the whole party in the same places on both PCs |
 | Test on two real PCs | First tests done, more to come |
-| Fighting one enemy together | Works on two real PCs with one test enemy, comes with alpha 9 |
+| Fighting one enemy together | Works on two real PCs with one test enemy, in alpha 9 |
 | Sharing ordinary enemies | In development |
 | Joining from the main menu, in the host's world | In development, [pull request 15](https://github.com/Heartlessnobody/Lucis-Together/pull/15) |
 | Time of day | In development |
