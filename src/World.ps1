@@ -9,7 +9,8 @@
 #   7631001+20k  character number less 16777216, where it faces, and where it came from:
 #                1 the game's own, 2 made from a number, 3 copied from another
 #   7641001+20k  order: move it to this position
-#   7651001+20k  order: X the remote damage taken so far, Y 1 to only apply that, 2 to remove it
+#   7651001+20k  order: X the remote damage taken so far, Y 1 to only apply that, 2 to remove it,
+#                3 to let it die without a reward
 #   7661001      order for all: X, Y the number, Z a place from 0
 #   7671001      position for that order
 #   7681001      answers. X: X + 1 if the game's battle has an enemy X, or minus X - 1. Y: its place
@@ -20,8 +21,8 @@
 #   3 make a copy of the enemy at place X, for place Z
 #   4 let the shared fight's orders (Combat.ps1) apply to the enemy at place X, for its battle area
 #
-# Creating by number is how the game's own test arena does it: the number is a row of the table
-# TERITORY_CHARACTER_ID, whose CHAR_ENTRY column holds the file to create.
+# The number is the one STATUS_CHARACTER_ID gives, a CHARACTER_PARAM. It is not a row of the table
+# TERITORY_CHARACTER_ID, which the game's own test arena uses: asking that table for it found no file.
 $wCount=6
 function New-Number($start=0){New-TestNode "$framework.Variable.SequenceVariableFloat" "<value_ type=`"float`">$start</value_>"}
 function New-Same($left,$leftPin,$right,$rightPin){
@@ -112,12 +113,17 @@ $wSlots=@(foreach($k in 0..($wCount-1)){
   Connect-Pins $stay false_ $push in_
   $gone=New-FloatTest $act.parts y_ (New-Constant 2) out_ $equal
   Connect-Pins $can true_ $gone in_
-  $remove=New-TestNode 'Black.Sequence.Action.Actor.SequenceActionActorDelete' ($isolated+'<fadeTime_ type="float">0.5</fadeTime_><interpMode_ value="2" type="enum">IM_SPLINE</interpMode_>')
+  $remove=New-TestNode 'Black.Sequence.Action.Actor.SequenceActionActorDelete' ($isolated+'<fadeTime_ type="float">0</fadeTime_><interpMode_ value="2" type="enum">IM_SPLINE</interpMode_>')
   Connect-Pins $who get_ $remove actor_
   Connect-Pins $gone true_ $remove in_
   # Remote damage, as command 2 of Combat.ps1.
   $some=New-FloatTest $act.parts y_ $wOne out_ $equal
-  Connect-Pins $gone false_ $some in_
+  $quiet=New-FloatTest $act.parts y_ (New-Constant 3) out_ $equal
+  Connect-Pins $gone false_ $quiet in_
+  Connect-Pins $quiet false_ $some in_
+  $fall=New-TestNode 'Black.Sequence.Action.Actor.Status.SequenceActionActorSetDeath' ($isolated+'<bGetExp_ type="bool">False</bGetExp_>')
+  Connect-Pins $who get_ $fall inActor_
+  Connect-Pins $quiet true_ $fall in_
   $more=New-FloatTest $act.parts x_ $hurt get_ $greater
   Connect-Pins $some true_ $more in_
   $fresh=New-ReadHealth $hp $who
@@ -200,24 +206,36 @@ function New-Begin($way){
 }
 $wMake=New-Begin 2
 Connect-Pins $wTests[1] true_ $wMake.in in_
-$wId=New-TestNode 'Black.Sequence.Operator.SequenceOperatorIntFixidToFixid' ''
-Connect-Pins (New-IntSum $wAsked o_ 16777216) dynamicVarOutputPin1_ $wId in_
-$wTable=New-TestNode "$framework.Variable.SequenceConstFixid" '<data_><table_ type="string">param</table_><prefix_ type="string">TABLE_</prefix_><value_ type="Fixid" fixid="16838647">TERITORY_CHARACTER_ID</value_></data_>'
-$n=$objects.ChildNodes.Count;$rowPath=$owner.path+".nodes_.[$n]"
-$wRow=New-TestNode 'Black.Sequence.Variable.SequenceVariableParamTable' ('<refOutPorts_><parameter0_ dynamic="True" type="SQEX.Ebony.Framework.Node.GraphVariableOutputPin"><pinName_ type="string">Parameter0</pinName_><connections_ /><isBrowsable_ type="bool">True</isBrowsable_><pinValueType_ type="string">String</pinValueType_></parameter0_></refOutPorts_><tableId_ type="Fixid" /><tagId_ type="Fixid" /><tagIdNoPrefix_ type="Fixid" fixid="16838650">TERITORY_CHARACTER_ID_TAG_CHAR_ENTRY</tagIdNoPrefix_><elementId_ type="Fixid" /><elementIdNoPrefix_ type="Fixid" /><arguments_><Parameter0 dynamic="True" type="SQEX.Ebony.Framework.Sequence.Variable.Primitive.SequencePrimitiveString"><pDependencyPin_ objectIndex="'+$n+'" type="pointer" reference="True" relativePath="refOutPorts_.parameter0_" object="'+$rowPath+'">root.entities_.worldshare_buddy.'+$rowPath+'.refOutPorts_.parameter0_</pDependencyPin_></Parameter0></arguments_><specifyTable_ type="bool">True</specifyTable_>')
-Connect-Pins $wId out_ $wRow variableElementId_
-Connect-Pins $wTable out_ $wRow variableTableId_
+# enemies.csv: a character's number less 16777216, and its file. Read from the game's own list of
+# characters. The first group whose last number is not below the asked one holds it.
 $wFile=New-TestNode "$framework.Variable.SequenceVariableString" ''
-$wName=New-Assign $wRow refOutPorts_.parameter0_ $wFile 4 SVT_STRING
-Connect-Pins $wMake.out out_ $wName in_
+$wKnown=@(Import-Csv -LiteralPath (Join-Path $PSScriptRoot 'enemies.csv')|Sort-Object {[int]$_.number})
+$wNamed=@();$from=$wMake.out;$pin='out_'
+for($at2=0;$at2 -lt $wKnown.Count;$at2+=11){
+  $group=@($wKnown[$at2..([Math]::Min($at2+10,$wKnown.Count-1))])
+  $cases='';$results=''
+  foreach($i in 1..11){
+    $one2=if($i -le $group.Count){$group[$i-1]}else{$null}
+    $cases+="<condition${i}_ type=`"int`">$(if($one2){$one2.number}else{-1})</condition${i}_>"
+    if($one2){$results+="<resultValue${i}_ type=`"string`">$($one2.file)</resultValue${i}_>"}
+  }
+  $switch2=New-TestNode "$framework.Variable.Conversion.SequenceOperatorSwitchValueIntToString" ($cases+$results)
+  Connect-Pins $wAsked o_ $switch2 inputValuePin_
+  $name2=New-Assign $switch2 outputValue_ $wFile 4 SVT_STRING
+  $beyond=New-FloatTest $wOrder.parts x_ (New-Constant ([int]$group[-1].number)) out_ $greater
+  Connect-Pins $from $pin $beyond in_
+  Connect-Pins $beyond false_ $name2 in_
+  $wNamed+=$name2;$from=$beyond;$pin='true_'
+}
 $wCrew=New-TestNode $crew.type (($crew.ChildNodes|Where-Object {$_.LocalName -notin 'spawnSet_','charaEntry_'}|ForEach-Object {$_.OuterXml}) -join '').Replace('autoLoadCharaEntry_ type="bool">False','autoLoadCharaEntry_ type="bool">True')
 $wSpawn=New-TestNode $spawn.type (($spawn.ChildNodes|Where-Object {$_.LocalName -notin 'in_','spawnSets_','position_','failed_','eachSpawned_','lastSpawned_'}|ForEach-Object {$_.OuterXml}) -join '')
 Connect-Pins $wFile get_ $wCrew inCharEntryPath_
 Connect-Pins $wCrew spawnSet_ $wSpawn spawnSets_
 Connect-Pins $wWhere get_ $wSpawn position_
-Connect-Pins $wName out_ $wSpawn in_
+foreach($name2 in $wNamed){Connect-Pins $name2 out_ $wSpawn in_}
 $wFail=New-Assign (New-Constant 3) out_ $wBorn 2 SVT_FLOAT
 Connect-Pins $wSpawn failed_ $wFail in_
+Connect-Pins $from $pin $wFail in_
 $wKeep=New-Assign $wSpawn lastSpawned_ $wNew 6 SVT_OBJECT
 Connect-Pins $wSpawn eachSpawned_ $wKeep in_
 function New-Pick($test,$next){ # the enemy at place X

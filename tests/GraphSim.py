@@ -36,7 +36,7 @@ class Sim:
         self.slots = {i: VARIABLES[k] for i, k in self.kind.items() if k in VARIABLES and i >= 1155}
         for i, k in self.kind.items(): # a fixid variable can start with a value of its own
             if k == 'SequenceVariableFixid' and i in self.slots and self.nodes[i].findtext('data_/prefix_'): self.slots[i] = self.nodes[i].findtext('data_/prefix_') + self.nodes[i].findtext('data_/value_')
-        self.enemies = {}; self.targets = {}; self.motion = BIG + 77; self.ordinary = []; self.picked = None; self.area = None; self.joins = 0; self.used = []; self.lists = collections.defaultdict(list); self.loads = self.scenes = True; self.health = [700., 500., 200., 400.]   # number: [health, highest, position]; False: the game cannot create one
+        self.enemies = {}; self.targets = {}; self.motion = BIG + 77; self.ordinary = []; self.picked = None; self.area = None; self.joins = 0; self.used = []; self.lists = collections.defaultdict(list); self.loads = self.scenes = True; self.numbers = {}; self.rewards = []; self.health = [700., 500., 200., 400.]   # number: [health, highest, position]; False: the game cannot create one
         self.ids = {}; self.closed = {i: self.text(i, 'closed_') == 'True' for i, k in self.kind.items() if k == 'SequenceActionGate' and i >= 1155}
         self.read = {}; self.created = None
         self.party = {k: [100. + 10 * k, 73., 200. + 10 * k] for k in range(4)}
@@ -76,9 +76,8 @@ class Sim:
         if k in VARIABLES: return self.actor(i, pin) if k == 'SequenceVariableObject' else self.slots[i]
         if k in ('SequenceActionActorCreate', 'SequenceActionSCActorCreate'): return self.created
         if k in ('SequenceActionActorCloneCreate', 'SequenceVariableGetInList'): return self.actor(i, pin)
-        if k == 'SequenceVariableParamTable':
-            assert pin == 'refOutPorts_.parameter0_' and self.nodes[i].find('tagIdNoPrefix_').get('fixid') == '16838650' and self.value(*self.one(i, 'variableTableId_')) == 'TERITORY_CHARACTER_ID'
-            return 'file of %d' % self.value(*self.one(i, 'variableElementId_'))
+        if k == 'SequenceOperatorSwitchValueIntToString':
+            v = self.value(*self.one(i, 'inputValuePin_')); return next((self.text(i, 'resultValue%d_' % n) for n in range(1, 12) if int(self.text(i, 'condition%d_' % n)) == v), '')
         if k == 'SequenceOperatorAdd': return self.value(*self.one(i, 'in1_')) + self.value(*self.one(i, 'in2_'))
         if k == 'SequenceActionActorGetStatusInt': return self.read[i]
         if k == 'SequenceConversionIntToFloat': return float(self.value(*self.one(i, 'v_')))
@@ -205,7 +204,7 @@ class Sim:
             where = self.value(*self.one(i, 'position_'))[:3]; file = self.value(*self.one(crew, 'inCharEntryPath_')) if (crew, 'inCharEntryPath_') in self.links else self.text(crew, 'charaEntry_' if scene else 'CharaEntry_'); self.log.append((self.now, 'create' if scene else 'plain', file))
             def born():
                 if not self.loads or scene and not self.scenes: self.fire(i, 'failed_'); return
-                self.created = 'enemy%d' % next(self.count); self.enemies[self.created] = [1000, 1000, list(where)]; self.ids[self.created] = int(file.split()[-1]) if ' ' in file else BIG + 1; self.fire(i, 'eachSpawned_' if scene else 'finished_')
+                self.created = 'enemy%d' % next(self.count); self.enemies[self.created] = [1000, 1000, list(where)]; self.ids[self.created] = self.numbers.get(file, BIG + 1); self.fire(i, 'eachSpawned_' if scene else 'finished_')
             self.later(1.2, born)
         elif k == 'SequenceActionActorGetStatusInt':
             who = self.actor(*self.one(i, 'inValue_'))
@@ -243,7 +242,7 @@ class Sim:
                 if self.joins > 0 or not self.area: self.joins -= 1; self.log.append((self.now, 'refused')); self.fire(i, 'failed_'); return
                 (who,) = self.lists[self.one(i, 'actorListIn_')[0]]; self.area.append(who); self.log.append((self.now, 'join', who)); self.fire(i, 'successed_')
         elif k == 'SequenceActionActorSetDeath':
-            who = self.actor(*self.one(i, 'inActor_')); self.enemies[who][0] = 0; self.log.append((self.now, 'kill', who)); self.fire(i, 'out_')
+            who = self.actor(*self.one(i, 'inActor_')); self.enemies[who][0] = 0; self.log.append((self.now, 'kill', who)); self.rewards.append(self.text(i, 'bGetExp_') == 'True'); self.fire(i, 'out_')
         elif k == 'SequenceActionActorCloneCreate':
             of = self.actor(*self.one(i, 'actorIPin_')); self.log.append((self.now, 'clone', of))
             def copied(): self.created = 'copy%d' % next(self.count); self.enemies[self.created] = [1000, 1000, list(self.enemies[of][2])]; self.ids[self.created] = self.ids[of]; self.fire(i, 'finishedOPin_')
@@ -331,10 +330,18 @@ def world(path):
     t = s.now; s.send(900, 1, tag=7651001); s.send(0, 2, tag=7651021); s.run(.21); assert [a for a in s.since(t) if a[0] != 'free'] == [('kill', 'wild2'), ('delete', 'wild0')] and at(0, 0) == (0, 800, 900)
     s.enemies.pop('wild2'); s.run(.5); assert at(0, 0) == at(0, 1) == (0, 0, 0) and at(0, 2)[1] == 800
     print('PASS world: all places take a move and damage in one update, and removal and death empty a place')
-    s.ordinary = []; assert order(4711, 2, 1, (7, 70, 9)) == [('create', 'file of %d' % (BIG + 4711))] and s.tagged(W_ANSWER)[1][2] == 1; s.run(1.3); assert s.tagged(W_ANSWER)[1][2] == 2 and at(0, 1) == (1000, 1000, 0) and at(1, 1) == (7, 70, 9) and at(2, 1) == (4711, 30, 2)
+    s.enemies['wild3'][0] = 500; s.send(0, 3, tag=7651061); t = s.now; s.run(.21); assert ('kill', 'wild3') in s.since(t) and s.rewards[-1:] == [False]
+    import csv, os
+    files = {int(r['number']): r['file'] for r in csv.DictReader(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../src/enemies.csv')))}
+    s.ordinary = []
+    for n, f in files.items():     # every number finds its own file
+        s.scenes = False; got = order(n, 2, 1, (7, 70, 9)); assert got == [('create', f)], (n, f, got); s.run(1.3); assert s.tagged(W_ANSWER)[1][2] == 3
+    assert order(4711, 2, 1, (7, 70, 9)) == [('create', '')]; s.run(1.3); assert not order(900000, 2, 1, (7, 70, 9)) and s.tagged(W_ANSWER)[1][2] == 3
+    print('PASS world: each of the %d known numbers finds its file' % len(files)); s.scenes = True; s.numbers = {f: BIG + n for n, f in files.items()}
+    assert order(50925, 2, 1, (7, 70, 9)) == [('create', files[50925])] and s.tagged(W_ANSWER)[1][2] == 1; s.run(1.3); assert s.tagged(W_ANSWER)[1][2] == 2 and at(0, 1) == (1000, 1000, 0) and at(1, 1) == (7, 70, 9) and at(2, 1) == (50925, 30, 2)
     assert order(5, 3, 0) == [('clone', 'wild5')]; s.run(.8); assert at(2, 0) == (50930, 30, 3)
     assert not order(1, 4) and s.tagged(PLACE)[1] == (7, 70, 9) and ('join', next(e for e in s.enemies if e.startswith('enemy'))) in s.fight(9) + (s.run(1), [x[1:] for x in s.log])[1]
-    s.scenes = False; order(4711, 2, 5, (7, 70, 9)); s.run(1.3); assert s.tagged(W_ANSWER)[1][2] == 3
+    s.scenes = False; order(50925, 2, 5, (7, 70, 9)); s.run(1.3); assert s.tagged(W_ANSWER)[1][2] == 3
     print('PASS world: a character is created by its number, copied, and can be given a battle area')
 
 def main(path):

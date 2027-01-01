@@ -1,5 +1,6 @@
 // Unit checks, plus a movement trace that is compared with src/PartyLink.cs.
 #include "fight.h"
+#include "herd.h"
 #include "memory.h"
 #include "roster.h"
 #include "ui_pad.h"
@@ -120,6 +121,72 @@ static int fights() {
         for (int i = 0; i < 20; i++, now += 100) { f.receive(mate, now); w.run(f.tick(w.view(), nullptr, -1, nullptr, now, o) ? o : FightOrder{}, now, true); }
         CHECK(w.kills == 1 && f.message().stage == FightMsg::Dead && f.message().dealt == 0);
     }
+    return 0;
+}
+// Two games with the same enemies, as src/World.ps1 holds them. The link loses and delays, and either
+// game may stand still for a while.
+static int herds() {
+    int seed = 5; const auto dice = [&](int n) { seed = int((uint32_t(seed) * 1103515245u + 12345u) & 0x7fffffff); return (seed >> 8) % n; };
+    double sum = 0, worst = 0; int n = 0;
+    for (int game = 0; game < 300; game++) {
+        struct Side { Herd h; HerdView v[6]{}; HerdMsg queue[8]; int64_t due[8]{}; int slot = 0, kills = 0; int64_t stop = 0, go = 0; } s[2];
+        s[0].h.reset(true, 1000 + game); s[1].h.reset(false, 2000 + game);
+        const int count = 2 + dice(4), loss = dice(4) * 15, lag = 20 + dice(300); const bool missing = game % 3 == 0, heals = game % 4 == 1;
+        // kind and number of each enemy, so the test knows which are the same
+        for (int g = 0; g < 2; g++) for (int k = 0; k < count; k++) {
+            const int p = g ? count - 1 - k : k; if (g && missing && k == 0) continue;
+            const float most = k % 2 && g ? 1200.f : 800.f;
+            s[g].v[p] = {most, most, 0, {float(k * 20 + dice(3)), 70, float(dice(3))}, float(100 + k % 2)};
+        }
+        double hurt[6]{}; int64_t now = 50000; bool wrong = false;
+        if (game % 5 == 2) { s[game % 2].stop = now + 5000; s[game % 2].go = now + 20000; }   // 15 s in a menu
+        const auto step = [&](bool hits) {
+            now += 100;
+            for (int g = 0; g < 2; g++) {
+                Side& a = s[g]; if (now >= a.stop && now < a.go) continue;
+                for (int q = 0; q < 8; q++) if (a.due[q] && a.due[q] <= now) { a.due[q] = 0; a.h.receive(a.queue[q], now); }
+                for (int p = 0; p < count; p++) {
+                    HerdView& v = a.v[p]; const int k = g ? count - 1 - p : p; if (!v.there() || v.health <= 0) continue;
+                    v.spot[0] += float(dice(5) - 2) * .15f; v.spot[2] += float(dice(5) - 2) * .15f;
+                    if (hits && dice(8) == 0) { const float d = float(std::fmin(v.health, 1 + dice(50))); v.health -= d; hurt[k] += double(d) / v.most; if (v.health <= 0) a.kills++; }
+                    if (heals && v.health > 0 && dice(40) == 0) v.health = std::fmin(v.most, v.health + 20);
+                }
+                HerdOrder o[6]; a.h.tick(a.v, now, o);
+                for (int p = 0; p < 6; p++) {
+                    HerdView& v = a.v[p]; wrong |= !v.there() && (o[p].move || o[p].total); if (v.health <= 0) continue;
+                    if (o[p].move) std::memcpy(v.spot, o[p].spot, 12);
+                    if (o[p].total > v.taken) { v.health = std::floor(v.health - (o[p].total - v.taken)); v.taken = o[p].total; if (v.health <= 0) { v.health = 0; a.kills++; } }
+                }
+                Side& b = s[1 - g];
+                if (dice(100) >= loss) { const int q = b.slot++ % 8; b.queue[q] = a.h.message(); b.due[q] = now + lag; }
+            }
+        };
+        for (int i = 0; i < 30; i++) step(false);
+        CHECK(s[1].h.shared() == count - missing && s[0].h.alone() == int(missing));
+        for (int i = 0; i < 200; i++) { step(i < 20); if (game % 5 != 2 && !loss) for (int p = 0; p < count; p++) if (s[1].h.apart(p) >= 0) { const double d = s[1].h.apart(p); sum += d; worst = std::fmax(worst, d); n++; } }
+        for (int k = 0; k < count; k++) {
+            const HerdView &a = s[0].v[k], &b = s[1].v[count - 1 - k]; if (missing && k == 0) { CHECK(!a.taken); continue; }
+            CHECK((a.health <= 0) == (b.health <= 0));
+            if (!heals && a.health > 0) { if (std::fabs(a.health / a.most - (1 - hurt[k])) > .01 || std::fabs(b.health / b.most - (1 - hurt[k])) > .01) printf("herd %d enemy %d: %.3f %.3f, wanted %.3f\n", game, k, a.health / a.most, b.health / b.most, 1 - hurt[k]); CHECK(std::fabs(a.health / a.most - (1 - hurt[k])) < .01 && std::fabs(b.health / b.most - (1 - hurt[k])) < .01); }
+        }
+        // The game takes one away here and brings it back whole. It has to catch up with the friend's.
+        if (!heals && count > 1 && s[1].v[0].health > 0) {
+            HerdView was = s[1].v[0]; s[1].v[0] = {}; for (int i = 0; i < 20; i++) step(false);
+            was.health = was.most; was.taken = 0; s[1].v[0] = was; for (int i = 0; i < 40; i++) step(false);
+            const HerdView &a = s[0].v[count - 1], &b = s[1].v[0]; CHECK(a.health > 0 && std::fabs(a.health / a.most - b.health / b.most) < .01);
+        }
+        for (int i = 0; i < 4000; i++) { bool left = false; for (auto& a : s) for (auto& v : a.v) left |= v.health > 0; if (!left) break; step(true); }
+        for (int i = 0; i < 40; i++) step(false);
+        if (wrong || s[0].kills != count || s[1].kills != count - missing) { printf("herd %d: wrong %d kills %d %d of %d\n", game, wrong, s[0].kills, s[1].kills, count); for (int g = 0; g < 2; g++) for (int p = 0; p < count; p++) printf("  %d.%d %g taken %g at %g key %d stage %d dealt %g\n", g, p, s[g].v[p].health, s[g].v[p].taken, s[g].v[p].spot[0], s[g].h.message().foe[p].key, s[g].h.message().foe[p].stage, s[g].h.message().foe[p].dealt); }
+        CHECK(!wrong && s[0].kills == count && s[1].kills == count - missing);
+        // New ones in the same places get new keys and start whole.
+        for (auto& a : s) for (auto& v : a.v) v = {};
+        for (int i = 0; i < 10; i++) step(false);
+        for (auto& a : s) for (int p = 0; p < 2; p++) a.v[p] = {500, 500, 0, {float(p * 20), 70, 5}, 300};
+        for (int i = 0; i < 40; i++) step(false);
+        CHECK(s[1].h.shared() == 2 && s[0].v[0].health == 500 && s[1].v[1].health == 500);
+    }
+    printf("300 herds: copies %.2f apart, worst %.2f\n", sum / n, worst); CHECK(sum / n < 1.5 && worst < 8);
     return 0;
 }
 // Two players on a delayed, lossy link, picking at random. Each side's script takes
@@ -262,7 +329,7 @@ int main(int c, char** v) {
     CHECK(!decodeInvite("LT8-10.0.0.1-AAAAAAAAAAAAAAAAAAAAAA==", ip, back));
     CHECK(!decodeInvite("LT9-10.0.0.1-AAAA", ip, back));
     CHECK(wrap(181) == -179 && wrap(-181) == 179);
-    if (fights() || rosterRules() || words() || names()) return 1;
-    puts("PASS character rules, 3000 random sessions settle, atomic inbox write, fault recovery, invites, wording, names, controller, 400 shared fights with loss, delay and healing");
+    if (fights() || herds() || rosterRules() || words() || names()) return 1;
+    puts("PASS character rules, 3000 random sessions settle, atomic inbox write, fault recovery, invites, wording, names, controller, 400 shared fights and 300 herds with loss, delay and healing");
     return 0;
 }

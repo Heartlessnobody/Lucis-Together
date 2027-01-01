@@ -1,5 +1,6 @@
 // The game's own enemies, as src/World.ps1 publishes them: six places, each with
-// its own orders, and one order for all. So far only a one-PC check uses this.
+// its own orders, and one order for all. Mode=world checks them on one PC. With a friend, herd.h
+// decides the orders.
 #pragma once
 // Included by bridge.h after Slot.
 
@@ -15,7 +16,7 @@ inline float worldTag(float w) {
 
 class World {
     Slot at_[Places][5], order_, spot_, answer_; bool ready_; int phase_; int64_t bindAt_, seen_;
-    int step_, next_, target_, made_, foe_, listed_; int64_t stepAt_, askedAt_, reportAt_; bool ok_, waiting_; float from_[3], to_[3], health_, best_, other_; char line_[200];
+    int step_, next_, target_, made_, foe_, listed_; int64_t stepAt_, askedAt_, reportAt_; bool ok_, waiting_, gone_[Places]; float from_[3], to_[3], health_, best_; char line_[200];
     struct Now { float health, most, taken, spot[3], character, yaw; int origin; bool there() const { return most > 0 && health > 0; } } now_[Places];
     bool bind(Slot* slots, int count) {
         Slot* found[Places * 5 + 3]{};
@@ -36,6 +37,7 @@ class World {
     }
     bool move(int k, const float p[3]) { return put(at_[k][3], phase_, p[0], p[1], p[2]); }
     bool hurt(int k, float total) { return put(at_[k][4], phase_, total, 1, 0); }
+    bool fall(int k) { return put(at_[k][4], phase_, 0, 3, 0); } // dies, without a reward
     bool remove(int k) { return put(at_[k][4], phase_, 0, 2, 0); }
     static float flat(const float* a, const float* b) { const float x = a[0] - b[0], z = a[2] - b[2]; return std::sqrt(x * x + z * z); }
     int pick(int origin) const { for (int k = 0; k < Places; k++) if (now_[k].there() && now_[k].origin == origin) return k; return -1; }
@@ -61,13 +63,13 @@ class World {
         };
         switch (step_) {
         case 0:
-            if (!stepAt_) { stepAt_ = t; ok_ = true; other_ = 62775; log("World: walk to ordinary enemies and start a battle. Do not kill them quickly"); }
+            if (!stepAt_) { stepAt_ = t; ok_ = true; log("World: walk to ordinary enemies and start a battle. Do not kill them quickly"); }
             if (!me.battle) return;
             go(1, t); listed_ = -1; return;
         case 1: // give each a place, one every 0.2 s
             if (t - askedAt_ > 200) { askedAt_ = t; if (answer_.v.x < 0) next_ = 0; ask(1, float(next_)); next_ = (next_ + 1) % 8; }
             if (t - stepAt_ < 4000) return;
-            foe_ = pick(1); if (foe_ < 0) { if (me.battle) { if (t - stepAt_ > 20000) { say("no enemy got a place in 20 s of battle"); result("places", false); go(9, t); } return; } go(0, t); return; }
+            foe_ = pick(1); if (foe_ < 0) { if (me.battle) { if (t - stepAt_ > 20000) { say("no enemy got a place in 20 s of battle"); result("places", false); go(10, t); } return; } go(0, t); return; }
             { int n = 0; for (const Now& x : now_) n += x.there(); say("%d enemies have a place", n); result("places", true); log("SHOT world-places"); }
             std::memcpy(from_, now_[foe_].spot, 12); std::memcpy(to_, from_, 12); to_[0] += from_[0] < me.a[0] ? -2.f : 2.f; best_ = 99; go(2, t); return;
         case 2: // move one of them
@@ -83,15 +85,21 @@ class World {
         case 5: // it should walk or turn by itself
             if (made_ >= 0 && now_[made_].there() && flat(now_[made_].spot, from_) < 1.5f && t - stepAt_ < 10000) return;
             if (made_ >= 0) { say("moved %.1f in %.1f s by itself, health %.0f of %.0f", flat(now_[made_].spot, from_), double(t - stepAt_) / 1000, now_[made_].health, now_[made_].most); result("alive", flat(now_[made_].spot, from_) >= 1.5f); }
-            go(6, t); foe_ = pick(1); if (foe_ < 0) foe_ = pick(2); return;
-        case 6: if (foe_ < 0) { say("no enemy left to copy"); result("copy", false); go(7, t); } else making("copy", 3, float(foe_), side_, 7); return;
-        case 7: making("other", 2, other_, near_, 8); return; // a kind that is not loaded here
-        case 8: // take away one of the game's own and everything made here
-            if (t - askedAt_ > 300) { askedAt_ = t; int own = 0; for (int k = 0; k < Places; k++) if (now_[k].most > 0 && (now_[k].origin > 1 || (k == foe_ && !own++))) remove(k); }
-            if (t - stepAt_ < 3000) return;
-            { int n = 0; for (int k = 0; k < Places; k++) n += now_[k].there() && (now_[k].origin > 1 || k == foe_); say("%d of them still there after 3 s", n); result("remove", !n); }
-            go(9, t); return;
-        case 9: log("WORLD DONE: %s", ok_ ? "PASS" : "FAIL"); go(10, t); return;
+            go(6, t); return;
+        case 6: making("other", 2, 50474, near_, 7); return; // a small garula. This kind is not around here
+        case 7: making("soldier", 2, 149417, side_, 8); return; // the one F9 makes, whose file is always loaded
+        case 8: // take away everything made here and one of the game's own, each asked once
+            if (!waiting_) { waiting_ = true; stepAt_ = t; foe_ = pick(1); for (int k = 0; k < Places; k++) if ((gone_[k] = now_[k].there() && (now_[k].origin > 1 || k == foe_))) remove(k); return; }
+            if (t - stepAt_ < 2500) return;
+            { int made = 0, still = 0; for (int k = 0; k < Places; k++) if (gone_[k] && k != foe_) { made++; still += now_[k].there(); }
+              if (made) { say("%d of %d still there", still, made); result("remove-made", !still); }
+              if (foe_ >= 0) { say("place %d, health %.0f", foe_, now_[foe_].health); result("remove-own", !now_[foe_].there()); } }
+            log("SHOT world-remove"); go(now_[foe_ < 0 ? 0 : foe_].there() && foe_ >= 0 ? 9 : 10, t); return;
+        case 9: // the other way, when it is still there
+            if (!waiting_) { waiting_ = true; stepAt_ = t; fall(foe_); return; }
+            if (now_[foe_].there() && t - stepAt_ < 2500) return;
+            say("place %d, health %.0f after %.1f s", foe_, now_[foe_].health, double(t - stepAt_) / 1000); result("fall", !now_[foe_].there()); go(10, t); return;
+        case 10: log("WORLD DONE: %s", ok_ ? "PASS" : "FAIL"); go(11, t); return;
         default: return;
         }
     }
@@ -99,20 +107,28 @@ class World {
 public:
     void reset() { std::memset(static_cast<void*>(this), 0, sizeof *this); }
     void drop() { ready_ = false; }
-    void poll(Slot* slots, int count, const Pose& me, bool posed, int64_t t) {
-        if (!ready_) { if (t - bindAt_ < 100) return; bindAt_ = t; if (!bind(slots, count)) return; seen_ = t; }
-        if (!answer_.sample()) { ready_ = t - seen_ < 1000; return; }
-        if (answer_.phase == phase_) return;
+    bool ready() const { return ready_; }
+    void view(HerdView v[]) const { for (int k = 0; k < Places; k++) { const Now& n = now_[k]; v[k] = {n.health, n.most, n.taken, {n.spot[0], n.spot[1], n.spot[2]}, n.character}; } }
+    void give(int k, const HerdOrder& o) { if (o.total > 0) hurt(k, o.total); if (o.move) move(k, o.spot); }
+    // Gives every enemy of the battle a place, one look a time.
+    void look(int64_t t) { if (t - askedAt_ < 200) return; askedAt_ = t; if (answer_.v.x < 0) next_ = 0; ask(1, float(next_)); next_ = (next_ + 1) % 12; }
+    // True once for each script update.
+    bool poll(Slot* slots, int count, int64_t t) {
+        if (!ready_) { if (t - bindAt_ < 100) return false; bindAt_ = t; if (!bind(slots, count)) return false; seen_ = t; }
+        if (!answer_.sample()) { ready_ = t - seen_ < 1000; return false; }
+        if (answer_.phase == phase_) return false;
         Sleep(3);
         const int phase = answer_.phase;
-        for (auto& p : at_) for (Slot& s : p) if (!s.sample() || s.phase != phase) return;
-        if (!order_.sample() || order_.phase != phase || !spot_.sample() || spot_.phase != phase) return;
+        for (auto& p : at_) for (Slot& s : p) if (!s.sample() || s.phase != phase) return false;
+        if (!order_.sample() || order_.phase != phase || !spot_.sample() || spot_.phase != phase) return false;
         if (t - seen_ > 500 && seen_) stepAt_ += t - seen_; // a menu or tip stopped the game
         phase_ = phase; seen_ = t;
         for (int k = 0; k < Places; k++) { const Vec &a = at_[k][0].v, &b = at_[k][1].v, &c = at_[k][2].v; now_[k] = {a.x, a.y, a.z, {b.x, b.y, b.z}, c.x, c.y, int(c.z)}; }
-        if (!posed) return;
+        return true;
+    }
+    void trial(const Pose& me, int64_t t) {
         check(me, t);
-        if (t - reportAt_ > 1000 && step_ && step_ < 10) {
+        if (t - reportAt_ > 1000 && step_ && step_ < 11) {
             reportAt_ = t;
             for (int k = 0; k < Places; k++) if (now_[k].most > 0) log("place %d: character %.0f from %d, health %.0f/%.0f taken=%.0f at %.1f,%.1f,%.1f yaw %.0f", k, now_[k].character, now_[k].origin, now_[k].health, now_[k].most, now_[k].taken, now_[k].spot[0], now_[k].spot[1], now_[k].spot[2], now_[k].yaw);
         }

@@ -145,16 +145,19 @@ struct Places {
     struct Foe { bool alive; float x, y, z, health, most, taken, id; int origin; int go; };
     Side side; Foe wild[3]{}, *in[6]{}, made[6]{}; int phase = 0, loading = 0, goal = 0, moves = 0, hurts = 0, removed = 0, created = 0; float born = 0, index = 0, place = 0, id = 0, where[3]{}; bool fresh = true;
     static float tag(int i) { return i < 30 ? 7611001.f + i % 5 * 10000 + i / 5 * 20 : 7661001.f + (i - 30) * 10000; }
-    void open() { side.create(0, false, 33); for (int k = 0; k < 3; k++) wild[k] = {true, 105.f + 3 * k, 73, 206, 800, 800, 0, 50925, 1, 0}; }
+    bool stubborn = true; int hit = -1; float force = 0, until = 0; // the player here hurts one of them
+    void open(int count, float shift) { side.create(0, false, 33); for (int k = 0; k < count; k++) wild[k] = {true, 105.f + 6 * k + shift, 73, 206, 800, 800, 0, 50925, 1, 0}; }
     void tick(bool battle) {
+        if (battle && hit >= 0 && wild[hit].health > until && phase) wild[hit].health = std::fmax(0.f, wild[hit].health - force);
         for (int k = 0; k < 6; k++) {
             const Vec spot = side.get(k * 5 + 3), act = side.get(k * 5 + 4); Foe* f = in[k];
             if (!fresh && (spot.w != tag(k * 5 + 3) + (phase ^ 1) || act.w != tag(k * 5 + 4) + (phase ^ 1))) violation("place tag", spot);
             if (fresh || !f) continue;
             if (spot.y != -4567123) { f->x = spot.x; f->y = spot.y; f->z = spot.z; moves++; }
             if (act.y == 1 && act.x > f->taken) { f->health -= act.x - f->taken; f->taken = act.x; hurts++; }
-            if (act.y == 2) { f->alive = false; removed++; }
-            if (act.y != -4567123 && act.y != 1 && act.y != 2) violation("place order", act);
+            if (act.y == 3) { f->health = 0; removed++; }
+            if (act.y == 2 && !(stubborn && f->origin == 1)) { f->alive = false; removed++; }
+            if (act.y != -4567123 && act.y != 1 && act.y != 2 && act.y != 3) violation("place order", act);
         }
         const Vec o = side.get(30), s = side.get(31);
         if (!fresh && o.y == 1) {
@@ -216,7 +219,7 @@ int main(int c, char** v) {
     Actor cast[4] = {{100, 73, 200, 37}, {102, 73, 200, 0}, {101, 73, 202, 0}, {99, 73, 202, 0}};
     Actor &noctis = cast[0], &gladio = cast[1];
     bool joined = false; Side side; side.create(6517421, misalign, mod2 ? 7 : 5);
-    static Places places; if (option(c, v, "--world", 0)) places.open();
+    static Places places; if (option(c, v, "--world", 0)) { places.open(int(option(c, v, "--wild", 3)), float(option(c, v, "--shift", 0))); places.hit = int(option(c, v, "--hit-wild", -1)); places.force = float(option(c, v, "--force", 0)); places.until = float(option(c, v, "--until", 0)); }
     Fight fight; if (const int hits = option(c, v, "--hits", 0)) fight.open(hits, option(c, v, "--health", 1000)); fight.regen = option(c, v, "--regen", 0); fight.stubborn = option(c, v, "--stubborn", 0); fight.shy = option(c, v, "--shy", 0); fight.drift = option(c, v, "--drift", 0); fight.seed = option(c, v, "--seed", 0); fight.ordinary = option(c, v, "--ordinary", 0);
     bool fresh = true; int phase = 0, ticks = 0, commands = 0, challenges = 0, placed = 0, switchAt = -1, reloadAt = reload * 10; const int leave = option(c, v, "--leave", 0) * 10; // load the save again this often, and walk out of the outpost
     float moveX = 0, moveY = 0, moveZ = 0, lastX = 0, lastZ = 0; double moved = 0; int gliding = 0;
@@ -309,7 +312,7 @@ int main(int c, char** v) {
         phase ^= 1; if (lane != nextLane) gliding = 0; lane = nextLane;
         if (changeAt >= 0 && n >= changeAt) { player = changeTo; changeAt = -1; printf("PLAYING %d\n", player); }
     }
-    if (places.side.page) { places.side.check(); printf("PLACES moves=%d hurts=%d removed=%d created=%d\n", places.moves, places.hurts, places.removed, places.created); }
+    if (places.side.page) { places.side.check(); printf("PLACES moves=%d hurts=%d removed=%d created=%d\n", places.moves, places.hurts, places.removed, places.created); for (auto& w : places.wild) printf("WILD %g of %g at %g taken %g\n", double(w.health), double(w.most), double(w.x), double(w.taken)); }
     side.check(); if (fight.side.page) { fight.side.check(); printf("FIGHT created=%d killed=%d orders=%d local=%.0f alive=%d\n", fight.created, fight.killed, fight.orders, fight.local, fight.alive); }
     for (auto& t : templates) t.check();
     for (auto& t : templates) for (int i = 0; i < 5; i++) if (t.get(i).w != (i == 1 ? t.tag : marks[i]) || t.get(i).x != 0) violation("template", t.get(i));

@@ -57,6 +57,7 @@ inline bool put(Slot& s, int phase, float x, float y, float z) {
     return s.sample() && s.phase == phase && s.idle() && lt_store12(s.at, &value) == 1;
 }
 } // namespace lt
+#include "herd.h"
 #include "world.h"
 namespace lt {
 class Bridge {
@@ -189,7 +190,7 @@ class Bridge {
 
     // ---- the shared fight. The script runs it in a loop of its own.
     Slot foe_[6]; bool haveFight_, extras_; int fightPhase_, fightPeers_; int64_t fightAt_, fightSeen_;
-    World world_; Fight fight_; std::atomic<bool> fightKey_; Pose me_, replica_; bool posed_;
+    World world_; Herd herd_; int64_t herdReport_; int herdSeen_; Fight fight_; std::atomic<bool> fightKey_; Pose me_, replica_; bool posed_;
     int64_t engageAt_; int engages_; bool wasBattling_, begun_; float areaSeen_[2]; int calms_; int64_t calmAt_;
     float hurt_, teamSeen_, mineSeen_, mineHurt_; int hurts_; int64_t battleAt_, hurtAt_; bool forced_, hurtTold_; float motion_, hitMotion_; int motions_; uint8_t aim_; // what the enemy did to this game's party
     int trial_, trialNear_; int64_t trialAt_, trialNext_, trialSeen_, trialGap_; FightMsg partner_; float trialFrom_, pullFrom_[3], pullTo_[3]; bool trialOk_;
@@ -211,6 +212,24 @@ class Bridge {
         for (int k = 0; k < 6; k++) foe_[k] = found[k] ? *found[k] : Slot{};
         haveFight_ = true; fightPhase_ = -1; fightSeen_ = now();
         log("Shared fight ready%s", extras_ ? "" : ", without party health and targets");
+    }
+    // The game's own enemies, see herd.h.
+    void worldPoll() {
+        const int64_t t = now(); const bool sharing = mode_ == Mode::Host || mode_ == Mode::Join;
+        if ((!sharing && mode_ != Mode::World) || !world_.poll(slots_, slotCount_, t) || !posed_) return;
+        if (!sharing) { world_.trial(me_, t); return; }
+        if (link_->herdNew) { link_->herdNew = false; herd_.receive(link_->herd, t); }
+        // The enemy made with F9 has its own rules, and the battle around it would list it here too.
+        if (!link_->connected() || fight_.active()) return;
+        if (me_.battle || link_->motion.other.battle) world_.look(t);
+        HerdView v[Places]; HerdOrder o[Places]; world_.view(v); herd_.tick(v, t, o);
+        if (now() - t < 75) for (int k = 0; k < Places; k++) world_.give(k, o[k]);
+        link_->sendHerd(herd_.message());
+        const int n = herd_.shared() * 10 + herd_.alone();
+        if (n != herdSeen_) { log("Enemies shared with the friend: %d, only here: %d", n / 10, n % 10); herdSeen_ = n; }
+        if (t - herdReport_ < 1000) return;
+        herdReport_ = t;
+        for (int k = 0; k < Places; k++) if (v[k].there()) log("enemy %d: kind %.0f health %.0f/%.0f friend's %.0f left %.0f%% at %.1f,%.1f,%.1f apart %.1f", k, v[k].character, v[k].health, v[k].most, v[k].taken, herd_.left(k) * 100, v[k].spot[0], v[k].spot[1], v[k].spot[2], herd_.apart(k));
     }
     void fightPoll() {
         const int64_t t = now();
@@ -725,7 +744,7 @@ class Bridge {
         posed_ = false; if (!resumed) { haveFight_ = false; world_.drop(); } else fightSeen_ = changed;
         asleep_ = awake_ = false;
         while (!stop_ && now() - changed < 2500) {
-            fightPoll(); if (mode_ == Mode::World) world_.poll(slots_, slotCount_, me_, posed_, now());
+            fightPoll(); worldPoll();
             if (!pos_.sample() || !rot_.sample()) break;
             if (pos_.phase == rot_.phase && pos_.phase != last) {
                 last = pos_.phase; changed = now(); seq_++;
@@ -753,7 +772,7 @@ public:
         seq_ = refresh_ = verified_ = commands_ = misses_ = demoStart_ = 0; stop_ = false;
         asleep_ = awake_ = false; haveFight_ = posed_ = false; fightKey_ = false; fightPeers_ = 0; fightAt_ = fightReport_ = toldAt_ = 0; stageSeen_ = 0;
         fight_.reset(mode != Mode::Join); trial_ = 0; trialAt_ = trialNext_ = trialSeen_ = engageAt_ = battleAt_ = hurtAt_ = 0; hurt_ = teamSeen_ = mineSeen_ = mineHurt_ = 0; hurts_ = 0; forced_ = hurtTold_ = false; motion_ = hitMotion_ = 0; motions_ = 0; aim_ = 0; surveyNext_ = 0; surveySize_ = -1; surveyAt_ = 0; std::memset(surveyed_, 0, sizeof surveyed_); engages_ = calms_ = 0; calmAt_ = 0; wasBattling_ = begun_ = false; partner_ = FightMsg{}; told_[0] = 0;
-        world_.reset(); wait(State::Searching);
+        world_.reset(); herd_.reset(mode != Mode::Join, now()); herdReport_ = 0; herdSeen_ = 0; wait(State::Searching);
     }
     // The fight key or button. Starts a shared fight, or calls off the current one.
     void fightPressed() { fightKey_ = true; }
