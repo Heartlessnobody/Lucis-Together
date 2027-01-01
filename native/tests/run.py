@@ -161,7 +161,7 @@ def singles():
     check(len(heads) == 8 and all(h[3] == 'ok' for h in heads) and all(any(abs((float(h[2]) - y + 180) % 360 - 180) < 3 for y in true) for h in heads), 'moves: turns and walks end facing the right way, as the script reports')
     check('MOVES DONE: turns PASS, jumps PASS' in m.log and ', 0 missed' in m.log and m.log.count('SHOT') == 18, 'moves: jumps reach the right height with the recorded FFXV response')
     peaks = [float(x) for x in re.findall(r'JUMP (?:jump|run)\S+ peak=(\S+)', g['strong'].log)]
-    check(peaks[0] > 1.8 and all(.8 < p < 1.35 for p in peaks[2:]), 'moves: a stronger push than recorded is learned within two jumps: ' + ' '.join(map(str, peaks)))
+    check(peaks[0] > 1.8 and all(1.1 < p < 1.95 for p in peaks[2:]), 'moves: a stronger push than recorded is learned within two jumps: ' + ' '.join(map(str, peaks)))
     f = g['fight']; trials = re.findall(r'TRIAL (\S+) (\w+): (.*)', f.log); print('     ' + '\n     '.join(' '.join(t) for t in trials))
     check([t[0] for t in trials] == ['create', 'friend-damage', 'own-damage', 'battle', 'companion', 'attack', 'steer', 'aim', 'last-hit', 'end', 'second'] and 'FIGHT DONE: PASS' in f.log and f.log.count('SHOT') == 7 and re.search('the party was hurt [1-9] more times', f.log) and 'by itself' in f.log, 'fight: the one-PC check passes against the stand-in')
     check('Ordinary enemy 3: character 5002, health 302' in f.log and 'Ordinary enemies listed: 3' in f.log, 'fight: the enemies of an ordinary battle are listed first')
@@ -283,7 +283,7 @@ def interop():
     x = Game('live-script', 'Mode=join\nInvite=' + INVITE, '--seconds', 58, '--walk', 0, '--jump', 20, '--again', 6).done(); t = c.communicate(timeout=60)[0]
     peak = max(r[7] for r in x.rows); held = [round(r[9]) % 360 for r in x.rows]; yaws = {a for a, b in zip(held, held[8:]) if a == b} # headings kept for 0.8 s
     check('PEER DONE' in t and peak > 73.9 and len({0, 90, 180, 270} & {round(y / 10) * 10 % 360 for y in yaws}) >= 3, 'live check script: jump +%.2f, headings %s' % (peak - 73, sorted(yaws)))
-    rises = [float(r) for r in re.findall('SEEN the player rise ([0-9.]+)', t)]; check(len(rises) >= 4 and all(.8 < r < 1.5 for r in rises), 'live check script: it reports the player\'s own jumps: %s' % rises)
+    rises = [float(r) for r in re.findall('SEEN the player rise ([0-9.]+)', t)]; check(len(rises) >= 4 and all(1.1 < r < 1.6 for r in rises), 'live check script: it reports the player\'s own jumps: %s' % rises)
 still = [*new, '--walk', 0]; keeps = ['--features', 15103]
 def pact(name, seconds, hostIni, joinIni, hostArgs, joinArgs, mod=keeps):
     h = Game(name + '-host', 'Mode=host\n' + hostIni + '\nInvite=' + INVITE, '--seconds', seconds, *still, *mod, *hostArgs); j = Game(name + '-join', 'Mode=join\n' + joinIni + '\nInvite=' + INVITE, '--seconds', seconds, '--seed', 2, *still, *mod, *joinArgs)

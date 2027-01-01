@@ -342,6 +342,25 @@ static int stories() {
     guest.ask(9); run(5, 0, false); host.give(save, 7); run(60, 0, true); CHECK(guest.guest() == Share::Guest::Damaged && guest.take().empty());
     return 0;
 }
+// A friend who steps over something small and then jumps three times. The companion answers a
+// push as two recorded PCs did: it rises 13.5 times the push squared, under a gravity of 18.
+static int jumps() {
+    for (float phase = 0; phase < .11f; phase += .01f) {
+        Motion m; m.canPlace = true; float prior[3]{}; bool have = false; double y = 0, speed = 0; int64_t now = 100000; int pushes = 0; double top[4]{};
+        for (int i = 0; i < 180; i++, now += 113) {
+            Pose p{}, own{}, rep{}; p.seq = i + 1; p.ms = own.ms = now; own.a[0] = 3;
+            const float t = float(i % 40) * .113f - 2 + phase; const int round = i / 40;
+            if (round == 0 && t > 0 && t < .4f) p.a[1] = .2f;
+            if (round > 0 && t > 0) p.a[1] = std::fmax(0.f, 8.66f * t - 12.5f * t * t);
+            rep.a[1] = float(y); m.receive(p, now, i == 0);
+            float d[3]; const bool go = m.move(own, rep, i + 1, have ? prior : nullptr, now, d); have = go; if (go) std::memcpy(prior, d, 12);
+            if (go && d[1] > 2.01f && d[1] < 3) { pushes++; speed = std::sqrt(2 * 18 * 13.5) * (d[1] - 2); }
+            for (int k = 0; k < 113; k++) { y += speed * .001; speed -= .018; if (y <= 0) y = speed = 0; if (round < 4) top[round] = std::fmax(top[round], y); }
+        }
+        CHECK(pushes >= 3 && pushes <= 5); for (int k = 1; k < 4; k++) CHECK(top[k] > 1.1 && top[k] < 1.9);
+    }
+    return 0;
+}
 int main(int c, char** v) {
     if (c > 1) return trace(!strcmp(v[1], "place"));
     AddVectoredExceptionHandler(1, onFault);
@@ -365,7 +384,7 @@ int main(int c, char** v) {
     CHECK(!decodeInvite("LT8-10.0.0.1-AAAAAAAAAAAAAAAAAAAAAA==", ip, back));
     CHECK(!decodeInvite("LT9-10.0.0.1-AAAA", ip, back));
     CHECK(wrap(181) == -179 && wrap(-181) == 179);
-    if (fights() || rosterRules() || trips() || parties() || words() || stories() || names()) return 1;
-    puts("PASS character rules, the story's party, trips to a friend, 3000 random sessions settle, atomic inbox write, fault recovery, invites, wording, names, controller, a shared save, 400 shared fights with loss, delay and healing");
+    if (jumps() || fights() || rosterRules() || trips() || parties() || words() || stories() || names()) return 1;
+    puts("PASS jumps at the height a player jumps, character rules, the story's party, trips to a friend, 3000 random sessions settle, atomic inbox write, fault recovery, invites, wording, names, controller, a shared save, 400 shared fights with loss, delay and healing");
     return 0;
 }

@@ -98,7 +98,7 @@ Rules that keep the link safe:
 ## Movement rules
 
 - **Even walking:** the companion replays the friend's path slightly late, instead of chasing the newest position. This stops short, jerky steps.
-- **Jumps:** a quick rise is read as a jump and copied as one push, sized for the height it is heading for.
+- **Jumps:** a quick rise is read as a jump and copied as one push, sized for the height it is heading for. On two PCs the friend's character rose 1.7 to 2.7 units for a jump of about 1.5, because the mod expected too weak a gravity and learned its push from a small step. Both are fixed, but not yet seen in the game.
 - **Lost messages:** the companion stands still after 0.4 seconds without news, and goes back to the game's AI after 1.2 seconds.
 - **Distance:** up to 100 units apart, the companion walks or is placed where the friend is. Farther apart, it goes back to the game's AI until the players meet again.
 - **Battle:** movement sharing stops while either player is fighting.

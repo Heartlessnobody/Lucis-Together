@@ -757,8 +757,8 @@ class Bridge {
         demo_ = Motion{}; demo_.canPlace = canPlace_; step_ = -1; stepAt_ = 0; misses_ = 0;
     }
     void traceTick(const Pose&, const Pose& replica, const float* d) {
-        log("T %d cmd=%.3f,%.3f,%.3f companion=%.3f,%.3f,%.3f yaw=%.1f want=%.1f", seq_, d ? d[0] : 0.f, d ? d[1] : 0.f, d ? d[2] : 0.f,
-            replica.a[0], replica.a[1], replica.a[2], facing(), want_);
+        log("T %d cmd=%.3f,%.3f,%.3f companion=%.3f,%.3f,%.3f yaw=%.1f want=%.1f friend=%.3f,%.3f,%.3f", seq_, d ? d[0] : 0.f, d ? d[1] : 0.f, d ? d[2] : 0.f,
+            replica.a[0], replica.a[1], replica.a[2], facing(), want_, link_ ? link_->motion.other.a[0] : 0.f, link_ ? link_->motion.other.a[1] : 0.f, link_ ? link_->motion.other.a[2] : 0.f);
     }
     // One-PC check with no second player. The companion turns in place, walks, gets
     // three raw pushes to measure the game's response, then jumps standing and
@@ -799,7 +799,7 @@ class Bridge {
         Pose peer = replica; std::memcpy(peer.a, anchor_, 12); peer.a[4] = s->yaw;
         const float far_ = s->kind == 'w' ? std::fmin(1.5f, 0.15f * float(n)) : s->kind == 'r' ? std::fmin(4.f, 0.35f * float(n)) : 0;
         peer.a[0] += far_ * float(std::sin(s->yaw * 0.0174532925)); peer.a[2] += far_ * float(std::cos(s->yaw * 0.0174532925));
-        if (s->kind == 'j' || s->kind == 'r') { const float t = float(n - 5) / 10; if (t > 0) peer.a[1] += std::fmax(0.f, 4.54f * t - 4.9f * t * t); } // 1.05 units
+        if (s->kind == 'j' || s->kind == 'r') { const float t = float(n - 5) / 10; if (t > 0) peer.a[1] += std::fmax(0.f, 8.66f * t - 12.5f * t * t); } // 1.5 units, as the player jumps
         std::memcpy(target_, peer.a, 12);
         demo_.air = s->kind == 'r' ? Motion::Air(int(s->value)) : Motion::Follow;
         demo_.receive(peer, me.ms, step_ == 0 && n == 0);
@@ -812,7 +812,7 @@ class Bridge {
             const bool ok = std::fabs(wrap(yaw - s.yaw)) <= 15; turnsOk_ &= ok;
             log("TURN %s want=%.0f got=%.1f, off target %.2f %s", s.name, s.yaw, yaw, miss, std::isnan(yaw) ? "UNKNOWN" : ok ? "ok" : "OFF");
         } else {
-            const bool ok = topUp_ > 0.7f && topUp_ < 1.45f && std::fabs(replica.a[1] - anchor_[1]) < 0.1f && miss < 0.3f;
+            const bool ok = topUp_ > 1.0f && topUp_ < 1.95f && std::fabs(replica.a[1] - anchor_[1]) < 0.1f && miss < 0.3f;
             if (s.name[0] == 'j' ? s.name[5] != '1' : s.kind == 'r' && s.value == float(Motion::Follow)) jumpsOk_ &= ok;
             log("JUMP %s peak=%.2f at %d, up %d to %d, rest=%.2f, off target %.2f, next push %.3f %s", s.name, topUp_, topAt_, upAt_, downAt_, replica.a[1] - anchor_[1], miss, demo_.kick, s.kind == 'p' ? "" : ok ? "ok" : "OFF");
         }

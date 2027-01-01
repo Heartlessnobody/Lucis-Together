@@ -43,7 +43,7 @@ static class Peer {
                     if(s<8)now="stand";
                     else if(s<18){now="walk 4 units out and back";x=(float)(s<13?(s-8)*0.8:(18-s)*0.8);yaw=s<13?90:-90;}
                     else if(s<30){now="turn on the spot, 90 degrees every 3 s";yaw=Pose.Wrap(90*(float)Math.Floor((s-18)/3));}
-                    else if(s<42){now="jump every 4 s";double j=(s-30)%4-1;if(j>0 && j<0.8)y=(float)(1.05*Math.Sin(j/0.8*Math.PI));}
+                    else if(s<42){now="jump every 4 s";double j=(s-30)%4-1;if(j>0 && j<0.69)y=(float)(8.66*j-12.5*j*j);}
                     else now="stand";
                     if(now!=step){step=now;Console.WriteLine(DateTime.Now.ToString("HH:mm:ss.fff")+" "+now);}
                     own.a=new float[]{home[0]+x,home[1]+y,home[2],0,yaw,0};

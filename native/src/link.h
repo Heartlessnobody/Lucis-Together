@@ -42,7 +42,9 @@ class Motion {
     // In the game a vertical command sets an upward speed and normal gravity then
     // acts, so a jump is one push, sized for the peak the peer is heading for.
     // Steering the height on every update overshoots badly.
-    static constexpr float Gravity = 9.8f;
+    static constexpr float Gravity = 25, Highest = 1.7f;
+    // Recorded: the player rises about 1.5 and is down again within 0.7 s. With
+    // Earth's 9.8 every jump looked like it was heading for more than two units.
     float floorY{}, leap{}; int grounded{}; bool rising{}, airborne{}, measure{}; int64_t airborneAt{}; // leap: peak to reach, 0 for none
     int64_t flight = -1; float ground{}, top{}, goal{}; int lowered{};                       // the companion's own jump
     bool paired{}; // only a companion already following the peer is held through a gap
@@ -65,7 +67,7 @@ class Motion {
                 // is all flight, so its speed tells how high the jump will go.
                 measure = false;
                 const float speed = std::fmax(0.f, (y - other.a[1]) * 1000 / float(gap) - Gravity * float(gap) / 2000);
-                leap = std::fmax(0.3f, std::fmin(2.1f, std::fmax(y, other.a[1]) - floorY + speed * speed / (2 * Gravity)));
+                leap = std::fmax(0.3f, std::fmin(Highest, std::fmax(y, other.a[1]) - floorY + speed * speed / (2 * Gravity)));
             }
             if (y - floorY > 0.07f && q.ms - airborneAt < 1300) return;
             airborne = rising = false; grounded = 0;
@@ -83,8 +85,9 @@ class Motion {
         const float up = replica.a[1] - ground;
         top = std::fmax(top, up);
         if (now - flight < 350 || (up > 0.1f && now - flight < 2500)) return;
-        // The push needed depends on frame rate. Learn it from the height reached.
-        if (top > 0.15f) kick = std::fmax(0.1f, std::fmin(0.5f, kick * std::fmax(0.6f, std::fmin(1.6f, std::sqrt(goal / top)))));
+        // The push needed depends on frame rate. Learn it from the height reached, but not
+        // from a small hop or a blocked jump: those made the next real jump far too high.
+        if (goal >= 0.6f && top > 0.4f * goal) kick = std::fmax(0.1f, std::fmin(0.35f, kick * std::fmax(0.6f, std::fmin(1.6f, std::sqrt(goal / top)))));
         flight = -1;
     }
     // Far apart. The companion follows the peer anywhere the game keeps loaded, and
