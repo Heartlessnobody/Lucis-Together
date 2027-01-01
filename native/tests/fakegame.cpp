@@ -95,6 +95,30 @@ struct Fight {
     }
 };
 
+// The clock loop of src/Clock.ps1. As in the real game it only runs while the script does.
+struct Sky {
+    Side side; int phase = 0, n = 0, rest = 0; bool fresh = true, deaf = false; double day = 0, speed = 32;
+    static constexpr float Clock = 7823117, Order = 7923119, Idle = -4567123;
+    void open(int hhmm) { day = 3 + (hhmm / 100 + hhmm % 100 / 60.) / 24; side.create(0, false, 2); }
+    void tick() {
+        day += speed * .1 / 86400;
+        const Vec in = side.get(1);
+        if (!fresh && in.w != Order + (phase ^ 1)) violation("clock tag", in);
+        if (!fresh && in.y != Idle) {
+            const int what = int(in.y); const double whole = floor(day), now = day - whole;
+            if (what < 1 || what > 4 || in.y != float(what) || (what < 3 && !(in.x >= 0 && in.x < 1))) violation("clock order", in);
+            if (what < 3 && !deaf) day = whole + in.x + (what == 2 && now > in.x);
+            if (what == 3) speed = in.x;
+            if (what == 4) speed = 32;
+            printf("CLOCKORDER %d %.5f\n", what, in.x);
+        }
+        if (rest && n == rest * 10) { day = ceil(day) + .25; puts("RESTED"); } // the player camps until 6:00
+        side.put(0, {float((day - floor(day)) * 24), float(floor(day)), 0, Clock + phase}); side.put(1, {0, Idle, 0, Order + phase});
+        phase ^= 1; fresh = false;
+        if (n++ % 5 == 0) { FILETIME f; GetSystemTimeAsFileTime(&f); printf("SKY %lld %.5f %.0f\n", ((int64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime) / 10000, day, speed); }
+    }
+};
+
 static int stealAt; // seconds until the game takes the keyboard, as after a click on its title bar
 static LRESULT CALLBACK gameProc(HWND w, UINT m, WPARAM a, LPARAM b) { if (m == WM_KEYDOWN) printf("GAMEKEY %d\n", int(a)); return DefWindowProcW(w, m, a, b); }
 // A window for the lobby to sit on. Echoes the invite box so the test can read it.
@@ -181,6 +205,7 @@ int main(int c, char** v) {
     Actor &noctis = cast[0], &gladio = cast[1];
     bool joined = false; Side side; side.create(6517421, misalign, mod2 ? 7 : 5);
     Fight fight; if (const int hits = option(c, v, "--hits", 0)) fight.open(hits, option(c, v, "--health", 1000)); fight.regen = option(c, v, "--regen", 0); fight.stubborn = option(c, v, "--stubborn", 0); fight.shy = option(c, v, "--shy", 0); fight.drift = option(c, v, "--drift", 0); fight.seed = option(c, v, "--seed", 0); fight.ordinary = option(c, v, "--ordinary", 0);
+    Sky sky; if (const int at = option(c, v, "--clock", 0)) sky.open(at); sky.deaf = option(c, v, "--deaf-clock", 0); sky.rest = option(c, v, "--rest", 0);
     bool fresh = true; int phase = 0, ticks = 0, commands = 0, challenges = 0, placed = 0, switchAt = -1, reloadAt = reload * 10; const int leave = option(c, v, "--leave", 0) * 10; // load the save again this often, and walk out of the outpost
     float moveX = 0, moveY = 0, moveZ = 0, lastX = 0, lastZ = 0; double moved = 0; int gliding = 0;
     for (int n = 0; n < seconds * 10; n++) {
@@ -256,6 +281,7 @@ int main(int c, char** v) {
                joined, own.x, own.y, own.z, own.yaw, puppet.x, puppet.y, puppet.z, puppet.yaw, mod2 ? player : joined, mod2 ? lane : !joined);
         for (int frame = 0; frame < 6; frame++) { // ~60 fps
             Sleep(16); if (frame == 3 && fight.side.page) fight.tick(own, cast, mod2 ? player : joined, fighting);
+            if (frame == 1 && sky.side.page) sky.tick();
             if (!wall || puppet.x + moveX / 6 < wall || puppet.x >= wall) puppet.x += moveX / 6;
             puppet.y += moveY / 6; puppet.z += moveZ / 6;
             moved += sqrt(moveX * moveX + moveZ * moveZ) / 6;
@@ -271,6 +297,7 @@ int main(int c, char** v) {
         phase ^= 1; if (lane != nextLane) gliding = 0; lane = nextLane;
         if (changeAt >= 0 && n >= changeAt) { player = changeTo; changeAt = -1; printf("PLAYING %d\n", player); }
     }
+    if (sky.side.page) sky.side.check();
     side.check(); if (fight.side.page) { fight.side.check(); printf("FIGHT created=%d killed=%d orders=%d local=%.0f alive=%d\n", fight.created, fight.killed, fight.orders, fight.local, fight.alive); }
     for (auto& t : templates) t.check();
     for (auto& t : templates) for (int i = 0; i < 5; i++) if (t.get(i).w != (i == 1 ? t.tag : marks[i]) || t.get(i).x != 0) violation("template", t.get(i));

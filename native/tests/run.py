@@ -80,6 +80,17 @@ def unit():
         check(len(native) == len(managed) > 3000 and not bad and ('Placing' in kinds) == (script == 'place'), script + ': movement decisions equal src/PartyLink.cs on %d samples, covering %s' % (len(managed) - 1, sorted(kinds)))
         if bad: print(bad[:5], native[bad[0]], managed[bad[0]])
 
+def clock():
+    """Mode=clock, the one-PC check of the time of day."""
+    g = {
+        'clock': Game('clock', 'Mode=clock', '--seconds', 66, '--walk', 0, '--clock', 1410, *new),
+        'clock-deaf': Game('clock-deaf', 'Mode=clock', '--seconds', 66, '--walk', 0, '--clock', 1410, '--deaf-clock', 1, *new),
+        'noclock': Game('noclock', 'Mode=clock', '--seconds', 25, '--walk', 0, *new)}
+    for x in g.values(): x.done()
+    x = g['clock']; print('     ' + '\n     '.join(re.findall('TRIAL clock.*', x.log)))
+    check('CLOCK DONE: PASS' in x.log and x.log.count('TRIAL clock') == 9 and x.log.count('SHOT clock') == 4 and not x.end['violations'], 'clock: the one-PC check sets, stops, rushes and restores the clock')
+    x = g['clock-deaf']; check('CLOCK DONE: FAIL' in x.log and 'TRIAL clock-noon FAIL' in x.log and 'TRIAL clock-stop PASS' in x.log, 'clock: the check says when the game ignores the new time'); check('STOP: this mod has no clock' in g['noclock'].log, 'clock: says when the mod is too old')
+
 def short():
     """Mode=short, the one live check left before a release."""
     g = {
@@ -251,7 +262,35 @@ def interop():
     peak = max(r[7] for r in x.rows); held = [round(r[9]) % 360 for r in x.rows]; yaws = {a for a, b in zip(held, held[8:]) if a == b} # headings kept for 0.8 s
     check('PEER DONE' in t and peak > 73.9 and len({0, 90, 180, 270} & {round(y / 10) * 10 % 360 for y in yaws}) >= 3, 'live check script: jump +%.2f, headings %s' % (peak - 73, sorted(yaws)))
     rises = [float(r) for r in re.findall('SEEN the player rise ([0-9.]+)', t)]; check(len(rises) >= 4 and all(.8 < r < 1.5 for r in rises), 'live check script: it reports the player\'s own jumps: %s' % rises)
-LINKED = {'basics': basics, 'apart': apart, 'walls': walls, 'chosen': chosen, 'changed': changed, 'interop': interop}
+# The guest's clock follows the host's. Days are compared at matching moments.
+def sky(g): return [[float(v) for v in l.split()[1:]] for l in g.text.splitlines() if l.startswith('SKY ')]
+def off(a, b): # game seconds the guest is ahead, over time from the host's start, without whole days
+    A, B = sky(a), sky(b); r = []
+    for t, d, _ in B:
+        q = min(A, key=lambda x: abs(x[0] - t)); e = d - q[1]
+        if abs(q[0] - t) < 300: r.append(((t - A[0][0]) / 1000, (e - round(e)) * 86400))
+    return r
+def under(name, host, join, hs=40, js=40): return (Game('sky-%s-host' % name, 'Mode=host\nInvite=' + INVITE, '--seconds', hs, '--walk', 0, *new, *host), Game('sky-%s-join' % name, 'Mode=join\nInvite=' + INVITE, '--seconds', js, '--walk', 0, '--seed', 2, *new, *join))
+def after(r, s): return max(abs(e) for t, e in r if t > s)
+def orders(g): return [int(x) for x in re.findall(r'CLOCKORDER (\d)', g.text)]
+def clean(*g): return not any(x.end['violations'] for x in g)
+def skyMeets():
+    h, j = [x.done() for x in under('hours', ['--clock', 2300, '--features', 191], ['--clock', 1900])]; r = off(h, j)
+    print('     ' + '\n     '.join(re.findall('Clock .*', j.log)[:6]))
+    check(max(abs(e) for t, e in r) > 14000 and after(r, 25) < 75 and orders(j)[0] == 1 and not orders(h) and clean(h, j), 'clock: a guest 4 hours behind is set to the host\'s time, within %.0f game seconds, and the host\'s clock is never touched' % after(r, 25))
+    h, j = [x.done() for x in under('load', ['--clock', 2356, '--stall', 25, '--for', 7], ['--clock', 5], 48, 48)]; r = off(h, j); ends = [sky(x)[-1] for x in (h, j)] # just before and after midnight, and the host loads for 7 s
+    check(set(orders(j)) >= {3, 4} and not {1, 2} & set(orders(j)) and after(r, 43) < 75 and ends[1][2] == 32 and clean(h, j), 'clock: minutes apart, across midnight and while the host loads, the guest only waits, and is within %.0f game seconds again' % after(r, 43))
+def skyRests():
+    h, j = [x.done() for x in under('rest', ['--clock', 2100, '--rest', 22], ['--clock', 2050], 40, 40)]; r = off(h, j)
+    check(2 in orders(j) and 1 not in orders(j) and after(r, 28) < 75 and int(sky(j)[-1][1]) == int(sky(h)[-1][1]) == 4 and clean(h, j), 'clock: when the host camps, the guest wakes up on the same morning')
+    h, j = [x.done() for x in under('gone', ['--clock', 1200], ['--clock', 1206], 19, 40)] # the host leaves while the guest waits for it
+    check(3 in orders(j) and orders(j)[-1] == 4 and sky(j)[-1][2] == 32 and clean(h, j), 'clock: a guest whose host is gone gets its own clock back at normal speed')
+def skyOdd():
+    h, j = [x.done() for x in under('old', [], ['--clock', 900])]
+    check(not orders(j) and clean(h, j), 'clock: with a host on an older mod, nothing changes')
+    h, j = [x.done() for x in under('deaf', ['--clock', 1500], ['--clock', 900, '--deaf-clock', 1], 45, 45)]
+    check(orders(j).count(1) == 5 and 'NOT following' in j.log and clean(h, j), 'clock: a game that ignores the new time is reported, and not asked all the time')
+LINKED = {'sky-meets': skyMeets, 'sky-rests': skyRests, 'sky-odd': skyOdd, 'basics': basics, 'apart': apart, 'walls': walls, 'chosen': chosen, 'changed': changed, 'interop': interop}
 def linked():
     """Two linked games at a time. They all use UDP port 41771, so each group gets its own network namespace and Wine server."""
     ps = []
@@ -362,12 +401,12 @@ def menus():
         shutil.rmtree(tmp + '/wine75', ignore_errors=True)
 
 MOD2 = ('--mod2', 1, '--hits', 4, '--drift', 1)
-parts = {'unit': unit, 'singles': singles, 'short': short, 'linked': linked, 'lobby': lobby, 'picker': lambda: lobby(MOD2), 'menus': menus, **LINKED}
+parts = {'unit': unit, 'singles': singles, 'short': short, 'clock': clock, 'linked': linked, 'lobby': lobby, 'picker': lambda: lobby(MOD2), 'menus': menus, **LINKED}
 if sys.argv[1:]: # only these parts
     if 'WINEPREFIX' in os.environ: loopback()
     for a in sys.argv[1:]: parts[a]()
     print('FAILED: ' + '; '.join(failed) if failed else 'PASSED: ' + ' '.join(sys.argv[1:])); sys.exit(bool(failed))
 unit()
 with ThreadPoolExecutor() as pool:
-    for f in [pool.submit(singles), pool.submit(short), pool.submit(lambda: (linked(), lobby(), lobby(MOD2), menus()))]: f.result()
+    for f in [pool.submit(singles), pool.submit(short), pool.submit(clock), pool.submit(lambda: (linked(), lobby(), lobby(MOD2), menus()))]: f.result()
 print('\n%s (%s)' % ('FAILED: ' + '; '.join(failed) if failed else 'ALL PASSED', tmp)); sys.exit(bool(failed))

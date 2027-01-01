@@ -10,7 +10,7 @@ Last updated January 1, 2027, during the first tests on two real PCs with alpha 
 
 ## Next
 
-**Time of day sync.** Work on it has started. See [The world](#the-world).
+**Time of day sync.** Built and tested outside the game. It needs a first run in the real game. See [The world](#the-world).
 
 ## Fix in what already works
 
@@ -42,8 +42,8 @@ Last updated January 1, 2027, during the first tests on two real PCs with alpha 
 
 ## The world
 
-- [~] **Time of day.** Both PCs follow the host's clock. Each game runs its own now, and the main menu and tips stop it. From the same save, loaded about 10 minutes apart, one game read 23:00 and the other 19:00, so the two players met different enemies. *Found in testing*
-- [ ] **Weather.** *Suggested*
+- [~] **Time of day.** The friend's clock is set to the host's when they link, then corrected when it drifts, for example after loading or a rest. Built, but not tried in the real game yet. Without it each game runs its own clock, and the main menu and tips stop it. From the same save, loaded about 10 minutes apart, one game read 23:00 and the other 19:00, so the two players met different enemies. *Found in testing*
+- [ ] **Weather.** The game's scripts can read the weather and override it. Whether it follows the clock is not known yet. *Suggested*
 - [ ] **Resting.** Camps and hotels move time forward and give out experience, so both players need to rest together. *Suggested*
 - [ ] **Party members nobody plays.** Each game runs them by itself, so they stand in different places on each PC. *Found in testing*
 - [ ] **People, traffic and animals.** *Suggested*

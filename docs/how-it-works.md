@@ -89,6 +89,8 @@ An invite looks like `LT9-<address>-<key>`. The address is the host's private IP
 
 **Info message, `LTI1`, 123 bytes, about once a second:** the player's name, character, and whether their game is in a menu or loading. It is signed the same way. Version 1.9.1 of the old overlay ignores it.
 
+**Clock message, `LTW1`, 84 bytes, once per script update, only from the host:** the hour and the day in the host's game. It is signed and tied to both session IDs. Versions without it ignore it.
+
 Rules that keep the link safe:
 
 - Only private addresses are accepted: `10.x`, `172.16.x` to `172.31.x`, `192.168.x`, and `100.64.x` to `100.127.x`, plus this PC itself.
@@ -103,7 +105,20 @@ Rules that keep the link safe:
 - **Distance:** up to 100 units apart, the companion walks or is placed where the friend is. Farther apart, it goes back to the game's AI until the players meet again.
 - **Battle:** movement sharing stops while either player is fighting.
 
-The same rules exist twice, in `src/PartyLink.cs` and in `native/src/link.h` with `trail.h`. A test checks that both make the same decisions.
+The same movement rules exist twice, in `src/PartyLink.cs` and in `native/src/link.h` with `trail.h`. A test checks that both make the same decisions.
+
+## Time of day
+
+The friend's clock follows the host's. The host's clock is never changed. This is built and tested outside the game, but not in the real game yet.
+
+Both games run their clocks at the same speed, so two players who start from the same save only need small corrections. The host's clock runs on while the friend loads, about half an hour of game time per minute, and resting moves it by hours.
+
+- **More than 10 game minutes apart:** the friend's clock is set to the host's at once.
+- **More than 1 game minute apart:** the friend's clock stops, or runs about four times as fast, until it is within 10 game seconds. The sky doesn't jump.
+- **The host is loading or paused:** the host's clock stands still, so the friend's waits for it.
+- **The link ends:** the friend's clock goes back to its normal speed and keeps the time it has.
+
+`src/Clock.ps1` is the script half and `native/src/clock.h` holds the rules.
 
 ## Known limits, and why
 
