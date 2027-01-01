@@ -211,6 +211,9 @@ class Bridge {
         haveGroup_ = true; groupPhase_ = -1; groupSeen_ = now(); log("Party members ready");
     }
     void letGo(int k) { if (led_[k]) { walk_[k] = Motion{}; led_[k] = given_[k] = false; ledFor_[k] = 0; } }
+    // The moment the AI is free, the game pulls a walking companion who is far from the player back to them,
+    // and leaves one who stands still. Seen on two PCs: 388 and 227 units. So far away, let him stop first.
+    bool farFrom(const Pose& p) const { return std::hypot(p.a[0] - me_.a[0], p.a[2] - me_.a[2]) > 20; }
     void groupPoll() {
         const int64_t t = now();
         if (!groups_ || !link_) return;
@@ -243,6 +246,7 @@ class Bridge {
             given_[k] = false;
             if (!go || now() - t > 75) { ledFor_[k] = 0; continue; }
             // Leave one out now and then to renew the script's 42 s hold on the AI.
+            if (ledFor_[k] >= 370 && farFrom(stands) && d[1] < PlaceLow) { d[0] = d[2] = 0; d[1] = Hold; }
             if (++ledFor_[k] >= 380 || (ledFor_[k] >= 250 && !std::strcmp(walk_[k].gait, "Idle"))) { ledFor_[k] = 0; continue; }
             if (put(tell_[k], phase, d[0], d[1], d[2])) { given_[k] = true; std::memcpy(gave_[k], d, 12); }
         }
@@ -251,7 +255,7 @@ class Bridge {
 
     // ---- the shared fight. The script runs it in a loop of its own.
     Slot foe_[6]; bool haveFight_, extras_; int fightPhase_, fightPeers_; int64_t fightAt_, fightSeen_;
-    Fight fight_; std::atomic<bool> fightKey_; Pose me_, replica_; bool posed_;
+    Fight fight_; Battle alone_; std::atomic<bool> fightKey_; Pose me_, replica_; bool posed_;
     int64_t engageAt_; int engages_; bool wasBattling_, begun_; float areaSeen_[2]; int calms_; int64_t calmAt_;
     float hurt_, teamSeen_, mineSeen_, mineHurt_; int hurts_; int64_t battleAt_, hurtAt_; bool forced_, hurtTold_; float motion_, hitMotion_; int motions_; uint8_t aim_; // what the enemy did to this game's party
     int trial_, trialNear_; int64_t trialAt_, trialNext_, trialSeen_, trialGap_; FightMsg partner_; float trialFrom_, pullFrom_[3], pullTo_[3]; bool trialOk_;
@@ -309,7 +313,10 @@ class Bridge {
             }
             // Outside battle the companion keeps copying the friend, so only pull it during one.
             // Only the friend's own character is ever moved, never one the game's AI plays for nobody.
-            go = fight_.tick(v, live && roster.steady() && (me_.battle || mate->battle) ? &replica_ : nullptr, roster.lane(), mate, t, o);
+            go = fight_.tick(v, live && roster.steady() && me_.battle ? &replica_ : nullptr, roster.lane(), mate, t, o);
+            if (!go && !fight_.active() && live && roster.steady() && roster.lane() != roster.me() && alone_.tick(me_, replica_, *mate, roster.lane(), link_->motion.edge(), t, o)) {
+                go = true; if (alone_.moves <= 40) log("Battle here: %s goes back to your friend, from %.0f,%.0f to %.0f,%.0f", Roster::name(roster.lane()), replica_.a[0], replica_.a[2], mate->a[0], mate->a[2]);
+            }
             link_->sendFight(fight_.message());
             if (fight_.message().stage != stageSeen_ || fight_.active()) { stageSeen_ = fight_.message().stage; tell(fight_.text()); }
         }
@@ -664,6 +671,7 @@ class Bridge {
         // Skip one command to renew the script's 42 s AI hold. The party AI has the
         // companion for a moment then, so wait for it to stand still if possible.
         const char* gait = mode_ == Mode::Smooth ? smooth_.gait() : link_ ? link_->motion.gait : demo_.gait;
+        if (refresh_ >= 370 && order == 0 && farFrom(replica) && d[1] < PlaceLow) { d[0] = d[2] = 0; d[1] = Hold; }
         if (ready_ && (refresh_ >= 380 || (refresh_ >= 250 && !std::strcmp(gait, "Idle")))) { ready_ = false; refresh_ = 0; return; }
         if (ready_) {
             if (send(phase, d[0], d[1], d[2]) && order != 0) {
@@ -929,7 +937,7 @@ public:
         ready_ = havePending_ = wasLinked_ = wasBattle_ = placed_ = wasAway_ = false; last_ = Pose{}; beatAt_ = stalledAt_ = 0;
         seq_ = refresh_ = verified_ = commands_ = misses_ = demoStart_ = 0; stop_ = done_ = false;
         asleep_ = awake_ = false; haveClock_ = deafTold_ = false; clock_ = Clock{}; clockTried_ = clockReport_ = clockHeld_ = 0; hourStep_ = 0; haveFight_ = haveGroup_ = groups_ = posed_ = false; groupAt_ = groupSaid_ = 0; groupSeq_ = 0; for (int k = 0; k < 4; k++) { led_[k] = true; letGo(k); } fightKey_ = false; fightPeers_ = 0; fightAt_ = fightReport_ = toldAt_ = 0; stageSeen_ = 0;
-        fight_.reset(mode != Mode::Join); trial_ = 0; trialAt_ = trialNext_ = trialSeen_ = engageAt_ = battleAt_ = hurtAt_ = 0; hurt_ = teamSeen_ = mineSeen_ = mineHurt_ = 0; hurts_ = 0; forced_ = hurtTold_ = false; motion_ = hitMotion_ = 0; motions_ = 0; aim_ = 0; surveyNext_ = 0; surveySize_ = -1; surveyAt_ = 0; std::memset(surveyed_, 0, sizeof surveyed_); engages_ = calms_ = 0; calmAt_ = 0; wasBattling_ = begun_ = false; partner_ = FightMsg{}; told_[0] = 0;
+        fight_.reset(mode != Mode::Join); alone_ = Battle{}; trial_ = 0; trialAt_ = trialNext_ = trialSeen_ = engageAt_ = battleAt_ = hurtAt_ = 0; hurt_ = teamSeen_ = mineSeen_ = mineHurt_ = 0; hurts_ = 0; forced_ = hurtTold_ = false; motion_ = hitMotion_ = 0; motions_ = 0; aim_ = 0; surveyNext_ = 0; surveySize_ = -1; surveyAt_ = 0; std::memset(surveyed_, 0, sizeof surveyed_); engages_ = calms_ = 0; calmAt_ = 0; wasBattling_ = begun_ = false; partner_ = FightMsg{}; told_[0] = 0;
         wait(State::Searching);
     }
     // The fight key or button. Starts a shared fight, or calls off the current one.

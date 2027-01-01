@@ -82,7 +82,7 @@ static class Tests {
                 Check(host.connected && client.connected && host.resumes>0 && host.ackMs>=0,"reconnect");
                 c.battle=true;
                 for(int i=0;i<6;i++){client.Exchange(c);Thread.Sleep(3);host.Exchange(h);}
-                Check(host.other.battle && host.Move(h,gladio,201,null)==null && client.Move(c,noctis,201,null)==null,"combat pause");
+                Check(host.other.battle && host.Move(h,gladio,201,null)!=null && client.Move(c,noctis,201,null)==null,"combat pause");
                 c.battle=false;
                 for(int i=0;i<8;i++){h.ms+=100;c.ms+=100;client.Exchange(c);Thread.Sleep(3);host.Exchange(h);}
                 Check(!host.other.battle && host.connected,"combat exit");

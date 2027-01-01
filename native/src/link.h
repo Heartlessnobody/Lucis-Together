@@ -56,7 +56,7 @@ class Motion {
     }
     void watchHeight(const Pose& q, int64_t gap) {
         const float y = q.a[1];
-        if (gap <= 0 || gap > 400) { floorY = y; grounded = 0; rising = airborne = false; return; }
+        if (gap <= 0 || gap > 400 || q.battle) { floorY = y; grounded = 0; rising = airborne = false; return; }
         if (airborne) {
             if (measure) {
                 // The first rising sample may include time on the ground. This one
@@ -156,21 +156,24 @@ public:
         track(q, now); other = q; valid = true; last = now;
         return resumed;
     }
+    float edge() const { return std::fmin(reach, limit); }
     // Returns false when the companion must be left to the game.
     bool move(const Pose& local, const Pose& replica, int seq, const float* prior, int64_t now, float out[3]) {
         away[0] = 0;
         fly(replica, now);
         if (local.battle) return leave(local, replica, prior, now, out);
-        if (holding(now) && paired && !other.battle) {
+        if (holding(now) && paired) {
             gait = "Holding"; still = 0; lastYaw = NAN; leap = 0;
             return give(out, 0, Hold, 0);
         }
-        if (!connected(now) || other.battle) return leave(local, replica, prior, now, out);
+        // The friend's battle is in their game, not in this one. Let go of the companion here
+        // and the game pulls him back to this player, hundreds of units away.
+        if (!connected(now)) return leave(local, replica, prior, now, out);
         float x = other.a[0] - replica.a[0], z = other.a[2] - replica.a[2];
         const float dx = other.a[0] - local.a[0], dz = other.a[2] - local.a[2];
         if (now - limitAt > 120000) limit = 1e9f;
-        const float edgeAt = std::fmin(reach, limit), edge = follow == State::Apart ? edgeAt * 0.85f : edgeAt;
-        if (dx * dx + dz * dz > edge * edge) {
+        const float most_ = edge(), end = follow == State::Apart ? most_ * 0.85f : most_;
+        if (dx * dx + dz * dz > end * end) {
             follow = State::Apart; retryAt = -1; tries = 0; directions(local, now);
             return leave(local, replica, prior, now, out);
         }

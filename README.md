@@ -19,7 +19,7 @@ Two-player co-op for **Final Fantasy XV Windows Edition** on Steam. Each of you 
 ## What doesn't yet
 
 - Only the test enemy you call with **F9** (from alpha 9) is shared. Other fights, enemies, quests, items and saves are separate in each game.
-- If wild enemies attack one of you while you are far apart, that game pulls your friend's character into the fight. It goes back a few seconds after the fight.
+- If wild enemies attack one of you while you are far apart, that game pulls your friend's character into the fight. It goes back a few seconds after the fight. The next version has a fix that still needs a test on two PCs.
 - Characters other than Noctis may not jump.
 - In battle, party members nobody plays can stand in different places on your two screens. Outside battle, alpha 9 keeps them together.
 - Two real PCs have only been tested on one home network. ZeroTier and Tailscale are untested.
