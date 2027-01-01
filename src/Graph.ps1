@@ -247,8 +247,8 @@ $echo=New-VectorSlot
 # Status vector, tag 6817421. X: feature bits. Y: party members present, one bit
 # each. Z: the controlled member's bit, plus 16 * (1 + the companion's number).
 # Feature bits: 1 = place command, 2 = character swap, 4 = shared fight, 8 = the companion's
-# rotation, tag 6917421, 128 = the party change.
-$features=191
+# rotation, tag 6917421, 128 = the party change, 4096 = all four members, see Members.ps1.
+$features=4287
 $status=New-VectorSlot
 $sum=New-VectorSlot
 $bits=@(foreach($k in 0..3){@{party=New-ConstVector 0 (1 -shl $k) 0;player=New-ConstVector 0 0 (1 -shl $k)}})
@@ -464,7 +464,7 @@ function New-Phase($phase) {
 }
 $s1=New-Phase 0
 $s2=New-Phase 1
-return @{a=$s1;b=$s2;puppet=$puppet;position=$position;goal=$goal;reject=$reject}
+return @{a=$s1;b=$s2;puppet=$puppet;position=$position;goal=$goal;reject=$reject;ai=$aiWait;engage=$engage}
 }
 # Combat.ps1 shares this scope. It once reused the name $facing, so the lanes wrote the
 # companion's rotation to the wrong node and the DLL waited for it forever.
@@ -475,6 +475,12 @@ foreach($name in 'own','pos','rot','facing','inbox','echo','status','sum','repor
   if($kept.ContainsKey($name) -and ![object]::ReferenceEquals($kept[$name],(Get-Variable $name -ValueOnly))){throw "Combat.ps1 or Clock.ps1 replaced `$$name"}
 }
 $lanes=@(foreach($k in 0..3){New-Lane $k})
+$kept=@{};foreach($v in Get-Variable -Scope Script){if($v.Value -is [Xml.XmlNode] -or $v.Value -is [array] -or $v.Value -is [hashtable]){$kept[$v.Name]=$v.Value}}
+. "$PSScriptRoot/Members.ps1"
+foreach($name in $kept.Keys){
+  if($name -notin 'kept','v','k','c','lane','phase' -and ![object]::ReferenceEquals($kept[$name],(Get-Variable $name -ValueOnly))){throw "Members.ps1 replaced `$$name"}
+}
+if(!($features -band $memberFeature)){throw 'The DLL would not be told about the members'}
 # Start with Gladio as the companion, as before.
 Connect-Pins $wait out_ $entries[1][0].alive in_
 # Preserve pointer text as well as the reference attributes when serializing.
@@ -584,6 +590,16 @@ foreach($pull in $fightPulls){
   if($pull.pull.in_.connections_.reference.relativePath -ne 'false_'){throw 'A fight could move the player'}
   if($pull.pull.actor_.connections_.reference.relativePath -ne $pull.member){throw "Wrong fighter"}
 }
+foreach($loop in $memberLoop){foreach($k in 0..3){
+  $part=$loop.parts[$k]
+  Assert-Links $part.guard.enter in_ @($part.from,$part.past)
+  Assert-Links $part.guard.go false_ @($memberSet[$k].engage,$part.wait)
+  if($part.acts.Count -ne 5){throw 'Missing member motion'}
+  foreach($a in $part.acts){
+    Assert-Links $a.act in_ @($a.goal)
+    if($a.act.SelectSingleNode("$($a.who)/connections_/reference").relativePath -ne $members[$k]){throw 'Wrong member'}
+  }
+}}
 if($local.inValue_.connections_.reference.relativePath -ne 'actor_'){throw 'Wrong local actor'}
 "PASS four companion lanes, character swap, guarded idle, $($actual.Count-1155) nodes, $($edges/2) links, sibling integrity"
 }finally{$b.Dispose();$c.Dispose()}

@@ -146,7 +146,7 @@ Switching needs all four characters in your party. The new character keeps their
 
 ## Stop and remove
 
-**End a session:** choose **Leave session** in the co-op menu. To play again, the host starts a new session and sends a new code. The friend keeps their character after leaving, and can join again without restarting. Loading the save again may bring Noctis back. If not, restart the game.
+**End a session:** choose **Leave session** in the co-op menu. From alpha 9 on, the other player then reads "Your friend left". If the friend left, they can join again with the same code, without restarting. If the host left, the host starts a new session and sends a new code. The friend keeps their character after leaving. Loading the save again may bring Noctis back. If not, restart the game.
 
 **Stop playing:** close the game without saving. [Restore your backup](#1-back-up-your-saves) if you want to undo the autosaves.
 

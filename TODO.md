@@ -14,15 +14,15 @@ Last updated January 1, 2027, during the first tests on two real PCs with alpha 
 
 ## Fix in what already works
 
-- [ ] **Position after a character switch.** For up to about 3 seconds, the other player stands 3 to 16 units off. *Found in testing*
+- [~] **Position after a character switch.** For up to about 3 seconds, the other player stood 3 to 16 units off. Alpha 9 takes hold of the character after 0.3 seconds instead of 2 and puts them in place at once. Not yet checked in the game. *Found in testing*
 - [ ] **Weapon display.** Gladiolus's still says "Daggers" after switching back from Ignis. *Found in testing*
 - [ ] **Health panel.** It still showed Noctis as leader for a player who was Prompto. *Found in testing*
 - [ ] **Gladiolus can't jump.** *Found in testing*
-- [ ] **Short dropouts while running.** When the friend ran fast, moving together stopped three times for 0.2 to 1.9 seconds, with no missed commands to the game. *Found in testing*
+- [~] **Short dropouts while running.** When the friend sprinted, the menu left "Together" several times for up to 2 seconds. The link was fine: the character starts to run a little late and catches up. Alpha 9 says so only if it lasts. A friend who sprints can still be a few units ahead of the character you see. *Found in testing*
 - [ ] **The friend's real health.** The bar shows only a name and a distance. *Found in testing*
-- [ ] **Leaving a session.** When a player leaves on purpose, the other reads "Lost contact", as if the connection broke. Send a goodbye and show "Your friend left". *Found in testing*
-- [ ] **Inviting again.** The host had to leave and host again to get a new invite. *Found in testing*
-- [~] **Tips and menus.** A tip box or the main menu pauses that PC, and its movement stops until it is closed. A tip during a fight stopped one PC for up to 80 seconds. A menu mod that avoids the pause has not been tested in its latest version. *Found in testing*
+- [~] **Leaving a session.** Alpha 9 tells the other player "Your friend left", where they read "Lost contact" before. Not yet checked in the game. Closing the whole game still reads as lost contact. *Found in testing*
+- [ ] **Inviting again.** The host had to leave and host again to get a new invite. A friend who left can use the old one while the host stays in the session. *Found in testing*
+- [~] **Tips and menus.** A tip box or the main menu pauses that PC, and its movement stops until it is closed. A tip during a fight stopped one PC for up to 80 seconds. A menu mod that avoids the pause has not been tested in its latest version. Alpha 9 carries on right after a pause, where alpha 7 could need up to 15 more seconds. *Found in testing*
 - [~] **Distance.** Players can go about 100 units apart. [Pull request 4](https://github.com/Heartlessnobody/Lucis-Together/pull/4) raises that to 1,000, untested in the game.
 
 ## Fights
@@ -45,7 +45,7 @@ Last updated January 1, 2027, during the first tests on two real PCs with alpha 
 - [~] **Time of day.** The friend's clock is set to the host's when they link, then corrected when it drifts, for example after loading or a rest. Setting the time works in the real game on one PC. Two PCs are not tried yet. Without it each game runs its own clock, and the main menu and tips stop it. From the same save, loaded about 10 minutes apart, one game read 23:00 and the other 19:00, so the two players met different enemies. *Found in testing*
 - [ ] **Weather.** The game's scripts can read the weather and override it. Whether it follows the clock is not known yet. *Suggested*
 - [ ] **Resting.** Camps and hotels move time forward and give out experience, so both players need to rest together. *Suggested*
-- [ ] **Party members nobody plays.** Each game runs them by itself, so they stand in different places on each PC. *Found in testing*
+- [~] **Party members nobody plays.** Each game ran them by itself, so they stood in different places on each PC, and a character jumped on the other screen when a player switched to them. From alpha 9 on, the host's game decides where they stand outside battle. Not yet checked in the game. *Found in testing*
 - [ ] **People, traffic and animals.** *Suggested*
 - [ ] **The Regalia and chocobos.** *Suggested*
 - [ ] **Item pickups, treasure and shops.** Decide what is shared and what each player keeps. *Suggested*

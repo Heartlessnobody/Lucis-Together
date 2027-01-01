@@ -36,6 +36,8 @@ To remove it, close the game and delete `dinput8.dll` and the `LucisTogether*` f
 
 The mod reports the party, the player and the companion in a status vector (tag 6817421), and the companion's rotation in another (tag 6917421). Six groups of inbox commands, each plus the game's player number, ask for a character (999900), change to one directly (999905), pick the companion (999910), send the game's own switch event (999915), make the full change (999920) or the party change (999930, feature bit 128). FFXV ignored the first in every live test, so the DLL uses it only with an older 2.0 script. "Changing character" below gives the order it tries them in.
 
+Feature bit 4096 says that the script reports where all four party members stand, and takes orders for the two nobody plays (`src/Members.ps1`, which lists the tags and orders). It is a loop of its own, so its phase need not match the main one. The host's game should get no such orders: its AI decides, and the friend's game follows. Leave a member's order idle for one update and the game's AI has that member again, where it stands. The AI hold lasts about 42 s, as for the companion, so skip one order now and then. Checked in `tests/GraphSim.py` only, not yet in the game.
+
 ## Inside the game's own menus (needs the co-op menu mod)
 
 A second Flagrum mod, still in testing, changes the scripts of the main menu, map, quest list, map photos and Esc menu. With it:
@@ -58,7 +60,7 @@ The desktop overlay already proved, in game, that the 1.9.1 graph's tagged vecto
 
 ## Time of day
 
-The guest's clock follows the host's. One check on one PC in the real game: setting the time forward and back, stopping and rushing the clock all worked, and the sky matched. Going back to normal speed and reading the day failed, and both are fixed but not run again yet. Two PCs are untested.
+The guest's clock follows the host's. The one-PC check passes in the real game: the time is set forward, back and past midnight, and the clock stops, rushes and returns to normal speed (32.1 game seconds a second). The sky matched. Two PCs are untested.
 
 The script reads the hour and the day from `SequenceVariableWorldTimer`. It sets the time by writing a fraction of a day to that node's `setting_` pin, as the game's online mode does before camp. With `passingDay_` on, a time earlier than now means the next day. With it off, the day stays the same, so the clock can go back. `SequenceActionSetWorldTimerSpeed` runs the clock at a given speed through `start_`. 32 game seconds a second is normal. Its `stop_` input holds the clock until the next `start_`. `days_` is a kind of number that `IntToFloat` turns into 0, so the script reads it through an int variable, as the game does.
 
