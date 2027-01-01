@@ -210,7 +210,7 @@ int main(int c, char** v) {
             printf("ASK %s %d\n", group ? "party" : full ? "full" : event ? "switch" : direct ? "direct" : "request", to);
         }
         if (story && n == story * 10) { party = storyParty; if (bare) here = party; printf("STORY %d\n", party); }
-        for (int i = 0; i < 4; i++) if (besideAt[i] && n >= besideAt[i]) { besideAt[i] = 0; if (i != player) { cast[i].x = own.x + 1.6; cast[i].y = own.y; cast[i].z = own.z; } }
+        for (int i = 0; i < 4; i++) if (besideAt[i] && n >= besideAt[i]) { besideAt[i] = 0; if (i == player) violation("played before he was placed", in); else { cast[i].x = own.x + 1.6; cast[i].y = own.y; cast[i].z = own.z; } }
         if (partyAt >= 0 && n >= partyAt) { party = partyTo; if (bring) for (int i = 0; i < 4; i++) if (party & ~here & 1 << i) { cast[i].x = own.x + 151; cast[i].y = own.y; cast[i].z = own.z - 28; besideAt[i] = n + 8; printf("FAR %d\n", i); } if (bring) here |= party; partyAt = -1; // as seen: he comes back far away, and the script places him beside the player
             printf("PARTY %d\n", party); if (insist && n > story * 10) { insist--; insistAt = n + 20; } }
         if (insistAt >= 0 && n >= insistAt) { insistAt = -1; party = storyParty; if (bare) here = party; printf("STORY %d\n", party); }

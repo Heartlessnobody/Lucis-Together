@@ -83,6 +83,7 @@ public:
         sentAt_ = t; tries_++; log("PARTY: asked for party %d%s, the story has %u", int(y - Set) | 1, int(y) & 1 ? "" : " the other way", story_);
     }
     bool pending() const { return changed_ || gone_; }
+    bool settling() const { return sentAt_ || back_ >= 0; } // nobody changes character until whoever comes back has been placed
     // The session ends. True while there is still something to put back.
     bool finish() { if (pending()) ending_ = true; return pending(); }
     // The character that came back, once, so that the player who had him takes him again. Not at once:
@@ -95,6 +96,34 @@ private:
         // The story's party without the character this player controls now would leave nobody to play.
         if (s.list == story_ || !(story_ >> s.me & 1)) { log("PARTY: left as it is, party %u", s.list); changed_ = false; return 0; }
         asked_ = story_; return Set + float(story_);
+    }
+};
+// TestSolo=1, for tests with a save where nobody is missing: sends everybody but Noctis away before a
+// session's own work starts, party and bodies, as the story does in a solo chapter. Autosaves are off
+// from then on. The rest of the DLL is not told, so it has to cope as in a real solo chapter.
+class SoloTest {
+    enum { Off, Block, Empty, Bodies } stage_ = Off; int at_{}; unsigned left_{};
+public:
+    void begin() { stage_ = Block; at_ = 0; }
+    bool pending() const { return stage_ != Off; }
+    float tick(unsigned list, unsigned here, int me, bool battle, int seq) {
+        if (!at_) at_ = seq;
+        const int n = seq - at_;
+        if (n > 300) { log("SOLO: FAILED, party %u, standing here %u", list, here); stage_ = Off; return 0; }
+        if (battle || !list || me < 0 || (stage_ == Block && n < 30)) return 0; // let the save settle
+        if (me != Roster::Noctis) { log("SOLO: FAILED, load the save as Noctis"); stage_ = Off; return 0; }
+        if (stage_ == Block) return Travel::Guard;
+        if (stage_ == Empty) return Party::Set + 1;
+        if (list != 1) return 0;                           // a body only goes after its owner has left the party
+        for (int c = 1; c < 4; c++) if (left_ >> c & 1) return Party::Leave + float(c);
+        if (list == 1 && here == 1 && n >= 20) { log("SOLO: Noctis is alone now"); log("SHOT solo"); stage_ = Off; }
+        return 0;
+    }
+    void sent(float y, int seq) {
+        if (y == Travel::Guard) stage_ = Empty;
+        else if (y > Party::Leave) left_ &= ~(1u << int(y - Party::Leave));
+        else { stage_ = Bodies; left_ = 14; }
+        at_ = seq;
     }
 };
 // Mode=party, one PC: can the script take members out and bring them back, also when their bodies are

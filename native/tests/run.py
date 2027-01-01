@@ -276,12 +276,16 @@ def kept():
     check('PARTY: changed' in h.log and h.end['party'] == 1 and 'PARTY: put back' in h.log and h.text.count('SET') == 2 and h.text.count('LEAVE') == h.end['here'] == 1 and not h.end['violations'] and not j.end['violations'], "Gladio leaves during the session: he comes back, and goes again when it ends")
     h, j = pact('stood', 60, KEEP + '\nEndAfter=45', KEEP, ['--solo', 22], []) # out of the party, but still standing there, as in the live test
     check('PARTY: changed' in h.log and h.end['party'] == 1 and h.end['here'] == 15 and h.text.count('SET') == 2 and 'LEAVE' not in h.text and not h.end['violations'] and not j.end['violations'], 'Gladio leaves the party but not the spot: he is taken back into it, and the bodies of the story stay')
+def staged():
+    h, j = pact('staged', 70, KEEP + '\nTestSolo=1\nEndAfter=60', KEEP + '\nTestSolo=1', [], []) # a full party on both, sent away by the test itself
+    check(all('SOLO: Noctis is alone now' in g.log and 'PARTY: changed' in g.log and g.text.count('LEAVE') >= 3 and not g.end['violations'] and not g.end['saving'] for g in (h, j)) and j.end['party'] == j.end['here'] == 3, 'two PCs, staged solo chapter: Gladio is sent away and comes back on both'); settled('staged solo chapter', h, j, (0, 1))
+    check('PARTY: put back' in h.log and h.end['party'] == h.end['here'] == 1, 'staged solo chapter: the host is alone again after leaving')
 def insists():
     h, j = pact('insist', 95, KEEP, KEEP, ['--solo', 20, '--insist', 9], []); check(h.text.count('SET') == 3 and h.end['party'] == 1 and 'does not let Gladiolus in' in h.log and not h.end['violations'], 'the story insists: the mod stops after three tries')
 def unasked():
     h, j = pact('unasked', 40, '', '', ['--party', 1], ['--party', 1]); check('SET' not in h.text + j.text and h.end['party'] == 1, 'the party is never changed unless KeepParty=1 is set')
     h, j = pact('oldscript', 40, KEEP, KEEP, ['--party', 1], ['--party', 1], ['--features', 123]); check('SET' not in h.text + j.text, 'a mod without the party commands never gets one')
-LINKED = {'kept': kept, 'insists': insists, 'unasked': unasked, 'basics': basics, 'apart': apart, 'walls': walls, 'chosen': chosen, 'changed': changed, 'travel': travel, 'detour': detour, 'refused': refused, 'interop': interop}
+LINKED = {'kept': kept, 'staged': staged, 'insists': insists, 'unasked': unasked, 'basics': basics, 'apart': apart, 'walls': walls, 'chosen': chosen, 'changed': changed, 'travel': travel, 'detour': detour, 'refused': refused, 'interop': interop}
 def linked():
     """Two linked games at a time. They all use UDP port 41771, so each group gets its own network namespace and Wine server."""
     ps = []

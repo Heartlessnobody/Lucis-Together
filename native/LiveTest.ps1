@@ -8,8 +8,9 @@
 # -Way uses only that way to change character.
 # -Trace logs every update, with the companion's facing if it can be read.
 # -Try 2 or 3, with -Mode story: another content of the co-op folder, see STORY-TEST.md.
+# -Solo, with -Mode lobby: when a session starts, everybody but Noctis is sent away, as in a solo chapter, and then the mod has to bring the players' characters back.
 # -Loopback adds 127.0.0.1 to the lobby, for a scripted player on the same PC.
-param([Parameter(Mandatory)][string]$GameDir,[ValidateSet('probe','demo','moves','roam','swap','leave','go','story','party','smooth','all','short','lobby')][string]$Mode,[int]$Wait,[switch]$Remove,[switch]$Loopback,[switch]$Trace,[ValidateSet(1,2,3)][int]$Try=1,[ValidateSet('switch','full','direct','party')][string]$Way)
+param([Parameter(Mandatory)][string]$GameDir,[ValidateSet('probe','demo','moves','roam','swap','leave','go','story','party','smooth','all','short','lobby')][string]$Mode,[int]$Wait,[switch]$Remove,[switch]$Loopback,[switch]$Trace,[switch]$Solo,[ValidateSet(1,2,3)][int]$Try=1,[ValidateSet('switch','full','direct','party')][string]$Way)
 $ErrorActionPreference='Stop'
 $game=Join-Path $GameDir 'ffxv_s.exe'
 if(!(Test-Path -LiteralPath $game)){throw "ffxv_s.exe is not in $GameDir"}
@@ -50,7 +51,7 @@ if($Mode -or $Remove){
     $own=@(Get-OwnFile);$own|Export-Csv -LiteralPath $list -NoTypeInformation -Encoding UTF8;"Noted the content of $($own.Count) of your own files."
   }
   Copy-Item -LiteralPath $source -Destination $dll
-  Set-Content -LiteralPath $ini -Value "[LucisTogether]`r`nMode=$Mode$(if($Loopback){"`r`nSecondCopy=1"})$(if($Trace){"`r`nTrace=1"})$(if($Way){"`r`nWay=$Way"})$(if($Mode -eq 'story'){"`r`nTry=$Try"})" -Encoding Ascii
+  Set-Content -LiteralPath $ini -Value "[LucisTogether]`r`nMode=$Mode$(if($Loopback){"`r`nSecondCopy=1"})$(if($Trace){"`r`nTrace=1"})$(if($Solo){"`r`nKeepParty=1`r`nTestSolo=1"})$(if($Way){"`r`nWay=$Way"})$(if($Mode -eq 'story'){"`r`nTry=$Try"})" -Encoding Ascii
   "Installed in $Mode mode. Launch with the usual shortcut, load the spare save and stay in the game window."
 }
 if($Wait){

@@ -149,6 +149,7 @@ Menus=0               ; 1 links the co-op menu mod, still in testing
 Key=F10               ; the key that opens the co-op menu, F1 to F12. The game's defaults leave F2, F3 and F9 to F12 free, and Steam uses F12
 Jumps=1               ; 0 stops the companion from copying jumps
 Turns=1               ; 0 stops the companion from copying turns on the spot
+TestSolo=0            ; tests only: 1 sends everybody but Noctis away when a session starts, as a solo chapter does. Autosaves are off from then on
 KeepParty=0           ; 1 brings both players' characters back when the story sends them away. Not proven yet
 Way=                  ; tests only: change character only by switch, full, direct or party
 Trace=0               ; 1 logs every update, with the way the companion faces if the mod is 2.0

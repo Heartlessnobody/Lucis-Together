@@ -14,7 +14,7 @@ wchar_t folder[MAX_PATH];
 lt::Bridge bridge;   // static on purpose, see Bridge
 lt::Link link_;
 lt::Lobby lobby;
-bool allowed, jumps = true, turns = true, trace, keepParty; // trace: write every update to the log
+bool allowed, jumps = true, turns = true, trace, keepParty, solo; // solo: send the others away first, for tests.  trace: write every update to the log
 int only = -1; // Way= in the ini, for tests
 int prefer = lt::Roster::Unknown; // Character= in the ini: whom to play when a session starts
 HANDLE session;      // the bridge thread while a session runs
@@ -50,7 +50,7 @@ bool supportedGame() {
 }
 
 void startLink(bool join) {
-    bridge.prefer = prefer; bridge.way = only; bridge.keepParty = keepParty; link_.motion.jumps = jumps; link_.motion.turns = turns;
+    bridge.prefer = prefer; bridge.way = only; bridge.keepParty = keepParty; bridge.solo = solo; link_.motion.jumps = jumps; link_.motion.turns = turns;
     bridge.start(join ? lt::Mode::Join : lt::Mode::Host, &link_, trace);
 }
 DWORD WINAPI bridgeThread(void*) { bridge.run(); return 0; }
@@ -110,6 +110,7 @@ DWORD WINAPI work(void*) {
     iniText(ini, L"Way", who, sizeof who); only = bridge.way = Roster::wayNamed(who); if (only >= 0) log("Way=%s: characters change only that way", who);
     jumps = GetPrivateProfileIntW(L"LucisTogether", L"Jumps", 1, ini) != 0; turns = GetPrivateProfileIntW(L"LucisTogether", L"Turns", 1, ini) != 0;
     trace = GetPrivateProfileIntW(L"LucisTogether", L"Trace", 0, ini) != 0;
+    solo = GetPrivateProfileIntW(L"LucisTogether", L"TestSolo", 0, ini) != 0;
     keepParty = GetPrivateProfileIntW(L"LucisTogether", L"KeepParty", 0, ini) != 0; // not proven in the real game yet
     heldKey = GetPrivateProfileIntW(L"LucisTogether", L"HeldKey", 0, ini) != 0; // tests: a direction is held all the time
     char opener[8]; iniText(ini, L"Key", opener, sizeof opener); if ((opener[0] | 32) == 'f' && atoi(opener + 1) >= 1 && atoi(opener + 1) <= 12) menuKey = atoi(opener + 1);

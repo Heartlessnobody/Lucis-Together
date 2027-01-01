@@ -64,7 +64,7 @@ class Bridge {
     int seq_, refresh_, verified_, commands_, misses_, demoStart_;
     int64_t previous_, lastReport_; bool wasLinked_, wasBattle_;
     Pose last_; int64_t beatAt_, stalledAt_; bool placed_, wasAway_; // last_: what the friend was told last. placed_: the friend has sent a real position
-    Travel travel_; std::atomic<bool> asked_; Where where_; bool early_, fresh_; int goLeg_, goAt_; Party party_; bool canParty_; std::atomic<bool> ending_; PartyTest test_; int partyAt_, partyRuns_; unsigned list_, here_; int listAt_; // list_: the game's party, here_: who stands in the world. early_: joined before a save was loaded
+    Travel travel_; std::atomic<bool> asked_; Where where_; bool early_, fresh_; int goLeg_, goAt_; Party party_; bool canParty_; std::atomic<bool> ending_; PartyTest test_; SoloTest solo_; int partyAt_, partyRuns_; unsigned list_, here_; int listAt_; // list_: the game's party, here_: who stands in the world. early_: joined before a save was loaded
     float anchor_[3], target_[3]; bool trace_; Smooth smooth_;
     int step_, stepAt_; float want_, topUp_; int topAt_, upAt_, downAt_; bool turnsOk_, jumpsOk_;
     int swapStep_, swapAt_, gone_, swaps_, pairs_, spots_, tried_, toward_; int swapShot_, taken_, goShown_; LeaveTest leave_; float away_[2];
@@ -240,10 +240,10 @@ class Bridge {
             if (link_->motion.valid) want_ = wrap(link_->motion.other.a[4]);
         }
         if (trace_) traceTick(me, replica, go ? d : nullptr);
-        float trip[3]; const bool away = (mode_ == Mode::Join || mode_ == Mode::Go) && journey(me, trip);
-        const float order = mode_ >= Mode::Swap && !away && !travel_.holding() ? roster.command(started) : 0;
+        float trip[3]; const bool solo = mode_ >= Mode::Host && solo_.pending() && modded_ && canParty_, away = !solo && (mode_ == Mode::Join || mode_ == Mode::Go) && journey(me, trip);
+        const float order = mode_ >= Mode::Swap && !solo && !away && !travel_.holding() && !party_.settling() ? roster.command(started) : 0;
         if (away) { go = true; std::memcpy(d, trip, sizeof d); }
-        if (mode_ >= Mode::Host && !away) set = keep(started);
+        if (solo) { set = solo_.tick(list_, here_, roster.me(), own_.battle, seq_); go = false; } else if (mode_ >= Mode::Host && !away) set = keep(started);
         if (order != 0) { go = true; d[0] = d[2] = 0; d[1] = order; set = 0; }
         if (set != 0) { go = true; d[0] = d[2] = 0; d[1] = set; }
         havePending_ = false;
@@ -255,7 +255,7 @@ class Bridge {
         if (ready_) {
             if (!send(phase, d[0], d[1], d[2])) return;
             if (away) travel_.sent(d[1], started);
-            if (set != 0) { if (mode_ >= Mode::Host) party_.sent(set, started); else test_.sent(set, seq_); }
+            if (set != 0) { if (solo) solo_.sent(set, seq_); else if (mode_ >= Mode::Host) party_.sent(set, started); else test_.sent(set, seq_); }
             if (order != 0) {
                 roster.sent(order, started);
                 const int code = int(order - Roster::Ask); // groups of five
@@ -320,7 +320,8 @@ class Bridge {
         const bool live = link_->connected() && placed_ && !(link_->friendKnown && link_->other.away);
         const int theirs = roster.standIn(), mine = roster.me() == theirs ? Roster::Unknown : roster.me();
         party_.players(mode_ == Mode::Join ? theirs : mine, mode_ == Mode::Join ? mine : theirs);
-        const float y = party_.tick({list_, here_, roster.me(), own_.battle, modded_ && canParty_, live && roster.want() == roster.me() && !travel_.holding()}, t); // a trip that cannot start does not hold it up
+        const int want = roster.want(); const bool gone = want >= 0 && !(here_ >> want & 1); // a change to somebody who is not here waits for him, so he must not wait for it
+        const float y = party_.tick({list_, here_, roster.me(), own_.battle, modded_ && canParty_, live && (want == roster.me() || gone) && !travel_.holding()}, t); // a trip that cannot start does not hold it up
         const int c = party_.returned(t); if (c >= 0 && mode_ == Mode::Join) roster.again(c, t);
         return y;
     }
@@ -586,6 +587,7 @@ class Bridge {
 public:
     int prefer = Roster::Unknown, way = -1; // way: the only way to change character, for tests
     bool title = true; // Join was not chosen from the game's Esc menu, so there may be no save loaded yet
+    bool solo = false;                                     // TestSolo= in the ini
     bool keepParty = false;                                // KeepParty= in the ini
     void go() { asked_ = true; }                           // the player asks to be taken to the friend
     // Everything here lives in zeroed static storage, so a session starts by clearing it.
@@ -597,7 +599,7 @@ public:
         ready_ = havePending_ = wasLinked_ = wasBattle_ = placed_ = wasAway_ = false; last_ = Pose{}; beatAt_ = stalledAt_ = 0;
         seq_ = refresh_ = verified_ = commands_ = misses_ = demoStart_ = 0; stop_ = false;
         travel_ = Travel{}; asked_ = false; where_ = Where::Unknown; canGo_ = false; early_ = mode == Mode::Join && title; fresh_ = false; goLeg_ = goAt_ = goShown_ = 0; taken_ = Roster::Unknown;
-        party_ = Party{}; canParty_ = false; ending_ = false; test_ = PartyTest{}; partyAt_ = partyRuns_ = 0; list_ = here_ = 0; listAt_ = 0;
+        party_ = Party{}; canParty_ = false; ending_ = false; test_ = PartyTest{}; solo_ = SoloTest{}; if (solo) solo_.begin(); partyAt_ = partyRuns_ = 0; list_ = here_ = 0; listAt_ = 0;
         if (prefer >= 0) { if (mode == Mode::Join) party_.players(Roster::Noctis, prefer); else party_.players(prefer, prefer == Roster::Gladio ? int(Roster::Noctis) : int(Roster::Gladio)); }
         wait(State::Searching);
     }
