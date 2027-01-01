@@ -1,5 +1,5 @@
 // Unit checks, plus a movement trace that is compared with src/PartyLink.cs.
-#include "link.h"
+#include "fight.h"
 #include "memory.h"
 #include "roster.h"
 #include "party.h"
@@ -28,6 +28,102 @@ static int trace(bool place) { // stdin: now got ms seq battle peer[6] own[3] ow
         if (go) printf("%.5f %.5f %.5f %s\n", d[0], d[1], d[2], m.gait); else printf("none %s\n", m.away);
         have = go; if (go) memcpy(prior, d, 12);
     }
+}
+// The script's half of the fight, as src/Combat.ps1 does it.
+struct World {
+    float health = 0, most = 0, taken = 0, at[3]{}; int64_t ready = -1; bool dying = false; int kills = 0, made = 0; float size = 1000, regen = 0; uint8_t target = 0;
+    FightView view() const { return {health, most, taken, {at[0], at[1], at[2]}, 0, 0, target}; }
+    void run(const FightOrder& o, int64_t now, bool loads) {
+        if (health > 0) health = std::fmin(most, health + regen); // after the DLL read it, before its order runs
+        if (o.number == 1 && most == 0 && ready < 0) { ready = now + 900; std::memcpy(at, o.spot, 12); taken = 0; if (!loads) ready = -1; }
+        if (o.number == 2 && most > 0 && o.value > taken) { health -= o.value - taken; taken = o.value; if (health <= 0) { health = 0; kills++; } }
+        if (o.number == 3) health = most = 0;
+        if (o.number == 8) std::memcpy(at, o.spot, 12);
+        if (o.number == 12) target = uint8_t(o.value);
+        if (ready >= 0 && now >= ready) { ready = -1; health = most = size; made++; }
+    }
+};
+static int fights() {
+    int seed = 1; const auto dice = [&](int n) { seed = int((uint32_t(seed) * 1103515245u + 12345u) & 0x7fffffff); return (seed >> 8) % n; };
+    for (int game = 0; game < 400; game++) {
+        Fight f[2]; World w[2]; f[0].reset(true); f[1].reset(false); w[1].size = game % 5 ? 1000 : 1500; // a guest with a stronger enemy
+        Pose me[2]{}; me[1].a[0] = 3; FightMsg queue[2][8]; int64_t due[2][8]{}; int slot[2]{};
+        const int loss = dice(4) * 15, lag = 20 + dice(300); const bool heals = game % 3 == 0; if (heals && game % 2) w[0].regen = w[1].regen = 5; double hurt[2]{}; // seen in the real game
+        const bool byGuest = game % 2; int64_t now = 100000 + dice(100000);
+        FightOrder o;
+        const auto step = [&](bool hits) {
+            now += 100; me[0].ms = me[1].ms = now;
+            for (int i = 0; i < 2; i++) {
+                for (int k = 0; k < 8; k++) if (due[i][k] && due[i][k] <= now) { due[i][k] = 0; f[i].receive(queue[i][k], now); } // may arrive out of order
+                if (f[i].asked()) f[i].start(me[i], &me[1 - i]);
+                if (hits && w[i].health > 0 && dice(4) == 0) { const float d = float(std::fmin(w[i].health, 1 + dice(70))); w[i].health -= d; hurt[i] += d / w[i].size; if (w[i].health <= 0) w[i].kills++; }
+                if (heals && w[i].health > 0 && dice(40) == 0) w[i].health = std::fmin(w[i].most, w[i].health + 30);
+                if (f[i].tick(w[i].view(), nullptr, -1, &me[1 - i], now, o)) w[i].run(o, now, true); else w[i].run({}, now, true);
+                if (dice(100) >= loss) { const int k = slot[1 - i]++ % 8; queue[1 - i][k] = f[i].message(); due[1 - i][k] = now + lag; }
+            }
+        };
+        for (int i = 0; i < 20; i++) step(false);
+        CHECK(!f[byGuest].start(me[byGuest], &me[1 - byGuest]));
+        for (int i = 0; i < 120 && !(f[0].message().stage == FightMsg::Alive && f[1].message().stage == FightMsg::Alive); i++) step(false);
+        CHECK(f[0].message().stage == FightMsg::Alive && f[1].message().stage == FightMsg::Alive && w[0].made == 1 && w[1].made == 1);
+        CHECK(std::fabs(w[0].at[0] - w[1].at[0]) < 1e-3 && std::fabs(w[0].at[2] - w[1].at[2]) < 1e-3);
+        for (int i = 0; i < 15; i++) step(true);
+        for (int i = 0; i < 60; i++) step(false);
+        if (!heals && w[0].health > 0) for (int i = 0; i < 2; i++) {            // both games agree, and no damage is lost or counted twice
+            CHECK(std::fabs(w[i].health / w[i].size - (1 - hurt[0] - hurt[1])) < 0.004);
+        }
+        for (int i = 0; i < 3000 && !(w[0].health <= 0 && w[1].health <= 0); i++) step(true);
+        for (int i = 0; i < 40; i++) step(true);
+        CHECK(w[0].kills == 1 && w[1].kills == 1 && f[0].message().stage == FightMsg::Dead && f[1].message().stage == FightMsg::Dead);
+        // The next one clears the body away first. Then the guest calls it off.
+        CHECK(!f[0].start(me[0], &me[1]));
+        for (int i = 0; i < 120 && !(f[0].message().stage == FightMsg::Alive && f[1].message().stage == FightMsg::Alive); i++) step(false);
+        CHECK(w[0].made == 2 && w[1].made == 2 && w[0].health == w[0].size && w[1].health == w[1].size);
+        CHECK(!f[1].start(me[1], &me[0]));
+        for (int i = 0; i < 60; i++) step(false);
+        CHECK(f[0].message().stage == FightMsg::Ended && f[1].message().stage == FightMsg::Ended && w[0].most == 0 && w[1].most == 0);
+    }
+    // The guest's copy follows the host's, whatever its own AI does, and goes for the same person.
+    for (int game = 0; game < 40; game++) {
+        Fight f[2]; World w[2]; f[0].reset(true); f[1].reset(false); w[0].regen = w[1].regen = 5; Pose me[2]{}; me[1].a[0] = 3; me[0].ms = me[1].ms = 1000; FightOrder o; FightMsg last[2][4]{};
+        int64_t now = 1000; double sum = 0, worst = 0; int n = 0, agree = 0, orders = 0; CHECK(!f[0].start(me[0], &me[1]));
+        for (int i = 0; i < 400; i++) {
+            now += 100;
+            for (int k = 0; k < 2; k++) {
+                if (dice(10)) f[k].receive(last[1 - k][(i + 1) % 4], now);      // 300 ms late, a tenth lost
+                if (w[k].most > 0) { const double a = i * .05 * (k ? -1 : 1) + game; w[k].at[0] += float(.25 * sin(a)); w[k].at[2] += float(.25 * cos(a)); if (!k && i % 60 == 0) w[k].target = uint8_t(1 + dice(4)); if (k && dice(50) == 0) w[k].target = uint8_t(dice(5)); }
+                const bool go = f[k].tick(w[k].view(), nullptr, -1, &me[1 - k], now, o); w[k].run(go ? o : FightOrder{}, now, true); orders += k && go;
+                last[k][i % 4] = f[k].message();
+            }
+            if (i > 60) { const double d = std::hypot(w[0].at[0] - w[1].at[0], w[0].at[2] - w[1].at[2]); sum += d; worst = std::fmax(worst, d); n++; agree += w[0].target == w[1].target; }
+        }
+        if (!game || !(sum / n < 2 && worst < 4 && agree > n * 8 / 10 && orders < 300)) printf("game %d mean %.2f worst %.2f agree %d of %d, orders %d\n", game, sum / n, worst, agree, n, orders);
+        CHECK(sum / n < 2 && worst < 4 && agree > n * 8 / 10 && orders < 300);
+    }
+    { // refusals, a game that cannot load the enemy, and the companion's leash
+        Fight f; World w; FightOrder o; f.reset(true); Pose me{}, mate{}, there{}; me.ms = 1000; there.a[0] = 50;
+        CHECK(f.start(me, &there)); me.battle = true; CHECK(f.start(me, nullptr)); me.battle = false; CHECK(!f.active());
+        CHECK(!f.start(me, nullptr)); int asks = 0; int64_t now = 1000;
+        for (int i = 0; i < 600; i++, now += 100) if (f.tick(w.view(), nullptr, -1, nullptr, now, o)) { CHECK(o.number == 1); asks++; }
+        CHECK(asks == 3 && f.message().stage == FightMsg::Ended);
+        me.ms = now; CHECK(!f.start(me, nullptr)); w.health = w.most = 0;
+        CHECK(f.tick(w.view(), nullptr, -1, nullptr, now, o) && o.number == 1); w.health = w.most = 1000; f.tick(w.view(), nullptr, -1, nullptr, now += 100, o);
+        there.a[0] = 9; CHECK(!f.tick(w.view(), &mate, 1, &there, now += 200, o));   // close enough: leave it to the AI
+        there.a[0] = 12; int pulls = 0;
+        for (int i = 0; i < 40; i++) if (f.tick(w.view(), &mate, 1, &there, now += 100, o)) { CHECK(o.number == 5 && o.spotted && o.spot[0] == 12); pulls++; if (pulls == 2) mate.a[0] = o.spot[0]; }
+        CHECK(pulls == 2 && mate.a[0] == 12); // asked again after 2 s, then left to the AI
+    }
+    for (float regen : {0.f, 5.f, 60.f}) { // the friend alone beats an enemy that keeps recovering, as in the first live test
+        Fight f; World w; FightOrder o; f.reset(true); Pose me{}; me.ms = 1000; int64_t now = 1000; f.start(me, nullptr);
+        for (int i = 0; i < 20; i++, now += 100) w.run(f.tick(w.view(), nullptr, -1, nullptr, now, o) ? o : FightOrder{}, now, true);
+        w.regen = regen; FightMsg mate = f.message(); mate.dealt = 250; mate.stage = FightMsg::Alive;
+        for (int i = 0; i < 60; i++, now += 100) { f.receive(mate, now); w.run(f.tick(w.view(), nullptr, -1, nullptr, now, o) ? o : FightOrder{}, now, true); }
+        CHECK(w.health > 740 && w.health <= 750 + 2 * regen && f.message().dealt == 0);
+        mate.dealt = w.most;
+        for (int i = 0; i < 20; i++, now += 100) { f.receive(mate, now); w.run(f.tick(w.view(), nullptr, -1, nullptr, now, o) ? o : FightOrder{}, now, true); }
+        CHECK(w.kills == 1 && f.message().stage == FightMsg::Dead && f.message().dealt == 0);
+    }
+    return 0;
 }
 // Two players on a delayed, lossy link, picking at random. Each side's script takes
 // a while to change character and sometimes ignores the first way of asking.
@@ -103,7 +199,9 @@ static int rosterRules() {
     r.begin(true); r.events(true); r.script(0, 1, 15, false, t); CHECK(!r.refresh(t));                                 // Noctis in front of a wall, never changed by the mod
     r.begin(false); r.script(0, 1, 15, false, t); r.peer(true, false, -1, -1, t); CHECK(r.want() == 1);                 // joiner starts as Gladio
     r.script(1, 1, 15, false, t); CHECK(r.command(t) == Roster::Lane); r.script(1, 0, 15, false, t);
-    r.peer(true, false, -1, -1, t + 4000); CHECK(!r.can(0, why, 96, t + 4000) && r.theirs(t + 4000) == 0);               // an older host is Noctis
+    CHECK(r.theirs() == 0); r.peer(true, false, -1, -1, t + 4000); CHECK(!r.can(0, why, 96, t + 4000) && r.theirs() == 0);               // an older host is Noctis
+    r.peer(false, false, -1, -1, t + 5000); CHECK(r.theirs() == 0); r.peer(true, true, 3, 3, t + 6000); r.peer(false, true, 3, 3, t + 7000); CHECK(r.theirs() == 3); r.end(); CHECK(r.theirs() == -1); // the menu keeps him while the signal is gone
+    r.begin(false); r.script(0, 1, 15, false, t); CHECK(r.theirs() == -1);
     CHECK(character(2) == Roster::Ignis && character(3) == Roster::Prompto && character(-1) == -1);
     for (unsigned seed = 1; seed <= 3000; seed++) if (!swaps(seed)) return 1;
     return 0;
@@ -136,10 +234,11 @@ static int words() {
 }
 // When a joining player is taken to the friend, and when not.
 static int trips() {
-    float me[3] = {21930, 73, 13750}, peer[3] = {12210, 289.77f, 14667}, d[3]; int64_t t = 1000; Travel v;
+    float me[3] = {20000, 73, 13750}, peer[3] = {12210, 289.77f, 14667}, d[3]; int64_t t = 1000; Travel v;
     Travel::Seen s{me, peer, true, true, false, false, Where::Map, Where::Map};
     const auto wait = [&](int n) { for (int i = 0; i < n; i++) { t += 100; if (v.tick(s, t, d)) return true; } return false; };
     CHECK(!wait(100) && v.offered(s) && !v.pending());        // never by itself
+    CHECK(!Travel::stop(me, peer) && !Travel::stop(peer, me)); peer[0] = 9000; { const float* p = Travel::stop(me, peer); CHECK(p && p[0] < 15000); } peer[0] = 12210;
     v.ask(); s.friendBusy = true; CHECK(!wait(300) && v.note(t)); s.friendBusy = false; s.live = false; CHECK(!wait(300)); s.live = true; CHECK(wait(200));
     CHECK(d[0] == peer[0] && d[2] == peer[2] && std::fabs(d[1] - 1100000 - 290) < .2f && Travel::onMap(d[0], d[2]));
     v.sent(d[1], t); CHECK(v.going() && v.moved() && !wait(20)); std::memcpy(me, peer, 12); me[1] = 290; CHECK(!wait(300) && v.going()); // hangs in the air: no ground yet
@@ -153,6 +252,13 @@ static int trips() {
     v = Travel{}; me[0] = 21930; v.ask(); CHECK(wait(200)); const float x = d[0]; v.sent(d[1], t); CHECK(!wait(2390) && wait(60) && d[0] == x && std::fabs(d[1] - 1060000 - peer[1] - .25f) < .2f); v.sent(d[1], t); // not moved: the other way
     CHECK(!wait(990) && wait(20) && d[1] == Travel::Shown && !v.moved() && !v.pending()); v.sent(d[1], t); CHECK(wait(1) && d[1] == Travel::Allow); // never left: saving is allowed again
     v = Travel{}; me[0] = 21930; v.ask(); CHECK(wait(200)); v.sent(d[1], t); std::memcpy(me, peer, 12); me[1] = -500; for (int i = 0; i < 300; i++) { me[1] -= 3; CHECK(!wait(1)); } CHECK(!wait(2000) && wait(150) && d[1] < 1080000); // fell: the other way
+    { // a friend too far for one trip: a stop on the way, saving stays blocked, and then on to them
+        float a[3] = {12210, 289.77f, 14667}, b[3] = {23293, 30, 14301}; s.me = a; s.friend_ = b; v = Travel{}; v.ask(); CHECK(wait(200) && d[0] == 20118.16f && d[1] > 1080000); v.sent(d[1], t);
+        a[0] = d[0]; a[1] = 79.75f; a[2] = d[2]; CHECK(!wait(100)); a[1] = 79.43f; CHECK(!v.lost(t) && wait(30) && d[1] == Travel::Shown && v.pending() && !v.landed() && !v.trips()); v.sent(d[1], t); CHECK(wait(1) && d[1] == Travel::Guard);
+        while (v.guarding()) v.sent(Travel::Guard, t);
+        CHECK(!wait(700) && v.note(t) && wait(400) && d[0] == b[0] && d[1] > 1080000); v.sent(d[1], t); a[0] = b[0]; a[1] = 30.25f; a[2] = b[2]; CHECK(!wait(50)); a[1] = 30; CHECK(wait(30) && v.landed() && v.trips() == 1 && !v.pending());
+        v = Travel{}; a[0] = 21930; v.ask(); CHECK(wait(200)); v.sent(d[1], t); CHECK(!v.lost(t + 299000) && v.lost(t + 300000) && !v.lost(t + 400000)); s.me = me; s.friend_ = peer; // the script never came back
+    }
     s.able = false; v = Travel{}; v.ask(); CHECK(!wait(40) && !v.pending());
     return 0;
 }
@@ -248,7 +354,7 @@ int main(int c, char** v) {
     CHECK(!decodeInvite("LT8-10.0.0.1-AAAAAAAAAAAAAAAAAAAAAA==", ip, back));
     CHECK(!decodeInvite("LT9-10.0.0.1-AAAA", ip, back));
     CHECK(wrap(181) == -179 && wrap(-181) == 179);
-    if (rosterRules() || trips() || parties() || words() || stories() || names()) return 1;
-    puts("PASS character rules, the story's party, trips to a friend, 3000 random sessions settle, atomic inbox write, fault recovery, invites, wording, names, controller, a shared save");
+    if (fights() || rosterRules() || trips() || parties() || words() || stories() || names()) return 1;
+    puts("PASS character rules, the story's party, trips to a friend, 3000 random sessions settle, atomic inbox write, fault recovery, invites, wording, names, controller, a shared save, 400 shared fights with loss, delay and healing");
     return 0;
 }

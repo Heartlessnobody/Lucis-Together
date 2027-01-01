@@ -8,7 +8,7 @@ Tested in the real game (Steam build 6575095) with a scripted second player on t
 
 1. Close FFXV. Enable the 1.9.1 mod or mod 2.0 in Flagrum, not both. Do not run `LucisTogether.exe`.
 2. Copy `dinput8.dll` into the folder that holds `ffxv_s.exe`. If another `dinput8.dll` is already there, stop: it belongs to a different mod.
-3. Launch the game as usual, in windowed or borderless mode, and load a spare save with Noctis and Gladio. The co-op menu opens over the game. **F10** or the tray icon opens it again.
+3. Launch the game as usual, in windowed or borderless mode, and load a spare save with Noctis and Gladio. A hint at the top right names the key for the co-op menu. **F10** or the tray icon opens it.
 4. Enter your name if you like. One player chooses **Host a session**, then **Copy invite**, and sends it privately. The other copies it and chooses **Join a friend**. If Windows Firewall asks about FFXV on the host, allow it on private networks only.
 
 To remove it, close the game and delete `dinput8.dll` and the `LucisTogether*` files beside it. The file has that name because Windows looks in the game folder first when FFXV asks for DirectInput. The DLL passes the game's request on to Windows' own copy.
@@ -27,7 +27,7 @@ To remove it, close the game and delete `dinput8.dll` and the `LucisTogether*` f
 
 ## Swapping characters (mod 2.0)
 
-- The lobby's party row shows who plays whom. Choose a free character to take them, at any time outside battle. Changing character in the game's own menu works too.
+- The lobby's party row shows who plays whom. Your friend keeps their character there while the signal is gone. Choose a free character to take them, at any time outside battle. Changing character in the game's own menu works too.
 - The host starts as whoever the save has, and the joiner as Gladiolus. `Character=` in the ini picks another one.
 - Two players never keep the same character. If both want one, the joiner gives way. If you take your friend's character in the game's menu, you are switched back.
 - The companion that stands in for your friend is always the character your friend plays, so that character must be in your party too.
@@ -52,7 +52,7 @@ Three live runs on one PC, with the player's own newest save in place of the hos
 - The save file itself is never opened or decoded. Whether FFXV accepts one from another Steam account is not proven here. Players report that a [Microsoft Store save loads on Steam](https://steamcommunity.com/app/637650/discussions/0/2837788120353863549/). If it is refused, this does not work around it.
 - Steam achievements earned while playing the host's story count for the joiner. They are not part of a save.
 
-`Mode=story` tests this on one PC with the player's own newest save.
+`Mode=story` tests this on one PC with the player's own newest save. It also tries command 999928 (feature bit 4096), which asks FFXV for an ordinary save at that moment, set up as when the player goes to the training arena. The aim is that the host can share the game as it is, not as it was last saved. It has not run in the real game, so nothing else uses it yet: a save there goes to the co-op folder only.
 
 ## Inside the game's own menus (needs the co-op menu mod)
 
@@ -71,8 +71,32 @@ The desktop overlay already proved, in game, that the 1.9.1 graph's tagged vecto
 - The only thing it writes here is the inbox vector, with a 16-byte compare-and-swap that fails if the game touched the slot first. An unaligned slot falls back to check-then-write.
 - Memory the game frees mid-read is reported as a miss instead of crashing.
 - It opens no process handles, hooks no functions and patches no code.
-- F10 is a normal Windows hotkey, registered only while the game is in front. The DLL reads no other keys outside its own lobby. It reads the controller while the game is in front.
+- F10 and F9 are normal Windows hotkeys, registered only while the game is in front. The DLL reads no other keys outside its own lobby. It reads the controller while the game is in front.
 - It speaks LT19, so a DLL player and an overlay player can link. Movement and connection rules match `src/PartyLink.cs`, including the fixes from pull request 1.
+
+## Shared fight
+
+This needs the 2.0 mod on both PCs. **F9**, on either side, puts the same enemy in both games. F9 again calls it off. Both players must be linked, outside battle and within 40 units of each other.
+
+Each game runs its own copy of the enemy, so animations and hits stay local. Health is shared: each side sends the running total of damage dealt in its own game, and the enemy's health is its maximum minus both totals. A lost, repeated or late packet does no harm. The game's own AI fights for the friend's character, which is brought back in one jump when it strays more than 10 units from where the friend stands. 
+
+The guest's enemy goes for the same party member as the host's, so both walk and attack alike. When the two are more than 1 unit apart, the guest's is moved to the host's in small steps. In two linked stand-in games with enemies that behave differently they stay about half a unit apart. Attacks do not start at exactly the same moment yet. The script can read the enemy's last motion and play one by its number, and `Mode=fight` measures whether that works as a way to start them together.
+
+Three builds after that never linked in the game. `src/Combat.ps1` had reused the name `$facing` from `src/Graph.ps1`, so the movement loop wrote the companion's rotation to a node that keeps no value, and the DLL waited for it. The build now stops when that happens, the simulator rejects such a write, and the DLL logs which values change when it cannot link.
+
+The state travels in a second signed message (`LTC2`, 124 bytes, 10 per second) on the same socket and key. Players without it reject and ignore it. The script half is `src/Combat.ps1`. The rules are in `src/fight.h`.
+
+The script starts the battle by filling the encounter gauge. It also makes a battle area with a 40 unit radius around the enemy and keeps trying to add the enemy to it. The log says how that went once the enemy is gone. The game does not end a forced battle, so the DLL asks the script to end it when the enemy is gone. In battle a companion's own AI overrides small moves, which is why it is placed instead of walked. An enemy recovers health slowly by itself, so the last hit is sent with twice its maximum health.
+
+Three live tests on one PC as Noctis passed every step up to then: the enemy appears, takes hits, follows a friend's damage, joins the battle area and can be defeated, the whole party fights, a companion can be placed during battle, and battle mode ends afterwards. But the enemy only walked up to the player and never attacked.
+
+The likely reason was how it was made. The game's own scripts make fight enemies with `SequenceActionSCActorCreate`, which gives them a team and a battle role. The mod now uses that, and the plain `SequenceActionActorCreate` only if it fails.
+
+In the next live test (one PC, alpha 6 base) the enemy attacked: six hits of 56 to 63 health on Noctis. The first came late, after the DLL had pointed the enemy at the player. Moving it in small steps worked. Telling it to go for Gladiolus did not: it kept Noctis for 5 seconds. The script now lets go of the old target first, which has not run in the game yet. If the guest's enemy still keeps its own target, the steps alone keep the copies together. A tip that pauses the game also cost up to a minute, because the DLL searched all memory again. It now watches the known values and goes on when they change. That fix has now run in the game with two PCs.
+
+On two real PCs (alpha 7 base) one shared enemy worked: it appeared at the same spot within about a second, the two copies stayed 0.5 units apart in the middle and 2.8 at most, health matched, both copies went for Noctis for most of the fight, it fell on both PCs within about 2 seconds and battle mode ended on both. A paused PC falls behind until its tip or menu is closed. In the second fight one PC was paused for 40 seconds, the copies drifted 5.1 apart and its enemy stayed at full health, and the fight was called off before it could catch up. A friend's health, the attack moments and rewards are not shared, and party members nobody plays fight separately on each PC.
+
+Only the enemy that F9 creates is shared. Ordinary enemies are separate in each game. The script can list those of the current battle (`Mode=fight` logs them), and the plan is to let the host share them and have the guest's game make copies by their character numbers. Scripted bosses need both games at the same point of the story.
 
 ## Routes compared
 
@@ -89,10 +113,12 @@ Loading as `dinput8.dll` follows FFXV Native Environment Editor, which documents
 
 Mod 2.0 has four ways to change character. The DLL tries them in this order and moves on if the game ignores a change or puts the old character back. The log names the way of every change.
 
-1. **Party change.** A new party with the character in the first place, then `ChangePlayer`. FFXV's multiplayer mode plays Gladiolus this way (`level/dlc/multi/template/change_player_character`), but with him alone. The mod names all four, so it needs all four present, or the DLL goes straight to the direct change. In a live test Ignis and Gladiolus took 0.3 s and stayed, and Gladiolus walked out of Hammerhead and fought with his own greatsword, with all four still in the party. He did not visibly jump. It changes the party itself, so use a spare save and do not save. Changing back to Noctis this way, the end of a battle, and hosting or joining with it have not run in the real game yet.
+1. **Party change.** A new party with the character in the first place, then `ChangePlayer`. FFXV's multiplayer mode plays Gladiolus this way (`level/dlc/multi/template/change_player_character`), but with him alone. The mod names all four, so it needs all four present, or the DLL goes straight to the direct change. In a live test Ignis and Gladiolus took 0.3 s and stayed, and Gladiolus walked out of Hammerhead and fought with his own greatsword, with all four still in the party. He did not visibly jump. In the check of alpha 6 it also worked while hosting (Ignis and back to Noctis, who jumped afterwards) and joining (Gladiolus, from inside Hammerhead to about 250 units out, still controlled after a fight). It changes the party itself, so use a spare save and do not save.
 2. **Direct change.** Only hands over control, as 1.9.1 does. It took 0.2 s and stayed in every live test, but this character cannot jump or attack, and stopped answering outside Hammerhead when changed inside it. If a direction is held for 1.5 seconds and the character does not move, the DLL takes the same character again.
 3. **Game switch.** The script event `WS_BUDDY_CHANGE_PLAYER`, which one of the game's quests uses. The game accepts it and puts Noctis back 1.4 s later, even with the game's own player changes locked. Seen twice.
 4. **Full change.** The direct change, then the same event. It did nothing in the same two tests.
+
+The mod leaves the game's own on/off setting for character changes alone. FFXV's story scripts turn it off for parts of most chapters. Alpha 6 and earlier turned it on whenever the player went back to Noctis, and off for everyone else, which did not stop the game switch from being undone.
 
 If the game undoes three changes in a row, the DLL gives up and says so. `Way=` in the settings (or `LiveTest.ps1 -Way party`) allows only one way, for tests.
 
@@ -108,14 +134,15 @@ A companion that is stuck for two seconds, or more than 12 units behind, is plac
 
 The joining player can choose **Join a friend** at the game's main menu, before any save is loaded. Both games then already see each other. After the joining player loads any save made in the open world (Leide, Duscae or Cleigne), they are taken to the host and become Gladiolus there. Later the co-op menu offers **Go to your friend** whenever the two are more than 100 units apart.
 
-- **How.** Inbox commands above 1040000 carry an absolute position. The script blocks saving, goes dark and runs `SequenceActionSetAreaReStart`, set up as in FFXV's own "return to the dungeon entrance". FFXV loads the area anew around the player and holds them until there is ground. The player is put 0.25 units too high, so the DLL knows that there is ground when they drop. Only then is the trip done, and command 999927 shows the game again. The DLL waits up to four minutes. In two live runs the first trip had ground after 16 seconds. The second was still loading after 32, and a third one started on top of it never came back in about 3 minutes, so no trip starts before the last one is over.
+- **How.** Inbox commands above 1040000 carry an absolute position. The script blocks saving, goes dark and runs `SequenceActionSetAreaReStart`, set up as in FFXV's own "return to the dungeon entrance". FFXV loads the area anew around the player and holds them until there is ground. The player is put 0.25 units too high, so the DLL knows that there is ground when they drop. Only then is the trip done, and command 999927 shows the game again. The DLL waits up to four minutes. In live runs, trips of 1622 and 7952 units had ground after 24 and 37 seconds. One of about 11085 units never finished, in three runs out of three: FFXV loaded its scripts anew and the loading screen stayed for up to nine minutes.
+- **Far away.** So a trip is never longer than 8000 units if it can be helped. For a friend farther away the DLL first takes the player to one of eight places on the way, to which FFXV itself returns the party, and goes on from there about a minute and a half later. This has passed only the tests here. That the distance is the cause is a guess that fits every run so far. If FFXV is still loading after five minutes, the log says so.
 - **Second way.** If that fails, a position between 1060000 and 1080000 has the script move the player itself, as FFXV does on the way back to a distant Regalia: `SequenceActionActorSetTransform`, then `SequenceActionWaitTerrainLoading`. It then looks for ground every 3 seconds, with the player's gravity off until the end. In a live run without that, the player fell through the world at a dungeon's entrance, before and after the wait. The script shows the game again after 90 seconds in any case.
 - **Story progress stays with each player.** The joining player sees the host's place with their own quests, story characters and time of day. FFXV has no way to load another player's story state.
 - **Saves.** Before the trip the script blocks saving with the game's own `SequenceActionForbidAutoSave`, and the DLL repeats that after the trip (999925 blocks, 999926 allows). Saving is allowed again only if the player never left. The player should restart FFXV before playing alone. Loading a save makes FFXV write autosaves by itself, before the trip, as always. A backup is still needed.
 - **Refused.** The trip waits while either player is in battle or the character is changing. It is not made if either is outside the main map, such as Altissia or a story chapter's own area. The script says which with feature bit 256, and a third small signed message (`LTW1`, 74 bytes, about once a second) tells the friend. Alpha 5 ignores that message. An alpha 5 host cannot say it, so then only the position is checked.
 - A save is still needed. FFXV's title screen loads saves through its own list, and no script was found that loads one without it.
 
-This follows the game's own scripts and passes the tests here, but **it has not run in the real game yet**. `Mode=go` checks it on one PC.
+This follows the game's own scripts and passes the tests here, and trips of up to 7952 units work in the real game. `Mode=go` checks it on one PC. Not run yet: a trip with a stop, and two PCs.
 
 ## Keeping both players in the story
 
@@ -139,7 +166,7 @@ Normal play needs no settings. For tests, put `LucisTogether.ini` beside the DLL
 
 ```ini
 [LucisTogether]
-Mode=lobby            ; lobby (default), probe, demo, moves, roam, swap, leave, go, party, smooth, all, short, host, join or off
+Mode=lobby            ; lobby (default), probe, demo, moves, roam, swap, fight, leave, go, party, smooth, all, short, host, join or off
 Address=192.168.1.20  ; host mode only: this PC's private address
 Invite=               ; join mode: the host's LT9 code
 SecondCopy=0          ; 1 allows two games on one PC and offers 127.0.0.1
@@ -159,6 +186,7 @@ Trace=0               ; 1 logs every update, with the way the companion faces if
 - `probe` makes 100 round trips with no movement and no network.
 - `demo` walks Gladio around a small circle for a minute, with no network.
 - `moves` makes Gladio turn, walk and jump, then logs the result of each step. It needs no network and no second player.
+- `fight` creates one enemy, acts as a second player who hits it, and logs a PASS or FAIL for each step. Stand on open ground away from an outpost and press F9 to start. `FightDelay=5` starts it by itself after 5 seconds instead. Fight normally when the log asks, and let it hit you when nobody was hurt yet. It needs the 2.0 mod, but no second player. `Character=Gladiolus` runs it as Gladiolus.
 - `roam` leads Gladio away from Noctis, up to 800 units, and logs what the game does with him. It needs the 2.0 mod, takes up to five minutes, and needs no second player.
 - `swap` needs mod 2.0. It plays each party member in turn and walks the other three a few steps with each. No network or second player.
 - `leave` checks that a changed character still answers the keys outside an outpost. Each time you load a save, it becomes Gladiolus in the next way: the game's switch, the full change, and the direct change. Hold W and walk out. It logs where he stops or that he got 120 units away. With the 1.9.1 mod it checks that mod's join instead.

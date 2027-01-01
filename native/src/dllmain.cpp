@@ -79,15 +79,16 @@ void storyTest(int what) {
     log("STORY: playing from the co-op folder, try %d. Choose Load: %s", what, what == Story::Whole ? "copies of all your own saves should be there. Load the newest" : "only one save should be there. Load it");
     if (Story::cloud() == 1) { log("STOP: Steam Cloud is on"); return; }
     bridge.start(Mode::Probe, nullptr, trace); if (HANDLE t = CreateThread(nullptr, 0, bridgeThread, nullptr, 0, nullptr)) CloseHandle(t);
-    uint64_t since = 0;
+    uint64_t since = 0; bool told = false;
     for (int i = 0; ; i++) {
         Sleep(1000); const bool bad = story.changed(int64_t(GetTickCount64()));
         if (i % 10 == 9) log("STORY: %d files in the co-op folder were written since the start", story.touched());
         if (bad) { log("STORY DONE: FAIL, your own files changed"); return; }
         // A save that only loads writes nothing, so the verdict waits for the tester to save.
         const bool loaded = bridge.passed() && story.same() >= 0, wrote = story.touched() > 0;
-        if (loaded && !since) { since = GetTickCount64(); if (!wrote) log("STORY: the save loaded. Now save the game in an empty row, which writes to the co-op folder only"); }
-        if (loaded && (wrote || GetTickCount64() - since > 600000)) { Sleep(15000); const bool late = story.changed(int64_t(GetTickCount64())); log("STORY DONE: %s, a save loaded and FFXV wrote %d files in the co-op folder. %d own files, here and in Steam's copy, were locked. Own saves by content against just before the restart: %s", late ? "FAIL" : !story.touched() ? "UNCLEAR" : "PASS", story.touched(), story.held(), late ? "CHANGED" : "no difference. No file added"); return; }
+        if (loaded && !since) { since = GetTickCount64(); if (!wrote) { bridge.save(); log("STORY: the save loaded. The mod now asks FFXV to save by itself. Wait"); } }
+        if (loaded && !wrote && !told && GetTickCount64() - since > 60000) { told = true; log("STORY: FFXV did not save by itself. Save the game in an empty row, which writes to the co-op folder only"); }
+        if (loaded && (wrote || GetTickCount64() - since > 600000)) { Sleep(15000); const bool late = story.changed(int64_t(GetTickCount64())); log("STORY DONE: %s, a save loaded (%s) and FFXV wrote %d files in the co-op folder. %d own files, here and in Steam's copy, were locked. Own saves by content against just before the restart: %s", late ? "FAIL" : !story.touched() ? "UNCLEAR" : "PASS", told ? "saved by hand" : "saved by the mod", story.touched(), story.held(), late ? "CHANGED" : "no difference. No file added"); return; }
     }
 }
 
@@ -102,7 +103,7 @@ DWORD WINAPI work(void*) {
     besidePath(L"LucisTogether.log", path); besidePath(L"LucisTogether-previous.log", old);
     MoveFileExW(path, old, MOVEFILE_REPLACE_EXISTING);
     logFile = _wfopen(path, L"w");
-    log("Lucis Together native 2.0-alpha10-party, protocol LT19, mode %s", mode);
+    log("Lucis Together native 2.0-alpha11-party, protocol LT19, mode %s", mode);
     if (story.on()) { log("STORY: %d own files are locked", story.held()); if (HANDLE t = CreateThread(nullptr, 0, [](void*) -> DWORD { story.compare(); return 0; }, nullptr, 0, nullptr)) CloseHandle(t); }
     const char* problem = "";
     char who[16]; iniText(ini, L"Character", who, sizeof who);
@@ -134,10 +135,11 @@ DWORD WINAPI work(void*) {
     if (!_stricmp(mode, "story")) { char w[8]; iniText(ini, L"Try", w, sizeof w); const int n = atoi(w); storyTest(n >= Story::Shared && n <= Story::Bare ? n : int(Story::Shared)); return 0; }
     if (!_stricmp(mode, "all")) { bridge.startAll(); bridge.run(); return 0; }
     if (!_stricmp(mode, "short")) { bridge.startShort(); bridge.run(); return 0; }
-    const struct { const char* name; Mode mode; } alone[] = {{"probe", Mode::Probe}, {"demo", Mode::Demo}, {"moves", Mode::Moves}, {"roam", Mode::Roam}, {"swap", Mode::Swap}, {"smooth", Mode::Smooth}, {"leave", Mode::Leave}, {"go", Mode::Go}, {"party", Mode::Party}};
+    bridge.prefer = prefer; bridge.fightDelay = int(GetPrivateProfileIntW(L"LucisTogether", L"FightDelay", 0, ini));
+    const struct { const char* name; Mode mode; } alone[] = {{"probe", Mode::Probe}, {"demo", Mode::Demo}, {"moves", Mode::Moves}, {"roam", Mode::Roam}, {"swap", Mode::Swap}, {"fight", Mode::Fight}, {"smooth", Mode::Smooth}, {"leave", Mode::Leave}, {"go", Mode::Go}, {"party", Mode::Party}};
     for (const auto& a : alone) if (!_stricmp(mode, a.name)) { bridge.start(a.mode, nullptr, trace); bridge.run(); return 0; }
     const bool join = !_stricmp(mode, "join");
-    if (!join && _stricmp(mode, "host")) { log("STOP: Mode must be lobby, probe, demo, moves, roam, swap, leave, go, story, party, smooth, all, short, host, join or off"); return 0; }
+    if (!join && _stricmp(mode, "host")) { log("STOP: Mode must be lobby, probe, demo, moves, roam, swap, fight, leave, go, story, party, smooth, all, short, host, join or off"); return 0; }
     uint32_t ip = 0; uint8_t key[16];
     if (!decodeInvite(invite, ip, key)) {
         in_addr a{};
@@ -177,6 +179,7 @@ extern "C" HRESULT WINAPI DirectInput8Create(HINSTANCE instance, DWORD version, 
     return realCreate ? realCreate(instance, version, id, out, outer) : E_FAIL;
 }
 
+void lt::pressFight() { if (session) bridge.fightPressed(); }
 // Both run on the lobby's thread.
 bool lt::beginSession(bool join, const char* invite, const char* name, char* error, int size) {
     uint32_t ip; uint8_t key[16];

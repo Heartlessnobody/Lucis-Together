@@ -1,10 +1,11 @@
 # Installs or removes the native test DLL and reads its result. It never starts,
 # stops or controls the game, and never replaces a dinput8.dll it did not install.
-#   ./LiveTest.ps1 -GameDir <folder with ffxv_s.exe> -Mode probe     install (or demo, moves, roam, swap, leave, go, story, party, smooth, all, short, lobby)
+#   ./LiveTest.ps1 -GameDir <folder with ffxv_s.exe> -Mode probe     install (or demo, moves, roam, swap, fight, leave, go, story, party, smooth, all, short, lobby)
 #   ./LiveTest.ps1 -GameDir <folder> -Wait 300                       wait for a result
 #   ./LiveTest.ps1 -GameDir <folder> -Remove                         undo
 # While it waits, it saves a picture of the game window at each SHOT mark in the log.
 # At each FILM mark it saves twelve pictures from about a second as one sheet.
+# -Character plays that party member in the fight check.
 # -Way uses only that way to change character.
 # -Trace logs every update, with the companion's facing if it can be read.
 # -Try 2 or 3, with -Mode story: another content of the co-op folder, see STORY-TEST.md.
@@ -12,7 +13,7 @@
 # -Mode join or host with -Invite plays with that invite without the menu, for a scripted player on the same PC.
 # -EndAfter leaves the session that many seconds after a save has loaded.
 # -Loopback adds 127.0.0.1 to the lobby, for a scripted player on the same PC.
-param([Parameter(Mandatory)][string]$GameDir,[ValidateSet('probe','demo','moves','roam','swap','leave','go','story','party','smooth','all','short','lobby','join','host')][string]$Mode,[int]$Wait,[switch]$Remove,[switch]$Loopback,[switch]$Trace,[switch]$Solo,[string]$Invite,[int]$EndAfter,[ValidateSet(1,2,3)][int]$Try=1,[ValidateSet('switch','full','direct','party')][string]$Way)
+param([Parameter(Mandatory)][string]$GameDir,[ValidateSet('probe','demo','moves','roam','swap','fight','leave','go','story','party','smooth','all','short','lobby','join','host')][string]$Mode,[int]$Wait,[ValidateSet('Noctis','Gladiolus','Prompto','Ignis')][string]$Character,[switch]$Remove,[switch]$Loopback,[switch]$Trace,[switch]$Solo,[string]$Invite,[int]$EndAfter,[ValidateSet(1,2,3)][int]$Try=1,[ValidateSet('switch','full','direct','party')][string]$Way)
 $ErrorActionPreference='Stop'
 $game=Join-Path $GameDir 'ffxv_s.exe'
 if(!(Test-Path -LiteralPath $game)){throw "ffxv_s.exe is not in $GameDir"}
@@ -53,7 +54,7 @@ if($Mode -or $Remove){
     $own=@(Get-OwnFile);$own|Export-Csv -LiteralPath $list -NoTypeInformation -Encoding UTF8;"Noted the content of $($own.Count) of your own files."
   }
   Copy-Item -LiteralPath $source -Destination $dll
-  Set-Content -LiteralPath $ini -Value "[LucisTogether]`r`nMode=$Mode$(if($Loopback){"`r`nSecondCopy=1"})$(if($Trace){"`r`nTrace=1"})$(if($Solo){"`r`nKeepParty=1`r`nTestSolo=1"})$(if($Invite){"`r`nInvite=$Invite`r`nSecondCopy=1"})$(if($EndAfter){"`r`nEndAfter=$EndAfter"})$(if($Way){"`r`nWay=$Way"})$(if($Mode -eq 'story'){"`r`nTry=$Try"})" -Encoding Ascii
+  Set-Content -LiteralPath $ini -Value "[LucisTogether]`r`nMode=$Mode$(if($Character){"`r`nCharacter=$Character"})$(if($Loopback){"`r`nSecondCopy=1"})$(if($Trace){"`r`nTrace=1"})$(if($Solo){"`r`nKeepParty=1`r`nTestSolo=1"})$(if($Invite){"`r`nInvite=$Invite`r`nSecondCopy=1"})$(if($EndAfter){"`r`nEndAfter=$EndAfter"})$(if($Way){"`r`nWay=$Way"})$(if($Mode -eq 'story'){"`r`nTry=$Try"})" -Encoding Ascii
   "Installed in $Mode mode. Launch with the usual shortcut, load the spare save and stay in the game window."
 }
 if($Wait){
@@ -94,7 +95,7 @@ if($Wait){
       $text=Get-Content -LiteralPath $log -Raw
       foreach($m in [regex]::Matches("$text",'FILM (\S+)')){$n=$m.Groups[1].Value;if(!$taken[$n]){$taken[$n]=1;Save-Film $n}}
       foreach($m in [regex]::Matches("$text",'SHOT (\S+)')){$n=$m.Groups[1].Value;if(!$taken[$n]){$taken[$n]=1;Save-Shot $n}}
-      $end=if($text -match 'mode all'){'ALL DONE|STOP:'}elseif($text -match 'mode short'){'SHORT DONE|STOP:'}elseif($text -match 'mode story'){'STORY DONE|STOP:'}else{'PROBE PASS|DEMO DONE|MOVES DONE|ROAM DONE|SWAPS DONE|LEAVE DONE|GO DONE|STORY DONE|PARTY DONE|SMOOTH DONE|STOP:'}
+      $end=if($text -match 'mode all'){'ALL DONE|STOP:'}elseif($text -match 'mode short'){'SHORT DONE|STOP:'}elseif($text -match 'mode story'){'STORY DONE|STOP:'}else{'PROBE PASS|DEMO DONE|MOVES DONE|ROAM DONE|SWAPS DONE|FIGHT DONE|LEAVE DONE|GO DONE|STORY DONE|PARTY DONE|SMOOTH DONE|STOP:'}
       if($text -match $end){
         # Modes go and party: saving is off from the first trip or party change on, so no save file may be newer.
         if($text -match 'mode (go|party)' -and $text -match '(?m)^(\d\d:\d\d:\d\d)\S* (TRAVEL: going|PARTY 0)'){

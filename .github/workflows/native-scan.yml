@@ -49,7 +49,7 @@ jobs:
         run: |
           New-Item -ItemType Directory shots | Out-Null
           foreach($h in 720,1080){New-Item -ItemType Directory "shots/$h" | Out-Null;$p=Start-Process native/preview.exe "- $PWD\shots\$h $h" -PassThru -NoNewWindow;if(!$p.WaitForExit(60000)){$p.Kill()}}
-          $n=(Get-ChildItem shots -Recurse -Filter *.png).Count;if($n -ne 36){throw "Expected 36 pictures, got $n."}
+          $n=(Get-ChildItem shots -Recurse -Filter *.png).Count;if($n -ne 38){throw "Expected 38 pictures, got $n."}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
