@@ -5,18 +5,19 @@
 
 namespace lt {
 // Numbers from src/enemies.csv. `away`: how far from the player it is made, more for the big ones.
-struct DebugKind { const char* name; float character, away; };
+// tried: 0 never, 1 works in the real game, 2 works and is far too strong for a new party.
+struct DebugKind { const char* name; float character, away; int tried = 0; };
 constexpr DebugKind debugKinds[] = {
-    {"Sabertusk", 50925, 8}, {"Small Garula", 50474, 8}, {"Garula", 45865, 10}, {"Sword trooper", 149417, 8}, {"Rifle trooper", 255796, 10}, {"Magitek armour", 153144, 15},
-    {"Anak", 130655, 10}, {"Dualhorn", 50602, 14}, {"Mesmenir", 60512, 10}, {"Killer bee", 62779, 8}, {"Cockatrice", 154884, 10}, {"Sahagin", 62777, 10}, {"Gigantoad", 154883, 10},
-    {"Griffon", 62781, 16}, {"Malboro", 85351, 16}, {"Behemoth", 59967, 18}, {"Cactuar", 316266, 8}, {"Goblin", 45965, 8}, {"Hobgoblin", 152689, 8}, {"Imp", 152690, 8}, {"Skeleton", 101126, 8},
-    {"Flan", 153233, 8}, {"Reaper", 99445, 9}, {"Necromancer", 99227, 9}, {"Arachne", 310898, 12}, {"Iron Giant", 62789, 14}};
+    {"Sabertusk", 50925, 8, 1}, {"Small Garula", 50474, 8, 1}, {"Garula", 45865, 10}, {"Magitek Swordsman", 149417, 8, 1}, {"Rifle trooper", 255796, 10}, {"Magitek armour", 153144, 15},
+    {"Anak Stag", 130655, 10, 2}, {"Dualhorn", 50602, 14}, {"Mesmenir", 60512, 10}, {"Killer bee", 62779, 8}, {"Cockatrice", 154884, 10}, {"Sahagin", 62777, 10}, {"Gigantoad", 154883, 10},
+    {"Griffon", 62781, 16}, {"Malboro", 85351, 16}, {"Behemoth", 59967, 18, 2}, {"Gigantuar", 316266, 12, 2}, {"Goblin", 45965, 8, 1}, {"Hobgoblin", 152689, 8}, {"Imp", 152690, 8}, {"Skeleton", 101126, 8},
+    {"Flan", 153233, 8, 2}, {"Reaper", 99445, 9}, {"Necromancer", 99227, 9}, {"Arachne", 310898, 12}, {"Iron Giant", 62789, 14, 2}};
 constexpr int DebugKinds = int(sizeof debugKinds / sizeof *debugKinds);
 inline const char* debugName(float character) { for (const DebugKind& k : debugKinds) if (k.character == character) return k.name; return nullptr; }
 
 enum class DebugDo { None, Spawn, Beat, Clear, Calm };
 struct DebugFoe { float character, health, most, away; };
-struct DebugView { bool ready, battle; int count; DebugFoe foe[Places]; char note[96]; };
+struct DebugView { bool ready, paused, battle; int count; DebugFoe foe[Places]; char note[96]; };
 
 class Debug {
     SRWLOCK lock_ = SRWLOCK_INIT; DebugView view_{}; int64_t seen_ = 0;
@@ -28,7 +29,7 @@ public:
     void reset() { AcquireSRWLockExclusive(&lock_); view_ = DebugView{}; seen_ = 0; ReleaseSRWLockExclusive(&lock_); want_ = queue_ = 0; place_ = -1; turn_ = 0; until_ = gaveAt_ = 0; quiet = false; calm = 0; }
     // From the window thread.
     void ask(DebugDo d, int kind) { if (d == DebugDo::Spawn) { if (queue_ && kind != kind_) return; kind_ = kind; if (queue_ < Places) queue_++; } else { queue_ = 0; want_ = int(d); } }
-    DebugView get(int64_t t) { AcquireSRWLockShared(&lock_); DebugView v = view_; v.ready = seen_ && t - seen_ < 1500; ReleaseSRWLockShared(&lock_); return v; }
+    DebugView get(int64_t t) { AcquireSRWLockShared(&lock_); DebugView v = view_; v.ready = seen_ && t - seen_ < 1500; v.paused = seen_ && !v.ready; ReleaseSRWLockShared(&lock_); return v; }
     void refuse(const char* why) { if (want_.exchange(0) | queue_.exchange(0)) note("%s", why); }
     // One script update. Fills in orders for the places, and returns true when an enemy has to be made.
     bool tick(const HerdView v[], const Pose& me, int answer, int64_t t, HerdOrder out[], HerdMake& m) {

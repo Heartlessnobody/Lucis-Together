@@ -101,8 +101,8 @@ class Lobby {
         case InviteE: return "Type or paste your friend's invite here, if you can't copy it.";
         case NameE: return "Choose the name your friend sees.";
         case DebugB: return "Tools for testing: spawn enemies, beat or remove them.";
-        case KindB: return "Choose what to spawn, with left and right. Most have not been tried yet, so one may not appear or may crash the game.";
-        case SpawnB: return "Make one in front of you. Up to eight at a time. Your friend's game makes the same one.";
+        case KindB: { const int k = debugKinds[kind_].tried; return k == 2 ? "Works, but it is far too strong for a low level party." : k ? "Works. Change it with left and right." : "Nobody has tried this one yet. It may not appear, or may crash the game."; }
+        case SpawnB: return "Make one where your character faces, which can be behind the camera. Up to eight at a time. Your friend's game makes the same one.";
         case BeatB: return "Every enemy in this battle and every spawned one loses all its health.";
         case ClearB: return "They vanish without being beaten, and the battle ends.";
         case CalmB: return "Leave battle mode, also when it got stuck.";
@@ -136,7 +136,7 @@ class Lobby {
     }
     void paintDebug(float y) {
         const DebugView v = lt::debug.get(now()); char t[120];
-        const char* why = started_ && join_ ? "Only the host can use these. The host's game decides." : !v.ready ? "Load a save with this version of the mod first. If you did, wait a few seconds." : v.note[0] ? v.note : "Ready.";
+        const char* why = started_ && join_ ? "Only the host can use these. The host's game decides." : v.paused ? "The game is standing still. Close the tip or menu that is open in it." : !v.ready ? "Load a save with this version of the mod first. If you did, wait a few seconds." : v.note[0] ? v.note : "Ready.";
         ui_.text(why, RowX + 2, y, RowW, ui::Menu, 13, v.ready ? ui::Soft : ui::Amber, ui::Left, true, 40); y += 42;
         if (!v.ready) return;
         snprintf(t, sizeof t, "Enemies: %d, %s", v.count, v.battle ? "in battle" : "no battle"); ui_.panel(RowX, y, RowW, 42 + 17.f * float(v.count), t); y += 44;
@@ -190,7 +190,7 @@ class Lobby {
         char k[512]; snprintf(k, sizeof k, "%d|%d|%d|%s|%d|%d|%d|%d|%d|%d|%d|%d|%s|%d|%d|%d|%d|%d|", focus_, started_, address_, box_, int(view_.state), int(view_.metres), int(view_.climb), int(view_.bearing / 4), signalBars(view_), view_.live + 2 * view_.placed,
             now() - copiedAt_ < 4000, writing() ? int(now() / 500 % 2) : 2, view_.friendName, myCharacter(), friendCharacter(), pad_.present(), gladio_, started_ ? int((now() - startedAt_) / 1000) : 0);
         std::string more;
-        if (debug_) { const DebugView v = lt::debug.get(now()); more = std::to_string(kind_) + (v.ready ? "r" : "-") + (v.battle ? "b" : "-") + v.note; for (int i = 0; i < v.count; i++) more += "|" + std::to_string(int(v.foe[i].character)) + "," + std::to_string(int(v.foe[i].health)) + "," + std::to_string(int(v.foe[i].away + .5f)); }
+        if (debug_) { const DebugView v = lt::debug.get(now()); more = std::to_string(kind_) + (v.ready ? "r" : v.paused ? "p" : "-") + (v.battle ? "b" : "-") + v.note; for (int i = 0; i < v.count; i++) more += "|" + std::to_string(int(v.foe[i].character)) + "," + std::to_string(int(v.foe[i].health)) + "," + std::to_string(int(v.foe[i].away + .5f)); }
         return more + k + textOf(name_) + "|" + textOf(invite_) + advice(view_, waited());
     }
     void paint(Gdiplus::Graphics& g) {
