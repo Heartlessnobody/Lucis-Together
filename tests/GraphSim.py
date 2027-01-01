@@ -265,7 +265,7 @@ class Sim:
         if spot: self.send(*spot, tag=SPOT)
         self.send(x, number, tag=COMMAND); self.run(.21); return [a for a in self.since(t) if a[0] != 'free']
     def status(self):
-        phase, (features, party, who), _ = self.tagged(STATUS); assert features == 4287
+        phase, (features, party, who), _ = self.tagged(STATUS); assert features == 12479
         for tag in (POS, OWN, ROT, FACING, ECHO, INBOX): assert self.tagged(tag)[0] == phase, 'vectors out of step'
         who = int(who); played = [k for k in range(4) if who >> k & 1]
         return [k for k in range(4) if int(party) >> k & 1], played[0] if played else None, (who >> 4) - 1
@@ -358,11 +358,14 @@ def members(path):
     s.send(0, 999933); s.step(); assert not s.held; s.run(1); assert s.status()[:2] == ([0, 1, 2, 3], 3); order(s, (0, .3, 7, 0), (3, .3, 7, 0)); assert s.held == {0}
     s.send(0, 999905 + 0); order(s); s.run(1); assert s.status()[1] == 0 and not s.held
     print('PASS members: a new companion stays held, and everyone is let go before a character change')
-    s = Sim(path); s.run(5.05); order(s, *both); s.battle = True; assert not order(s, *both, (1, 0, 7, 0)) and not s.held; s.battle = False
+    s = Sim(path); s.run(5.05); order(s, *both); s.battle = True; t = s.now
+    for _ in range(3): order(s, *both)
+    assert s.held == {2, 3} and not [x for x in s.since(t) if x[0] == 'free'], 'a battle let the members go'
+    s.step(); assert not s.held, 'kept in battle without orders'; s.battle = False
     s.pending = True; assert not order(s, *both); s.pending = False; order(s, *both); assert s.held == {2, 3}; del s.party[2]; s.held.discard(2); order(s, *both); assert s.held == {3}; s.party[2] = [1., 2., 3.]
     order(s, *both); assert s.held == {2, 3}; s.step(); assert not s.held; order(s, *both); assert s.held == {2, 3} # one idle update, then held again
     player, s.player = s.player, None; s.run(3); assert not s.held; s.player = player; s.run(2.2); assert reads(s)[0][3] == tuple(s.party[3]) and order(s, *both) and s.held == {2, 3}
-    print('PASS members: no orders in battle, during a change or for someone missing, and all of it recovers')
+    print('PASS members: held through a battle while orders come, no orders during a change or for someone missing, and all of it recovers')
 
 def main(path):
     s = Sim(path); s.run(5.05)
@@ -399,8 +402,9 @@ def main(path):
         s = Sim(path); s.run(5.05); s.send(0, 999910 + lane); s.step(); t = s.now
         s.send(21930.5, 1020000 + 73.0625, -13750.25); s.step()
         assert [x for x in s.since(t) if x[0] not in ('free', 'hold')] == [('place', lane, (21930.5, 73.0625, -13750.25))] and s.held == {lane}
-        s.battle = True; s.send(1, 1020073); s.step(); assert s.party[lane][0] == 21930.5; s.battle = False
-    print('PASS the place command moves only the chosen companion, to the exact spot, and never in battle')
+        s.battle = True; t = s.now; s.send(1, 1020073); s.step(); assert s.party[lane][0] == 1 and s.held == {lane} and not [x for x in s.since(t) if x[0] == 'free'], 'a battle let him go'
+        s.step(); assert not s.held, 'kept in battle without orders'; s.battle = False
+    print('PASS the place command moves only the chosen companion, to the exact spot, also in battle, and keeps him held there')
     # Changing lane or player while the companion is held.
     s = Sim(path); s.run(5.05); s.send(.3, 7); s.step(); assert s.held == {1}
     s.send(0, 999912); s.step(); assert not s.held; s.step(); assert s.status()[2] == 2
@@ -426,11 +430,11 @@ def main(path):
     assert not [x for x in s.since(t) if x[0] != 'free']; print('PASS the party change keeps all four, and never runs in battle or without a full party')
     # Refusals.
     s = Sim(path); s.run(5.05); s.battle = True; s.run(.2); assert s.tagged(OWN)[2]
-    for y in (999901, 999906, 7): s.send(.1, y); s.step()
+    for y in (999901, 999906): s.send(.1, y); s.step()
     assert not [x for x in s.log if x[1] != 'free']; s.battle = False; s.run(.2)
     s.send(0, 999901); s.step(); s.send(0, 999902); s.step(); s.send(0, 999907); s.step(); assert len([x for x in s.log if x[1] != 'free']) == 1; s.run(2)
     s.send(0, 999901); s.step(); assert len([x for x in s.log if x[1] != 'free']) == 1
-    print('PASS no change or movement in battle, during another change, or to the same character')
+    print('PASS no change of character in battle, during another change, or to the same character')
     # Missing people.
     s = Sim(path); s.run(5.05); s.send(.3, 7); s.step(); del s.party[1]; s.run(.2); assert s.status() == ([0, 2, 3], 0, 1)
     s.send(.3, 7); s.step(); s.send(0, 999901); s.step(); s.send(0, 999906); s.step(); assert not [x for x in s.log if x[0] > 5.3 and x[1] != 'free']

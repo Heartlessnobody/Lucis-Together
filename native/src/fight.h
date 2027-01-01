@@ -144,27 +144,4 @@ public:
         return false;
     }
 };
-
-// A battle of this game's own, with its own enemies. The game calls the whole party to the player, also
-// the friend's character, who may be far away and not fighting at all. His AI cannot be held during a
-// battle, so put him back where the friend is, with the same order as in a shared fight.
-class Battle {
-    static constexpr float Near = 40, Home = 25;
-    int64_t next_{}; int pulled_{};
-public:
-    int moves{};
-    bool tick(const Pose& me, const Pose& companion, const Pose& friend_, int character, float reach, int64_t now, FightOrder& out) {
-        if (!me.battle) { *this = Battle{}; return false; }
-        const auto flat = [](const Pose& a, const Pose& b) { const float x = a.a[0] - b.a[0], z = a.a[2] - b.a[2]; return std::sqrt(x * x + z * z); };
-        const float apart = flat(me, friend_); const bool far_ = apart > Near;
-        if (character < 0 || character > 3 || apart > reach || now < next_) return false;
-        const bool fell = std::fabs(companion.a[1] - friend_.a[1]) > 12;
-        if (flat(companion, friend_) <= (far_ ? 5 : 10) && !fell) return false; // near the player his AI may fight beside them
-        next_ = now + (far_ ? 300 : 2000);
-        // If the game keeps calling him back, or there is no ground, do not go on flashing him to and fro.
-        if (moves && far_ && (fell || flat(companion, me) < Home) && ++pulled_ >= 12) { pulled_ = 0; next_ = now + 10000; return false; }
-        moves++; out = FightOrder{}; out.number = 4 + character; std::memcpy(out.spot, friend_.a, 12); out.spotted = true;
-        return true;
-    }
-};
 } // namespace lt

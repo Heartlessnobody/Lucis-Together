@@ -131,13 +131,17 @@ An earlier version stopped at 100 units because Gladio fell through the ground a
 
 If the ground ends sooner somewhere, the companion falls or cannot be placed. After three failed placements the DLL gives him back to the game, stays 10% inside that distance, and tries farther out again after two minutes. `Mode=ground` needs `LucisTogether-points.txt` beside the DLL: `x y z` of each point and the height eight units further along x, nearest first.
 
+**Battles far apart.** A game in battle calls its whole party to the player, from any distance, and calls again within an update or two of every order that puts the companion back. So the script has to hold him. Its wait node for the companion's AI ended on damage, on the encounter gauge and on battle. With those three flags off, it goes on through a battle, as in the game's own Titan battle. Feature bit 8192 says that the script does this and takes orders in battle too. The DLL uses it only while the friend is over 40 units away, until they are within 25, and otherwise sends nothing, which lets the companion fight beside the player.
+
+`Mode=far` checks this on one PC, in about three minutes. It uses the same points file, near Hammerhead. A made-up friend walks to and fro 120 to 400 units away, for a minute without a battle and then through 45 seconds of battle with the shared fight's enemy. It ends with `FAR DONE: PASS`, or with `FAIL` and how long the companion was away from the friend.
+
 ## Settings
 
 Normal play needs no settings. For tests, put `LucisTogether.ini` beside the DLL:
 
 ```ini
 [LucisTogether]
-Mode=lobby            ; lobby (default), probe, demo, moves, roam, ground, swap, fight, clock, leave, smooth, all, short, host, join or off
+Mode=lobby            ; lobby (default), probe, demo, moves, roam, ground, far, swap, fight, clock, leave, smooth, all, short, host, join or off
 Address=192.168.1.20  ; host mode only: this PC's private address
 Invite=               ; join mode: the host's LT9 code
 SecondCopy=0          ; 1 allows two games on one PC and offers 127.0.0.1

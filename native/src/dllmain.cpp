@@ -95,12 +95,12 @@ DWORD WINAPI work(void*) {
 
     if (!_stricmp(mode, "all")) { bridge.startAll(); bridge.run(); return 0; }
     if (!_stricmp(mode, "short")) { bridge.startShort(); bridge.run(); return 0; }
-    if (!_stricmp(mode, "ground")) { besidePath(L"LucisTogether-points.txt", path); if (!GroundTest::load(path)) { log("STOP: LucisTogether-points.txt is missing or has no points"); return 0; } }
+    if (!_stricmp(mode, "ground") || !_stricmp(mode, "far")) { besidePath(L"LucisTogether-points.txt", path); if (!GroundTest::load(path)) { log("STOP: LucisTogether-points.txt is missing or has no points"); return 0; } }
     bridge.prefer = prefer; bridge.fightDelay = int(GetPrivateProfileIntW(L"LucisTogether", L"FightDelay", 0, ini));
-    const struct { const char* name; Mode mode; } alone[] = {{"probe", Mode::Probe}, {"demo", Mode::Demo}, {"moves", Mode::Moves}, {"roam", Mode::Roam}, {"swap", Mode::Swap}, {"fight", Mode::Fight}, {"clock", Mode::Clock}, {"smooth", Mode::Smooth}, {"leave", Mode::Leave}, {"ground", Mode::Ground}};
+    const struct { const char* name; Mode mode; } alone[] = {{"probe", Mode::Probe}, {"demo", Mode::Demo}, {"moves", Mode::Moves}, {"roam", Mode::Roam}, {"swap", Mode::Swap}, {"fight", Mode::Fight}, {"clock", Mode::Clock}, {"smooth", Mode::Smooth}, {"leave", Mode::Leave}, {"ground", Mode::Ground}, {"far", Mode::Far}};
     for (const auto& a : alone) if (!_stricmp(mode, a.name)) { bridge.start(a.mode, nullptr, trace); bridge.run(); return 0; }
     const bool join = !_stricmp(mode, "join");
-    if (!join && _stricmp(mode, "host")) { log("STOP: Mode must be lobby, probe, demo, moves, roam, ground, swap, fight, clock, leave, smooth, all, short, host, join or off"); return 0; }
+    if (!join && _stricmp(mode, "host")) { log("STOP: Mode must be lobby, probe, demo, moves, roam, ground, far, swap, fight, clock, leave, smooth, all, short, host, join or off"); return 0; }
     uint32_t ip = 0; uint8_t key[16];
     if (!decodeInvite(invite, ip, key)) {
         in_addr a{};

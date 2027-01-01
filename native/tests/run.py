@@ -268,15 +268,24 @@ def apart():
     end = math.hypot(j.rows[-1][6] - h.rows[-1][2], j.rows[-1][8] - h.rows[-1][4]); top = max(h.rows, key=lambda r: r[2])[0]
     follow = max(r[6] for r in j.rows) - 102; home = [r[6] - r[2] for r in j.rows if abs(r[0] - top) < 3000]
     check(100 < follow < 150 and home and max(map(abs, home)) < 12 and j.text.count('PLACE') < 6 and end < .65, 'friend went 230 units away and the ground ended at 105: companion went to %.0f, was back with the player (%.0f away), then rejoined to %.2f' % (follow, max(map(abs, home)), end))
-def far_battle(): # the host walks far off, gets into a battle of their own there, and walks on. An order needs about three updates to act
-    more = ['--walk', 0, '--calls', 1, '--hits', 1, *new]
-    h, j = pair('far-battle', ['--trek', 250, '--battle', 42, '--battle-for', 12, *more], more, 75)
-    fight = [float(r[0]) for r in h.rows][420:540]; a, b = fight[0], fight[-1]
+def far_battle(): # the host walks far off and gets into a battle of their own there. Later the guest gets into one too
+    more = ['--walk', 0, '--calls', 1, '--hits', 1, '--features', 191 + 4096 + 8192, *new]
+    h, j = pair('far-battle', ['--trek', 250, '--battle', 42, '--battle-for', 12, *more], ['--battle', 50, '--battle-for', 10, *more, '--slow', 18], 75)
     for who, x, y in (("the guest's", j, h), ("the host's", h, j)):
-        e = track(x, y, 0); off = [(t, d) for t, d in e if t > h.rows[200][0] and d > 10]; during = [t for t, d in off if a - 500 < t < b + 1500]
-        print('     %s game: called %d times, %d of %d updates away from the friend, %d of them around the battle' % (who, x.text.count('CALLED'), len(off), len(e), len(during)))
-        check(x.text.count('CALLED') == 0 and not off if x is j else 0 < len(off) <= 4 * x.text.count('CALLED'), "far battle: in %s game the friend's character stays with the friend, %d updates away from them" % (who, len(off)))
-    check(not h.end['violations'] and not j.end['violations'] and 'Battle here: Gladiolus goes back' in h.log, 'far battle: only allowed orders')
+        e = track(x, y, 0); off = [d for t, d in e if t > h.rows[200][0] and d > 10]
+        check(not off and len(e) > 400, "far battle: in %s game the friend's character stays with the friend, %d of %d updates away from them" % (who, len(off), len(e)))
+    check(not h.end['violations'] and not j.end['violations'], 'far battle: only allowed orders')
+def far_slow(): # an older script holds the companion for 42 s, which is fewer updates on a slower PC
+    more = ['--walk', 0, '--calls', 1, '--slow', 25, *new]
+    h, j = pair('far-slow', ['--trek', 400, *more], more, 75)
+    check(not h.text.count('CALLED') + j.text.count('CALLED') and max(r[6] for r in j.rows) > 300, "slow PC: a friend on a long walk is not called back, %.0f units out" % (max(r[6] for r in j.rows) - 100))
+def far_check(): # Mode=far, the one-PC check. It must also see the fault with a script that lets go in a battle
+    points = '350 73 200 73\n'; more = ['--seconds', 165, '--walk', 0, '--calls', 1, '--hits', 400, '--health', 1000000, *new]
+    a = Game('far-new', 'Mode=far', *more, '--features', 191 + 4096 + 8192, points=points); b = Game('far-old', 'Mode=far', *more, '--features', 191 + 4096, points=points)
+    a.done(); b.done()
+    for x in (a, b): print('     ' + '\n     '.join(re.findall('(?:FAR|STOP).*', x.log)[:14]))
+    check('FAR DONE: PASS' in a.log and not a.end['violations'], 'far check: passes while the script keeps hold of him')
+    check('FAR walk: PASS' in b.log and 'FAR battle: FAIL' in b.log and 'FAR DONE: FAIL' in b.log, 'far check: sees him being called with the older script')
 def walls():
     h, j = pair('behind-wall', ['--trek', 25, '--walk', 0, *new], ['--walk', 0, '--wall', 110, *new], 48)
     check(j.end['placed'] >= 1 and max(r[6] for r in j.rows) > 120, 'companion stuck behind a wall was placed beside the friend')
@@ -340,7 +349,7 @@ def skyOdd():
     check(not orders(j) and clean(h, j), 'clock: with a host on an older mod, nothing changes')
     h, j = [x.done() for x in under('deaf', ['--clock', 1500], ['--clock', 900, '--deaf-clock', 1], 45, 45)]
     check(orders(j).count(1) == 5 and 'NOT following' in j.log and clean(h, j), 'clock: a game that ignores the new time is reported, and not asked all the time')
-LINKED = {'sky-meets': skyMeets, 'sky-rests': skyRests, 'sky-odd': skyOdd, 'basics': basics, 'apart': apart, 'far-battle': far_battle, 'walls': walls, 'chosen': chosen, 'changed': changed, 'interop': interop, 'rejoin': rejoin, 'party': party, 'party-far': party_far}
+LINKED = {'sky-meets': skyMeets, 'sky-rests': skyRests, 'sky-odd': skyOdd, 'basics': basics, 'apart': apart, 'far-battle': far_battle, 'far-slow': far_slow, 'far-check': far_check, 'walls': walls, 'chosen': chosen, 'changed': changed, 'interop': interop, 'rejoin': rejoin, 'party': party, 'party-far': party_far}
 def linked():
     """Two linked games at a time. They all use UDP port 41771, so each group gets its own network namespace and Wine server."""
     ps = []
