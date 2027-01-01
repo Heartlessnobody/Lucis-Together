@@ -79,6 +79,14 @@ The desktop overlay already proved, in game, that the 1.9.1 graph's tagged vecto
 - F10 and F9 are normal Windows hotkeys, registered only while the game is in front. The DLL reads no other keys outside its own lobby. It reads the controller while the game is in front.
 - It speaks LT19, so a DLL player and an overlay player can link. Movement and connection rules match `src/PartyLink.cs`, including the fixes from pull request 1.
 
+## Time of day
+
+The guest's clock follows the host's. The one-PC check passes in the real game: the time is set forward, back and past midnight, and the clock stops, rushes and returns to normal speed (32.1 game seconds a second). The sky matched. On two PCs, a guest who was two hours behind was set to the host's time at once and then stayed 3 to 8 game seconds behind. After a 20-second menu on the host it stayed 55 game seconds ahead, because its clock was let go too early. That is fixed, and the fix is only tested outside the game.
+
+The script reads the hour and the day from `SequenceVariableWorldTimer`. It sets the time by writing a fraction of a day to that node's `setting_` pin, as the game's online mode does before camp. With `passingDay_` on, a time earlier than now means the next day. With it off, the day stays the same, so the clock can go back. `SequenceActionSetWorldTimerSpeed` runs the clock at a given speed through `start_`. 32 game seconds a second is normal. Its `stop_` input holds the clock until the next `start_`. `days_` is a kind of number that `IntToFloat` turns into 0, so the script reads it through an int variable, as the game does.
+
+The host sends its clock in a signed message (`LTW1`, 84 bytes, 10 per second). The rules for the guest are in `src/clock.h`, and the script half is `src/Clock.ps1`. The day number is only logged. It changes on the guest when the host's time is past midnight, so it stays equal after the same save. `Mode=clock` checks each of these steps on one PC.
+
 ## Shared fight
 
 This needs the 2.0 mod on both PCs. **F9**, on either side, puts the same enemy in both games. F9 again calls it off. Both players must be linked, outside battle and within 40 units of each other.
@@ -178,7 +186,7 @@ Normal play needs no settings. For tests, put `LucisTogether.ini` beside the DLL
 
 ```ini
 [LucisTogether]
-Mode=lobby            ; lobby (default), probe, demo, moves, roam, swap, fight, leave, go, party, smooth, all, short, host, join or off
+Mode=lobby            ; lobby (default), probe, demo, moves, roam, ground, swap, fight, clock, leave, go, story, party, smooth, all, short, host, join or off
 Address=192.168.1.20  ; host mode only: this PC's private address
 Invite=               ; join mode: the host's LT9 code
 SecondCopy=0          ; 1 allows two games on one PC and offers 127.0.0.1
@@ -199,6 +207,7 @@ Trace=0               ; 1 logs every update, with the way the companion faces if
 - `demo` walks Gladio around a small circle for a minute, with no network.
 - `moves` makes Gladio turn, walk and jump, then logs the result of each step. It needs no network and no second player.
 - `fight` creates one enemy, acts as a second player who hits it, and logs a PASS or FAIL for each step. Stand on open ground away from an outpost and press F9 to start. `FightDelay=5` starts it by itself after 5 seconds instead. Fight normally when the log asks, and let it hit you when nobody was hurt yet. It needs the 2.0 mod, but no second player. `Character=Gladiolus` runs it as Gladiolus.
+- `clock` checks the time of day in about a minute, and logs a PASS or FAIL for each step. It reads the clock, sets it to noon, to night, past midnight and back, stops it, rushes it, and puts the time back. The day ends up one later, so don't save. It needs a mod with the clock, but no network and no second player.
 - `roam` leads Gladio away from Noctis, up to 800 units, and logs what the game does with him. It needs the 2.0 mod, takes up to five minutes, and needs no second player.
 - `swap` needs mod 2.0. It plays each party member in turn and walks the other three a few steps with each. No network or second player.
 - `leave` checks that a changed character still answers the keys outside an outpost. Each time you load a save, it becomes Gladiolus in the next way: the game's switch, the full change, and the direct change. Hold W and walk out. It logs where he stops or that he got 120 units away. With the 1.9.1 mod it checks that mod's join instead.
@@ -218,7 +227,7 @@ Trace=0               ; 1 logs every update, with the way the companion faces if
 
 `./build.sh` needs mingw-w64. `python3 tests/run.py` needs wine, mono, mcs, Xvfb, openbox, xdotool and ImageMagick. The tests run the DLL in a stand-in `ffxv_s.exe` that follows the graph's data protocol. It has no AI, collision, animation or engine timing.
 
-The lobby test uses a real mouse and keyboard path on two virtual screens. `python3 tests/run.py lobby` runs the unit checks and that test only, and `menus` does the same for the entry in the game's menus. The other parts are `unit`, `singles`, `linked` and `picker`, and `travel`, `detour` and `refused` for the trips to a friend. Run them one at a time, because they share a network port. `preview.exe` draws every lobby and panel state, and GitHub keeps the pictures it makes on Windows. GitHub builds the DLL on every push, scans it with Defender and runs the probe on Windows.
+The lobby test uses a real mouse and keyboard path on two virtual screens. `python3 tests/run.py lobby` runs the unit checks and that test only, and `menus` does the same for the entry in the game's menus. The other parts are `unit`, `singles`, `short`, `clock`, `linked`, `story` and `picker`, and `travel`, `detour` and `refused` for the trips to a friend. Run them one at a time, because they share a network port. `preview.exe` draws every lobby and panel state, and GitHub keeps the pictures it makes on Windows. GitHub builds the DLL on every push, scans it with Defender and runs the probe on Windows.
 
 `../tests/GraphSim.py graph.xml` runs the nodes of the built mod script outside the game, for every pair of player and companion. It shows the wiring is right, not how FFXV reacts.
 

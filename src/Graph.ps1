@@ -742,8 +742,9 @@ return @{a=$s1;b=$s2;puppet=$puppet;position=$position;goal=$goal;reject=$reject
 # companion's rotation to the wrong node and the DLL waited for it forever.
 $kept=@{};foreach($v in Get-Variable -Scope Script){if($v.Value -is [Xml.XmlNode] -or $v.Value -is [array] -or $v.Value -is [hashtable]){$kept[$v.Name]=$v.Value}}
 . "$PSScriptRoot/Combat.ps1"
+. "$PSScriptRoot/Clock.ps1"
 foreach($name in 'partyList','listings','beside','soon','sets','gone','frees','parks','own','pos','rot','facing','inbox','echo','status','sum','reports','entries','takes','members','party','pc','inParty','isPlayer','local','rotation','split','delta','goal'){
-  if($kept.ContainsKey($name) -and ![object]::ReferenceEquals($kept[$name],(Get-Variable $name -ValueOnly))){throw "Combat.ps1 replaced `$$name"}
+  if($kept.ContainsKey($name) -and ![object]::ReferenceEquals($kept[$name],(Get-Variable $name -ValueOnly))){throw "Combat.ps1 or Clock.ps1 replaced `$$name"}
 }
 $lanes=@(foreach($k in 0..3){New-Lane $k})
 $kept=@{};foreach($v in Get-Variable -Scope Script){if($v.Value -is [Xml.XmlNode] -or $v.Value -is [array] -or $v.Value -is [hashtable]){$kept[$v.Name]=$v.Value}}
@@ -802,7 +803,7 @@ function Assert-Links($node,$pin,$targets){
 }
 
 Assert-Links $start out_ @($once)
-Assert-Links $wait out_ @($map,$entries[1][0].alive,$fightA.begin)
+Assert-Links $wait out_ @($map,$entries[1][0].alive,$fightA.begin,$clockA.begin)
 Assert-Links $goOnce out_ @($goAnew)
 Assert-Links $goOnce open_ @($goFail)
 Assert-Links $goBlock forbid_ @($goWays.keep)
@@ -890,6 +891,10 @@ foreach($k in 0..3){
 }
 foreach($phase in $fightA,$fightB){Assert-Links $phase.clear out_ @($phase.end,$fightTests[0])}
 Assert-Links $fightA.begin in_ @($wait,$fightB.end)
+foreach($phase in $clockA,$clockB){Assert-Links $phase.clear out_ @($phase.end,$clockTests[0])}
+Assert-Links $clockA.begin in_ @($wait,$clockB.end)
+Assert-Links $clockSpeed start_ @($clockTests[2])
+Assert-Links $clockNormal start_ @($clockTests[3])
 Assert-Links $createOnce open_ @($keepEnemy,$create,$keepSpawn)
 Assert-Links $create in_ @($spawn)
 foreach($aim in $fightAims){

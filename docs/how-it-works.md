@@ -94,6 +94,8 @@ An invite looks like `LT9-<address>-<key>`. The address is the host's private IP
 
 **Party message, `LTP1`, 148 bytes, about ten times a second, from the host only:** where the host's four party members stand and face. The guest's game steers the two nobody plays there, by the same rules as the friend's character. It is signed the same way, and older versions ignore it.
 
+**Clock message, `LTW1`, 84 bytes, once per script update, only from the host:** the hour and the day in the host's game. It is signed and tied to both session IDs. Versions without it ignore it.
+
 Rules that keep the link safe:
 
 - Only private addresses are accepted: `10.x`, `172.16.x` to `172.31.x`, `192.168.x`, and `100.64.x` to `100.127.x`, plus this PC itself.
@@ -108,7 +110,20 @@ Rules that keep the link safe:
 - **Distance:** the companion walks or is placed where the friend is, as far out as this PC's game has ground loaded, up to 1,900 units. Beyond that, it goes back to the game's AI until the players meet again.
 - **Battle:** movement sharing stops while either player is fighting.
 
-The same rules exist twice, in `src/PartyLink.cs` and in `native/src/link.h` with `trail.h`. A test checks that both make the same decisions.
+The same movement rules exist twice, in `src/PartyLink.cs` and in `native/src/link.h` with `trail.h`. A test checks that both make the same decisions.
+
+## Time of day
+
+The friend's clock follows the host's. The host's clock is never changed. It works in the real game on two PCs.
+
+Both games run their clocks at the same speed, so two players who start from the same save only need small corrections. The host's clock runs on while the friend loads, about half an hour of game time per minute, and resting moves it by hours.
+
+- **More than 10 game minutes apart:** the friend's clock is set to the host's at once.
+- **More than 1 game minute apart:** the friend's clock stops, or runs about four times as fast, until it is within 10 game seconds. The sky doesn't jump.
+- **The host is loading or paused:** the host's clock stands still, so the friend's waits for it.
+- **The link ends:** the friend's clock goes back to its normal speed and keeps the time it has.
+
+`src/Clock.ps1` is the script half and `native/src/clock.h` holds the rules.
 
 ## Known limits, and why
 
