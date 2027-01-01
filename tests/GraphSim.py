@@ -40,7 +40,7 @@ class Sim:
         self.closed = {i: self.text(i, 'closed_') == 'True' for i, k in self.kind.items() if k == 'SequenceActionGate' and i >= 1155}
         self.read = {}; self.created = None
         self.party = {k: [100. + 10 * k, 73., 200. + 10 * k] for k in range(4)}
-        self.player = 0; self.battle = False; self.pending = False; self.changing = False; self.seen = set(); self.locked = False; self.current = 0; self.request_works = request_works; self.saving = True; self.world = 'LUCHIL_'; self.dark = False; self.land = 8.; self.ground = 0.; self.weight = True # land: seconds until it is there, or None. ground: from when on there is any
+        self.player = 0; self.battle = False; self.pending = False; self.changing = False; self.seen = set(); self.locked = False; self.current = 0; self.request_works = request_works; self.saving = True; self.world = 'LUCHIL_'; self.scene = False; self.dark = False; self.land = 8.; self.ground = 0.; self.weight = True # land: seconds until it is there, or None. ground: from when on there is any
         self.now = 0.; self.queue = []; self.count = itertools.count(); self.log = []; self.held = set(); self.steps = 0
         begin = [i for i, k in self.kind.items() if k == 'SequenceEventPlayerStarted' and i >= 1155]
         assert len(begin) == 1
@@ -213,6 +213,11 @@ class Sim:
         elif k == 'SequenceActionWaitTerrainLoading':
             assert pin == 'in_' and self.text(i, 'waitPackages_') == 'True'
             if self.land is not None: self.later(self.land, lambda: self.fire(i, 'finished_'))
+        elif k == 'SequenceActionGetLevelMode':
+            assert pin == 'checkMode_' and self.text(i, 'blackLevelMode_') == 'BLM_EVENT'
+            if not self.scene: self.fire(i, 'falsePin_')
+        elif k == 'SequenceActionSetLevelModeNew': assert pin == 'disablePin_' and self.text(i, 'blackLevelMode_') == 'BLM_EVENT'; self.scene = False; self.log.append((self.now, 'shows'))
+        elif k == 'SequenceActionSetSystemToggle': assert self.text(i, 'systemToggle_') == 'SYSTEM_TOGGLE_ITEM_MENU' and self.text(i, 'flag_') == 'True'; self.log.append((self.now, 'menu'))
         elif k == 'SequenceActionGetWorldMapType': assert pin == 'in_'; self.fire(i, self.world)
         elif k == 'SequenceActionForbidAutoSave':
             assert self.text(i, 'notForbidSaveAnyWhere_') == self.text(i, 'onlyForbidReturnCamp_') == 'False'; self.saving = {'forbid_': False, 'permit_': True}[pin]; self.fire(i, 'out_')
@@ -277,7 +282,7 @@ class Sim:
         if spot: self.send(*spot, tag=SPOT)
         self.send(x, number, tag=COMMAND); self.run(.21); return [a for a in self.since(t) if a[0] != 'free']
     def status(self):
-        phase, (features, party, who), _ = self.tagged(STATUS); assert features == 6399 + (256 if self.world == 'LUCHIL_' else 0), features
+        phase, (features, party, who), _ = self.tagged(STATUS); assert features == 14591 + (256 if self.world == 'LUCHIL_' else 0) + (0 if self.scene or self.now < 5.2 else 1024), features
         for tag in (POS, OWN, ROT, FACING, ECHO, INBOX): assert self.tagged(tag)[0] == phase, 'vectors out of step'
         who = int(who); played = [k for k in range(4) if who >> k & 1]
         return [k for k in range(4) if int(party) >> k & 1], played[0] if played else None, (who >> 4) - 1
@@ -413,6 +418,8 @@ def main(path):
     s = Sim(path); s.run(5.05); s.send(0, 999925); s.step(); assert not s.saving; s.send(0, 999926); s.step(); assert s.saving
     s.send(0, 999928); s.step(); s.run(3); assert [x[1] for x in s.log].count('save') == 1
     print('PASS saving is blocked, allowed and done on request')
+    s = Sim(path); s.run(5.05); s.status(); s.run(1); s.status(); s.scene = True; s.run(.31); s.status(); s.run(2); s.status(); s.send(0, 999929); s.step(); assert not s.scene and [x[1] for x in s.log if x[1] in ('shows', 'menu')] == ['shows', 'menu']; s.run(.31); s.status()
+    print("PASS the status follows FFXV's event mode, and the script ends it on request")
     class Away(Sim):
         def __init__(self, path): super().__init__(path); self.world = 'ALTISSIA_'
     s = Away(path); s.run(5.05); assert s.status() == ([0, 1, 2, 3], 0, 1); s.run(1); s.status()
