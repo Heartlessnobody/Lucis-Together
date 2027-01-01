@@ -313,19 +313,19 @@ def world(path):
         t = s.now
         if spot: s.send(*spot, tag=W_SPOT)
         s.send(x, n, z, tag=W_ORDER); s.run(.21); return [a for a in s.since(t) if a[0] != 'free']
-    phases = {s.tagged(t + 20 * k)[0] for k in range(6) for t in (7611001, 7621001, 7631001, 7641001, 7651001)} | {s.tagged(t)[0] for t in (W_ORDER, W_SPOT, W_ANSWER)}; assert len(phases) == 1, 'places out of step'
-    assert all(at(n, k) == (0, 0, 0) for n in range(3) for k in range(6)) and not order(0, 1) and s.tagged(W_ANSWER)[1] == (-1, 0, 0)
-    for k in range(7): s.enemies['wild%d' % k] = [500 + k, 800, [100. + k, 70., 200.]]; s.ids['wild%d' % k] = BIG + 50925 + k
-    s.ordinary = ['wild%d' % k for k in range(7)]
+    phases = {s.tagged(t + 20 * k)[0] for k in range(8) for t in (7611001, 7621001, 7631001, 7641001, 7651001)} | {s.tagged(t)[0] for t in (W_ORDER, W_SPOT, W_ANSWER)}; assert len(phases) == 1, 'places out of step'
+    assert all(at(n, k) == (0, 0, 0) for n in range(3) for k in range(8)) and not order(0, 1) and s.tagged(W_ANSWER)[1] == (-1, 0, 0)
+    for k in range(9): s.enemies['wild%d' % k] = [500 + k, 800, [100. + k, 70., 200.]]; s.ids['wild%d' % k] = BIG + 50925 + k
+    s.ordinary = ['wild%d' % k for k in range(9)]
     assert not order(2, 1) and s.tagged(W_ANSWER)[1] == (3, 1, 0) and at(0, 0) == (502, 800, 0) and at(1, 0) == (102, 70, 200) and at(2, 0) == (50927, 30, 1)
     assert not order(0, 1) and s.tagged(W_ANSWER)[1] == (1, 2, 0) and not order(2, 1) and s.tagged(W_ANSWER)[1] == (3, 1, 0) # the same enemy keeps its place
-    for k, n in enumerate((1, 3, 4, 5)): assert not order(n, 1) and s.tagged(W_ANSWER)[1] == (n + 1, k + 3, 0)
-    assert not order(6, 1) and s.tagged(W_ANSWER)[1] == (7, 0, 0) and not order(7, 1) and s.tagged(W_ANSWER)[1] == (-8, 0, 0)
+    for k, n in enumerate((1, 3, 4, 5, 6, 7)): assert not order(n, 1) and s.tagged(W_ANSWER)[1] == (n + 1, k + 3, 0)
+    assert not order(8, 1) and s.tagged(W_ANSWER)[1] == (9, 0, 0) and not order(9, 1) and s.tagged(W_ANSWER)[1] == (-10, 0, 0)
     print('PASS world: the game\'s own enemies each get a place and keep it')
     t = s.now
-    for k in range(6): s.send(10. + k, 70, 5, tag=7641001 + 20 * k); s.send(100 + k, 1, tag=7651001 + 20 * k) # all in one update
-    s.run(.21); names = ['wild%d' % n for n in (2, 0, 1, 3, 4, 5)]; assert sorted(a for a in s.since(t) if a[0] != 'free') == sorted(('put', n, (10. + k, 70., 5.)) for k, n in enumerate(names))
-    assert [at(0, k) for k in range(6)] == [(500 + int(n[-1]) - 100 - k, 800, 100 + k) for k, n in enumerate(names)] and [at(1, k)[0] for k in range(6)] == [10 + k for k in range(6)]
+    for k in range(8): s.send(10. + k, 70, 5, tag=7641001 + 20 * k); s.send(100 + k, 1, tag=7651001 + 20 * k) # all in one update
+    s.run(.21); names = ['wild%d' % n for n in (2, 0, 1, 3, 4, 5, 6, 7)]; assert sorted(a for a in s.since(t) if a[0] != 'free') == sorted(('put', n, (10. + k, 70., 5.)) for k, n in enumerate(names))
+    assert [at(0, k) for k in range(8)] == [(500 + int(n[-1]) - 100 - k, 800, 100 + k) for k, n in enumerate(names)] and [at(1, k)[0] for k in range(8)] == [10 + k for k in range(8)]
     s.send(100, 1, tag=7651001); s.run(.21); assert at(0, 0)[0] == 402 # repeated: no change
     t = s.now; s.send(900, 1, tag=7651001); s.send(0, 2, tag=7651021); s.run(.21); assert [a for a in s.since(t) if a[0] != 'free'] == [('kill', 'wild2'), ('delete', 'wild0')] and at(0, 0) == (0, 800, 900)
     s.enemies.pop('wild2'); s.run(.5); assert at(0, 0) == at(0, 1) == (0, 0, 0) and at(0, 2)[1] == 800

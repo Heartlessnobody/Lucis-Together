@@ -43,6 +43,7 @@ struct Side { // five live slots, seven with mod 2.0, separated by canaries as n
     }
 };
 
+static struct { float health, most; } focus; // the made enemy that the fight's orders go to
 // The fight loop of src/Combat.ps1, with a loading delay and an enemy that loses
 // `hits` health per update to this game's own party.
 struct Fight {
@@ -67,7 +68,7 @@ struct Fight {
                 if (n - 4 == player) violation("moved player", spot);
                 else { a.x = spot.x; a.y = spot.y; a.z = spot.z; }
             }
-            if (n == 9 && alive) battle = true;
+            if (n == 9 && (alive || focus.most > 0)) battle = true;
             if (n == 12 && alive && shy == 1) shy = 0; // shy: 1 attacks once it has a target, 2 never does
             if (n == 12 && alive) target = in.x ? int(in.x) : player + 1;
             if (n == 13 && alive) { motion = in.x; if (in.x == 500) beats = 39; }
@@ -86,10 +87,11 @@ struct Fight {
             FILETIME f; GetSystemTimeAsFileTime(&f); printf("FOE %lld %.2f %.2f %d\n", ((int64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime) / 10000, at[0], at[2], target);
         }
         if (alive && health <= 0) { health = 0; if (!dying++) { killed++; puts("ENEMY killed"); } else if (dying > 10) remove(); }
-        side.put(0, {float(health), alive ? float(most) : 0, float(taken), State + phase});
+        if (focus.most > 0 && battle && ++beats % 40 == 0) party -= 30;
+        if (focus.most > 0) side.put(0, {focus.health, focus.most, 0, State + phase}); else side.put(0, {float(health), alive ? float(most) : 0, float(taken), State + phase});
         side.put(1, {alive ? at[0] : 0, alive ? at[1] : 0, alive ? at[2] : 0, Place + phase});
         side.put(2, {0, Idle, 0, Spot + phase}); side.put(3, {0, Idle, 0, Order + phase});
-        if (!lite) side.put(4, {alive ? 700.f : 0, alive ? float(party) : 0, alive ? 1.f : 0, Team + phase});
+        if (!lite) side.put(4, {alive || focus.most > 0 ? 700.f : 0, alive || focus.most > 0 ? float(party) : 0, alive || focus.most > 0 ? 1.f : 0, Team + phase});
         if (!lite) side.put(5, alive ? Vec{float(target), 0, motion, Aim + phase} : Vec{answer.x, answer.y, answer.z, Aim + phase});
         phase ^= 1; fresh = false;
     }
@@ -142,14 +144,14 @@ static DWORD WINAPI menuThread(void* opens) { // each menu: closed, first page, 
 
 // The places of src/World.ps1, with ordinary enemies that a battle near the player holds.
 struct Places {
-    struct Foe { bool alive; float x, y, z, health, most, taken, id; int origin; int go; };
-    Side side; Foe wild[3]{}, *in[6]{}, made[6]{}; int phase = 0, loading = 0, goal = 0, moves = 0, hurts = 0, removed = 0, created = 0; float born = 0, index = 0, place = 0, id = 0, where[3]{}; bool fresh = true;
-    static float tag(int i) { return i < 30 ? 7611001.f + i % 5 * 10000 + i / 5 * 20 : 7661001.f + (i - 30) * 10000; }
+    struct Foe { bool alive; float x, y, z, health, most, taken, id; int origin; int go; } *focused = nullptr;
+    Side side; Foe wild[3]{}, *in[8]{}, made[8]{}; int phase = 0, loading = 0, goal = 0, moves = 0, hurts = 0, removed = 0, created = 0; float born = 0, index = 0, place = 0, id = 0, where[3]{}; bool fresh = true;
+    static float tag(int i) { return i < 40 ? 7611001.f + i % 5 * 10000 + i / 5 * 20 : 7661001.f + (i - 40) * 10000; }
     bool stubborn = true; int hit = -1; float force = 0, until = 0; // the player here hurts one of them
-    void open(int count, float shift) { side.create(0, false, 33); for (int k = 0; k < count; k++) wild[k] = {true, 105.f + 6 * k + shift, 73, 206, 800, 800, 0, 50925, 1, 0}; }
+    void open(int count, float shift) { side.create(0, false, 43); for (int k = 0; k < count; k++) wild[k] = {true, 105.f + 6 * k + shift, 73, 206, 800, 800, 0, 50925, 1, 0}; }
     void tick(bool battle) {
         if (battle && hit >= 0 && wild[hit].health > until && phase) wild[hit].health = std::fmax(0.f, wild[hit].health - force);
-        for (int k = 0; k < 6; k++) {
+        for (int k = 0; k < 8; k++) {
             const Vec spot = side.get(k * 5 + 3), act = side.get(k * 5 + 4); Foe* f = in[k];
             if (!fresh && (spot.w != tag(k * 5 + 3) + (phase ^ 1) || act.w != tag(k * 5 + 4) + (phase ^ 1))) violation("place tag", spot);
             if (fresh || !f) continue;
@@ -159,23 +161,26 @@ struct Places {
             if (act.y == 2 && !(stubborn && f->origin == 1)) { f->alive = false; removed++; }
             if (act.y != -4567123 && act.y != 1 && act.y != 2 && act.y != 3) violation("place order", act);
         }
-        const Vec o = side.get(30), s = side.get(31);
+        const Vec o = side.get(40), s = side.get(41);
         if (!fresh && o.y == 1) {
             const int n = int(o.x); Foe* f = nullptr; int seen = 0; for (Foe& w : wild) if (battle && w.alive && seen++ == n) f = &w;
             if (!f) index = -o.x - 1, place = 0;
-            else { index = o.x + 1; place = 0; for (int k = 0; k < 6; k++) if (in[k] == f) place = float(k + 1); for (int k = 0; k < 6 && !place; k++) if (!in[k]) { in[k] = f; f->origin = 1; place = float(k + 1); } }
+            else { index = o.x + 1; place = 0; for (int k = 0; k < 8; k++) if (in[k] == f) place = float(k + 1); for (int k = 0; k < 8 && !place; k++) if (!in[k]) { in[k] = f; f->origin = 1; place = float(k + 1); } }
         }
-        if (!fresh && (o.y == 2 || o.y == 3)) { goal = int(o.z); if (goal < 0 || goal > 5 || in[goal] || loading) violation("create", o); id = o.y == 2 ? o.x : in[int(o.x)] ? in[int(o.x)]->id : 0; where[0] = s.x; where[1] = s.y; where[2] = s.z; made[goal].origin = int(o.y); loading = 10; born = 1; }
+        if (!fresh && o.y == 4) { if (!in[int(o.x)]) violation("focus", o); else focused = in[int(o.x)]; }
+        if (focused && focused->origin == 1) focused = nullptr;
+        focus.most = focused && focused->health > 0 && focused->alive ? focused->most : 0; focus.health = focus.most ? focused->health : 0;
+        if (!fresh && (o.y == 2 || o.y == 3)) { goal = int(o.z); if (goal < 0 || goal > 7 || in[goal] || loading) violation("create", o); id = o.y == 2 ? o.x : in[int(o.x)] ? in[int(o.x)]->id : 0; where[0] = s.x; where[1] = s.y; where[2] = s.z; made[goal].origin = int(o.y); loading = 10; born = 1; }
         if (loading && !--loading) { made[goal] = {true, where[0], where[1], where[2], 800, 800, 0, id, made[goal].origin, 1}; in[goal] = &made[goal]; born = 2; created++; }
-        for (int k = 0; k < 6; k++) if (in[k] && (!in[k]->alive || in[k]->health <= 0)) in[k] = nullptr; else if (in[k] && in[k]->go) in[k]->x += .1f;
-        for (int k = 0; k < 6; k++) {
+        for (int k = 0; k < 8; k++) if (in[k] && (!in[k]->alive || in[k]->health <= 0)) in[k] = nullptr; else if (in[k] && in[k]->go) in[k]->x += .1f;
+        for (int k = 0; k < 8; k++) {
             const Foe* f = in[k]; const float t = float(phase);
             side.put(k * 5, f ? Vec{f->health, f->most, f->taken, tag(k * 5) + t} : Vec{0, 0, 0, tag(k * 5) + t});
             side.put(k * 5 + 1, f ? Vec{f->x, f->y, f->z, tag(k * 5 + 1) + t} : Vec{0, 0, 0, tag(k * 5 + 1) + t});
             side.put(k * 5 + 2, f ? Vec{f->id, 30, float(f->origin), tag(k * 5 + 2) + t} : Vec{0, 0, 0, tag(k * 5 + 2) + t});
             side.put(k * 5 + 3, {0, -4567123, 0, tag(k * 5 + 3) + t}); side.put(k * 5 + 4, {0, -4567123, 0, tag(k * 5 + 4) + t});
         }
-        side.put(32, {index, place, born, tag(32) + phase}); side.put(31, {0, -4567123, 0, tag(31) + phase}); side.put(30, {0, -4567123, 0, tag(30) + phase});
+        side.put(42, {index, place, born, tag(42) + phase}); side.put(41, {0, -4567123, 0, tag(41) + phase}); side.put(40, {0, -4567123, 0, tag(40) + phase});
         phase ^= 1; fresh = false;
     }
 };

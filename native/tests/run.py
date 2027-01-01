@@ -125,7 +125,7 @@ def singles():
         'fight': Game('fight', 'Mode=fight\nFightDelay=9', '--seconds', 80, '--battle', 4, '--ordinary', 3, '--health', 1500, '--walk', 0, '--hits', 2, '--mod2', 1),
         'plainfight': Game('plainfight', 'Mode=fight\nFightDelay=9', '--seconds', 80, '--battle', 4, '--health', 1500, '--walk', 0, '--hits', 2, '--mod2', 1, '--lite', 1),
         'tipfight': Game('tipfight', 'Mode=fight\nFightDelay=5', '--seconds', 85, '--health', 1500, '--walk', 0, '--hits', 2, '--mod2', 1, '--stall', 20, '--for', 9),
-        'world': Game('world', 'Mode=world', '--seconds', 60, '--walk', 0, '--hits', 2, '--mod2', 1, '--world', 1, '--battle', 6, '--lasting', 1),
+        'world': Game('world', 'Mode=world', '--seconds', 75, '--walk', 0, '--hits', 2, '--mod2', 1, '--world', 1, '--wild', 0),
         'calm': Game('calm', 'Mode=fight\nFightDelay=5', '--seconds', 120, '--walk', 0, '--hits', 2, '--health', 4000, '--mod2', 1, '--shy', 2),
         'recovers': Game('recovers', 'Mode=fight\nFightDelay=5', '--seconds', 100, '--shy', 1, '--walk', 0, '--hits', 7, '--regen', 5, '--stubborn', 1, '--mod2', 1),
         'fightas': Game('fightas', 'Mode=fight\nFightDelay=5\nCharacter=Gladiolus', '--seconds', 80, '--walk', 0, '--hits', 2, '--health', 1500, '--mod2', 1),
@@ -162,7 +162,7 @@ def singles():
     check('FIGHT created=2 killed=1' in f.text and 'alive=0' in f.text and not f.end['violations'], 'fight: two enemies created, one beaten, one removed')
     x = g['plainfight']; check([t[0] for t in re.findall(r'TRIAL (\S+) (\w+): (.*)', x.log)] == ['create', 'friend-damage', 'own-damage', 'battle', 'companion', 'steer', 'last-hit', 'end', 'second'] and 'FIGHT DONE: PASS' in x.log and 'without party health and targets' in x.log and not x.end['violations'], 'fight: the plain script, which has fewer vectors, passes too')
     x = g['tipfight']; check('The script goes on' in x.log and x.log.count('Live script found') == 1 and 'FIGHT DONE: PASS' in x.log and not x.end['violations'], 'fight: a tip that stops the script for 9 s does not need a new search')
-    x = g['world']; print('     ' + '\n     '.join(re.findall('WORLD .*', x.log))); check(list(re.findall(r'WORLD ([\w-]+) PASS:', x.log)) == ['places', 'move', 'damage', 'create', 'alive', 'other', 'soldier', 'remove-made', 'fall'] and 'WORLD remove-own FAIL' in x.log and 'WORLD DONE' in x.log and 'hurts=1 ' in x.text and 'created=3' in x.text and not x.end['violations'], 'world: the one-PC check of the game\'s own enemies passes against the stand-in')
+    x = g['world']; print('     ' + '\n     '.join(re.findall('WORLD .*', x.log))); check(list(re.findall(r'WORLD ([\w-]+) PASS:', x.log)) == ['make', 'follow', 'battle', 'alive', 'attack', 'host-beats-it', 'host-loses-it', 'calm'] and 'WORLD DONE: PASS' in x.log and 'created=2' in x.text and not x.end['violations'], 'world: with a made-up host, the missing enemies are made, follow, fight, and go when the host\'s do')
     x = g['calm']; check('TRIAL attack FAIL: it never hurt anyone in the party' in x.log and 'Fight order 12' in x.log and 'FIGHT DONE: FAIL' in x.log and x.log.count(' FAIL: ') == 1, 'fight: an enemy that never attacks fails the check, and only that step')
     x = g['recovers']; check('FIGHT DONE: PASS' in x.log and 'only after we chose its target' in x.log and 'killed=1' in x.text and not x.end['violations'], 'fight: an enemy that keeps recovering health still falls to the friend\'s last hit')
     x = g['fightas']; check('Trial: playing Gladiolus, companion Noctis' in x.log and 'FIGHT DONE: PASS' in x.log and not x.end['violations'], 'fight: the same check passes while playing Gladiolus')
@@ -244,8 +244,14 @@ def herded():
     h, j = pair('herd', [*fields, '--hit-wild', 0, '--force', 9, '--shift', 0], [*fields, '--hit-wild', 1, '--force', 4, '--until', 500, '--shift', 4, '--wild', 2, '--stall', 20, '--for', 6], 45)
     wild = lambda g: [[float(v) for v in re.findall(r'-?[\d.]+', l)] for l in g.text.splitlines() if l.startswith('WILD')]
     a, b = wild(h), wild(j); print('     host', a, '\n     guest', b)
-    check(a[0][0] <= 0 and b[0][0] <= 0 and 490 < a[1][0] <= 500 and abs(a[1][0] - b[1][0]) <= 8 and a[2][0] == 800 and not a[2][3] and abs(a[1][2] - b[1][2]) < 1.1 and 'shared with the friend: 2, only here: 1' in h.log and not h.end['violations'] and not j.end['violations'],
-          'ordinary enemies: what one game hits loses the same health in the other, after a pause too, and one that only the host has is left alone')
+    check(a[0][0] <= 0 and b[0][0] <= 0 and 490 < a[1][0] <= 500 and abs(a[1][0] - b[1][0]) <= 8 and a[2][0] == 800 and not a[2][3] and abs(a[1][2] - b[1][2]) < 1.1 and 'created=1' in j.text and 'created=0' in h.text and 'shared with the friend: 3, only here: 0' in h.log and not h.end['violations'] and not j.end['violations'],
+          'ordinary enemies: what one game hits loses the same health in the other, after a pause too, and one that only the host had is made for the guest')
+def brought():
+    fields = ['--world', 1, '--walk', 0, *new]
+    h = Game('brought-h', 'Mode=host\nInvite=' + INVITE, '--seconds', 36, '--battle', 12, '--lasting', 1, '--hits', 2, *fields); j = Game('brought-j', 'Mode=join\nInvite=' + INVITE, '--seconds', 62, '--seed', 2, '--wild', 0, '--hits', 2, *fields); h.done(); j.done()
+    end = (re.search('PLACES.*', j.text) or [''])[0]; print('     guest', end)
+    check('made here so far: 3, refused: 0' in j.log and 'Fight order 9, start the battle' in j.log and 'end the battle' in j.log and 'removed=3 created=3' in end and 'created=0' in h.text and not h.end['violations'] and not j.end['violations'],
+          'ordinary enemies: a guest outside the battle gets all of them and the battle too, and both end when the host leaves')
 def interop():
     for role in ('join', 'host'): # shipped C# link as the other player
         mine = 'host' if role == 'join' else 'join'
@@ -260,7 +266,7 @@ def interop():
     peak = max(r[7] for r in x.rows); held = [round(r[9]) % 360 for r in x.rows]; yaws = {a for a, b in zip(held, held[8:]) if a == b} # headings kept for 0.8 s
     check('PEER DONE' in t and peak > 73.9 and len({0, 90, 180, 270} & {round(y / 10) * 10 % 360 for y in yaws}) >= 3, 'live check script: jump +%.2f, headings %s' % (peak - 73, sorted(yaws)))
     rises = [float(r) for r in re.findall('SEEN the player rise ([0-9.]+)', t)]; check(len(rises) >= 4 and all(.8 < r < 1.5 for r in rises), 'live check script: it reports the player\'s own jumps: %s' % rises)
-LINKED = {'basics': basics, 'apart': apart, 'walls': walls, 'chosen': chosen, 'changed': changed, 'herded': herded, 'interop': interop}
+LINKED = {'basics': basics, 'apart': apart, 'walls': walls, 'chosen': chosen, 'changed': changed, 'herded': herded, 'brought': brought, 'interop': interop}
 def linked():
     """Two linked games at a time. They all use UDP port 41771, so each group gets its own network namespace and Wine server."""
     ps = []

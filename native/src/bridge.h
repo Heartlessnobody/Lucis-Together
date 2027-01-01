@@ -190,7 +190,7 @@ class Bridge {
 
     // ---- the shared fight. The script runs it in a loop of its own.
     Slot foe_[6]; bool haveFight_, extras_; int fightPhase_, fightPeers_; int64_t fightAt_, fightSeen_;
-    World world_; Herd herd_; int64_t herdReport_; int herdSeen_; Fight fight_; std::atomic<bool> fightKey_; Pose me_, replica_; bool posed_;
+    World world_; Rehearsal rehearsal_; int herdNear_, areaTries_; bool borrowed_; int64_t areaAt_, areaDue_, aloneAt_, goneAt_; Herd herd_; int64_t herdReport_; int herdSeen_; Fight fight_; std::atomic<bool> fightKey_; Pose me_, replica_; bool posed_;
     int64_t engageAt_; int engages_; bool wasBattling_, begun_; float areaSeen_[2]; int calms_; int64_t calmAt_;
     float hurt_, teamSeen_, mineSeen_, mineHurt_; int hurts_; int64_t battleAt_, hurtAt_; bool forced_, hurtTold_; float motion_, hitMotion_; int motions_; uint8_t aim_; // what the enemy did to this game's party
     int trial_, trialNear_; int64_t trialAt_, trialNext_, trialSeen_, trialGap_; FightMsg partner_; float trialFrom_, pullFrom_[3], pullTo_[3]; bool trialOk_;
@@ -217,16 +217,31 @@ class Bridge {
     void worldPoll() {
         const int64_t t = now(); const bool sharing = mode_ == Mode::Host || mode_ == Mode::Join;
         if ((!sharing && mode_ != Mode::World) || !world_.poll(slots_, slotCount_, t) || !posed_) return;
-        if (!sharing) { world_.trial(me_, t); return; }
-        if (link_->herdNew) { link_->herdNew = false; herd_.receive(link_->herd, t); }
+        HerdView v[Places]; HerdOrder o[Places]; HerdMake m; world_.view(v);
+        if (!sharing) { rehearsal_.tick(v, herd_, me_, haveFight_ && extras_ ? foe_[4].v.y : 0, t); herd_.receive(rehearsal_.message(), t); }
+        else if (link_->herdNew) { link_->herdNew = false; herd_.receive(link_->herd, t); }
         // The enemy made with F9 has its own rules, and the battle around it would list it here too.
-        if (!link_->connected() || fight_.active()) return;
-        if (me_.battle || link_->motion.other.battle) world_.look(t);
-        HerdView v[Places]; HerdOrder o[Places]; world_.view(v); herd_.tick(v, t, o);
-        if (now() - t < 75) for (int k = 0; k < Places; k++) world_.give(k, o[k]);
-        link_->sendHerd(herd_.message());
-        const int n = herd_.shared() * 10 + herd_.alone();
-        if (n != herdSeen_) { log("Enemies shared with the friend: %d, only here: %d", n / 10, n % 10); herdSeen_ = n; }
+        if (sharing && fight_.active()) { aloneAt_ = t; herdNear_ = 0; return; }
+        if (sharing && !link_->connected()) {     // without the host, its copies go
+            herdNear_ = 0;
+            if (t - aloneAt_ > 5000) for (int k = 0; k < Places; k++) if (v[k].there() && v[k].origin > 1 && t - goneAt_ > 2000) { goneAt_ = t; HerdOrder gone{}; gone.remove = true; world_.give(k, gone); break; }
+            return;
+        }
+        aloneAt_ = t;
+        herd_.tick(v, me_.a, me_.battle, world_.answer(), t, o, m);
+        if (now() - t < 75) {
+            for (int k = 0; k < Places; k++) world_.give(k, o[k]);
+            if (m.go) { log("Making the host's enemy of kind %.0f at %.1f,%.1f,%.1f", m.character, m.spot[0], m.spot[1], m.spot[2]); world_.make(m); }
+            // A copy does not start a battle by itself. Put a battle area around one that is close.
+            herdNear_ = 0; int copy = -1;
+            for (int k = 0; k < Places; k++) if (v[k].there() && v[k].health > 0 && std::hypot(v[k].spot[0] - me_.a[0], v[k].spot[2] - me_.a[2]) < 25) { herdNear_++; if (v[k].origin > 1) copy = k; }
+            if (me_.battle) areaTries_ = 0, areaAt_ = t;
+            else if (copy >= 0 && !m.go && areaTries_ < 4 && t - areaAt_ > 3000) { areaAt_ = t; areaTries_++; world_.focus(copy); borrowed_ = true; areaDue_ = t + 300; }
+            if (me_.battle || (sharing ? link_->motion.other.battle : rehearsal_.looking())) world_.look(t);
+        }
+        if (sharing) link_->sendHerd(herd_.message());
+        const int n = ((herd_.shared() * 10 + herd_.alone()) * 100 + herd_.made()) * 100 + herd_.cleared();
+        if (n != herdSeen_) { log("Enemies shared with the friend: %d, only here: %d, made here so far: %d, refused: %d, taken away: %d", herd_.shared(), herd_.alone(), herd_.made(), herd_.refused(), herd_.cleared()); herdSeen_ = n; }
         if (t - herdReport_ < 1000) return;
         herdReport_ = t;
         for (int k = 0; k < Places; k++) if (v[k].there()) log("enemy %d: kind %.0f health %.0f/%.0f friend's %.0f left %.0f%% at %.1f,%.1f,%.1f apart %.1f", k, v[k].character, v[k].health, v[k].most, v[k].taken, herd_.left(k) * 100, v[k].spot[0], v[k].spot[1], v[k].spot[2], herd_.apart(k));
@@ -247,8 +262,8 @@ class Bridge {
         const FightView v{foe_[0].v.x, foe_[0].v.y, foe_[0].v.z, {foe_[1].v.x, foe_[1].v.y, foe_[1].v.z}, foe_[5].v.y, foe_[5].v.z, uint8_t(foe_[0].v.y > 0 && foe_[5].v.x >= 1 && foe_[5].v.x <= 4 ? foe_[5].v.x : 0)};
         if (!posed_) return;
         FightOrder o; bool go;
-        if (mode_ == Mode::World) return;
-        if (mode_ == Mode::Fight) go = trial(v, t, o);
+        if (mode_ == Mode::World) go = false;
+        else if (mode_ == Mode::Fight) go = trial(v, t, o);
         else {
             if (mode_ != Mode::Host && mode_ != Mode::Join) return;
             const bool live = link_->connected();
@@ -262,7 +277,8 @@ class Bridge {
             }
             // Outside battle the companion keeps copying the friend, so only pull it during one.
             // Only the friend's own character is ever moved, never one the game's AI plays for nobody.
-            go = fight_.tick(v, live && roster.steady() && (me_.battle || mate->battle) ? &replica_ : nullptr, roster.lane(), mate, t, o);
+            if (fight_.active()) borrowed_ = false;      // a copy lent to the battle area is not a leftover of the last fight
+            go = fight_.tick(borrowed_ ? FightView{} : v, live && roster.steady() && (me_.battle || mate->battle) ? &replica_ : nullptr, roster.lane(), mate, t, o);
             link_->sendFight(fight_.message());
             if (fight_.message().stage != stageSeen_ || fight_.active()) { stageSeen_ = fight_.message().stage; tell(fight_.text()); }
         }
@@ -274,7 +290,8 @@ class Bridge {
         else if (!go && !me_.battle && v.health > 0 && engages_ < 6 && t - engageAt_ > 1500) { engageAt_ = t; engages_++; begun_ = true; calms_ = 0; o = FightOrder{}; o.number = engages_ == 3 ? 12 : 9; go = true; }
         if (!go && me_.battle && v.health > 0 && !hurts_ && !forced_ && fight_.host && t - battleAt_ > 15000) { forced_ = true; o = FightOrder{}; o.number = 12; go = true; }
         // The game never ends a battle the script started, so end it once the enemy is gone.
-        if (fight_.active() || v.present() || !begun_) calmAt_ = t;
+        if (!go && areaDue_ && t > areaDue_) { areaDue_ = 0; if (!me_.battle && !fight_.active()) { begun_ = true; calms_ = 0; o = FightOrder{}; o.number = 9; go = true; } }
+        if (fight_.active() || v.present() || herdNear_ || !begun_) calmAt_ = t;
         else if (!me_.battle) { if (t - calmAt_ > 3000) begun_ = false; }
         else if (!go && calms_ < 8 && t - calmAt_ > 1500) { calmAt_ = t; calms_++; o = FightOrder{}; o.number = calms_ % 3 ? 10 : 11; go = true; }
         if (go && now() - t < 75) give(o, phase);
@@ -772,7 +789,7 @@ public:
         seq_ = refresh_ = verified_ = commands_ = misses_ = demoStart_ = 0; stop_ = false;
         asleep_ = awake_ = false; haveFight_ = posed_ = false; fightKey_ = false; fightPeers_ = 0; fightAt_ = fightReport_ = toldAt_ = 0; stageSeen_ = 0;
         fight_.reset(mode != Mode::Join); trial_ = 0; trialAt_ = trialNext_ = trialSeen_ = engageAt_ = battleAt_ = hurtAt_ = 0; hurt_ = teamSeen_ = mineSeen_ = mineHurt_ = 0; hurts_ = 0; forced_ = hurtTold_ = false; motion_ = hitMotion_ = 0; motions_ = 0; aim_ = 0; surveyNext_ = 0; surveySize_ = -1; surveyAt_ = 0; std::memset(surveyed_, 0, sizeof surveyed_); engages_ = calms_ = 0; calmAt_ = 0; wasBattling_ = begun_ = false; partner_ = FightMsg{}; told_[0] = 0;
-        world_.reset(); herd_.reset(mode != Mode::Join, now()); herdReport_ = 0; herdSeen_ = 0; wait(State::Searching);
+        world_.reset(); herd_.reset(mode != Mode::Join && mode != Mode::World, now()); rehearsal_.reset(); herdNear_ = areaTries_ = 0; borrowed_ = false; areaAt_ = areaDue_ = aloneAt_ = goneAt_ = 0; herdReport_ = 0; herdSeen_ = 0; wait(State::Searching);
     }
     // The fight key or button. Starts a shared fight, or calls off the current one.
     void fightPressed() { fightKey_ = true; }

@@ -287,7 +287,7 @@ struct HerdFoe {
     enum Stage : uint8_t { None, Alive, Dead, Gone };   // Gone: the game took it away, nobody beat it
     uint16_t key; uint8_t stage; float character, spot[3], dealt, most;
 };
-struct HerdMsg { static constexpr int Count = 6; HerdFoe foe[Count]; };
+struct HerdMsg { static constexpr int Count = 8; HerdFoe foe[Count]; };
 
 // ---- authenticated UDP ----------------------------------------------------
 // Who a player is. Sent beside the pose about once a second and at each change, in a message of its
@@ -478,7 +478,7 @@ public:
         else sendto(socket_, reinterpret_cast<char*>(b), HerdSize, 0, reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);
     }
     void exchange(Pose own) {
-        uint8_t b[256];
+        uint8_t b[512];
         own.seq = ++sent_; stamp_[sent_ % 16] = now();
         if (haveEndpoint_ && pack(own, b)) {
             const int n = client_ ? send(socket_, reinterpret_cast<char*>(b), Size, 0)

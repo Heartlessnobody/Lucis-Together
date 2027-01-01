@@ -1,6 +1,6 @@
 # The game's own enemies. Graph.ps1 dot-sources this after Combat.ps1 and it uses the helpers of both.
 #
-# A third loop. It keeps up to six enemies in numbered places, 0 to 5. An enemy keeps its place
+# A third loop. It keeps up to eight enemies in numbered places, 0 to 7. An enemy keeps its place
 # until the game takes it away, so the DLL can follow each one. Every 0.1 s it publishes all places
 # and takes one order for each. $wTick is 0 or 1 and is added to each tag, as in the other loops.
 #
@@ -23,7 +23,7 @@
 #
 # The number is the one STATUS_CHARACTER_ID gives, a CHARACTER_PARAM. It is not a row of the table
 # TERITORY_CHARACTER_ID, which the game's own test arena uses: asking that table for it found no file.
-$wCount=6
+$wCount=8
 function New-Number($start=0){New-TestNode "$framework.Variable.SequenceVariableFloat" "<value_ type=`"float`">$start</value_>"}
 function New-Same($left,$leftPin,$right,$rightPin){
   $op='value="0" type="enum">BOC_OPERATOR_EQUAL_EQUAL'
