@@ -50,7 +50,9 @@ With the mod the DLL writes three more things, and only these:
 
 - The x of the second vector: 1 during a session, otherwise 0.
 - One byte of an open tip box. The game's program draws these boxes and no script hears them open. The byte says that the tip will lower the pause counter when it closes. The DLL clears it, so the lowering is left to the mod. It follows two pointers from a fixed place in the program and checks the box's function table first, so in another build of the game it does nothing.
-- A request number, in a third vector. The mod's script lowers the counter once when the number is one more than its own count of requests, on the game's own thread. The DLL never changes the counter or calls the game.
+- A request number, in a third vector. A loop in the co-op mod's own script (`src/Tips.ps1`), which also runs while the game is paused, lowers the counter once when the number is one more than its own count of requests, on the game's own thread. The DLL never changes the counter or calls the game.
+
+A dialog window's script says when one opens. If the world ran until then, the pause is the dialog's, and the DLL asks for it to be lowered in the same way. The log names each tip and dialog that the game runs on behind.
 
 ## How it reaches the script
 

@@ -151,12 +151,15 @@ static DWORD WINAPI tipThread(void*) {
     const auto base = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr)); int& counter = *reinterpret_cast<int*>(manager + 0xF4); volatile uint8_t& holds = tip[0x258]; volatile int& handle = *reinterpret_cast<int*>(tip + 0x220); handle = -1;
     if (base + 0x45E0090 < world || base + 0x45E0098 > world + sizeof world) { say("%s\n", "TIPS have no room"); return 0; }
     methods[11] = base + 0x12B89C0; *reinterpret_cast<void***>(tip) = methods; *reinterpret_cast<void**>(manager + 0x1E8) = tip; *reinterpret_cast<void**>(base + 0x45E0090) = manager;
-    bool was = false; int opened = 0; float done = 0;
+    bool was = false, window = false; int opened = 0; float done = 0;
     for (int n = 0;; n++, Sleep(10)) {
         const int t = n % 400, life = 150;
         if (t == 200) { holds = 1; handle = opened + 1; }
         if (t == 203) { counter++; say("TIP open %d\n", ++opened); }
         if (opened && t == 203 + (opened % 3 == 0 ? 6 : life)) { handle = -1; if (holds) { for (volatile int spin = 0; spin < 2000; spin = spin + 1) {} if (counter) counter--; holds = 0; } say("TIP closed\n"); }
+        const bool dialog = (t >= 20 && t < 120) || (opened % 4 == 1 && t >= 250 && t < 300); // the second kind opens over a tip
+        if (dialog != window) { window = dialog; if (dialog) counter++; else if (counter) counter--; say("DIALOG %s\n", dialog ? "open" : "closed"); const Vec d{dialog ? 1.f : 0.f, counter > 0 ? 1.f : 0.f, float(n), 7644017}; _mm_store_ps(&menuPage[56].x, _mm_loadu_ps(&d.x)); }
+        else if (dialog && n % 10 == 0) { const Vec d{1, counter > 0 ? 1.f : 0.f, float(n), 7644017.f + float(n / 10 & 1)}; _mm_store_ps(&menuPage[56].x, _mm_loadu_ps(&d.x)); }
         if (n % 10 == 0) {
             Vec ask; _mm_storeu_ps(&ask.x, _mm_load_ps(&menuPage[40].x));
             if (ask.x < 0 || ask.x > done + 1 || ask.y != 0 || ask.z != 0 || ask.w != 7643917) violation("ask", ask);
@@ -190,7 +193,7 @@ int main(int c, char** v) {
         menuPage = static_cast<Vec*>(VirtualAlloc(nullptr, 65536, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
         menuPage[0] = menuPage[64] = {0, 0, 0, 7643517}; menuPage[8] = menuPage[72] = {0, 0, 0, 7643617}; menuPage[16] = menuPage[24] = {0, 0, 0, 7743629};
         menuPage[80] = {5, 0, 0, 7743629}; // not ours: x is neither 0 nor 1
-        if (option(c, v, "--tips", 0)) { menuPage[32] = {0, 0, 0, 7643817}; menuPage[40] = menuPage[48] = {0, 0, 0, 7643917}; CreateThread(nullptr, 0, tipThread, nullptr, 0, nullptr); }
+        if (option(c, v, "--tips", 0)) { menuPage[32] = {0, 0, 0, 7643817}; menuPage[40] = menuPage[48] = {0, 0, 0, 7643917}; menuPage[56] = menuPage[60] = {0, 0, 0, 7644017}; CreateThread(nullptr, 0, tipThread, nullptr, 0, nullptr); }
         CreateThread(nullptr, 0, menuThread, reinterpret_cast<void*>(INT_PTR(m)), 0, nullptr);
     }
     // Compiled template copies: right tags, never updated.
