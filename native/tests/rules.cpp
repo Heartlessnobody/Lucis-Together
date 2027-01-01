@@ -265,9 +265,9 @@ static int clocks() {
     for (int game = 0; game < 500; game++) {
         Clock k; ClockOrder o; double host = 3 + dice(2400) / 2400., mine = 3 + dice(2400) / 2400., speed = 32; int64_t now = 1000000; int sets = 0, late = 0, hold = 0, busy = 0;
         ClockMsg old[4]{}; for (auto& m : old) m = {float((host - std::floor(host)) * 24), 3};
-        const int lag = dice(4);
+        const int lag = dice(4), slow = 900 + dice(300);
         for (int i = 0; i < 1500; i++) {
-            now += 100; if (hold) hold--; else host += (game % 3 == 2 && i >= 900 && i < 1200 ? 2.7 : 3.2) / 86400; // or a fight slows it a little
+            now += 100; if (hold) hold--; else host += (game % 3 == 2 && i >= 900 && i < slow ? 2.7 : 3.2) / 86400; // or a fight slows it a little
             if (i == 500 && game % 3 == 0) hold = 100;                 // the host loads for 10 s
             if (i == 700 && game % 3 == 1) host = std::floor(host) + 1.25; // the host camps
             mine += speed * .1 / 86400;
