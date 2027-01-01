@@ -16,6 +16,13 @@ constexpr float TagReplica = 6317421, TagHost = 6517421, TagJoin = 6617421, TagE
                 TagInbox = 7543381, TagRotation = 8439513, TagStatus = 6817421, TagFacing = 6917421, Idle = -4567123, Combat = 10000,
                 TagFight = 7121521, TagEnemy = 7221637, TagSpot = 7321843, TagOrder = 7331957, TagTeam = 7441871, TagAim = 7551233; // src/Combat.ps1
 enum class Mode { Probe, Demo, Moves, Roam, Smooth, Fight, Swap, Leave, Host, Join }; // from Fight on, characters can change
+// The party loop: place, facing and order of each member k, plus 10 * k. Every one also takes the phase.
+constexpr float TagPlace = 8011101, TagHeading = 8023101, TagTell = 8035101;
+inline bool groupTag(float t) { return t >= TagPlace && t < TagTell + 40; }
+inline float groupOf(float w) {
+    for (float t : {TagPlace, TagHeading, TagTell}) for (int k = 0; k < 4; k++) if (w == t + 10 * k || w == t + 10 * k + 1) return t + 10 * k;
+    return 0;
+}
 inline bool fightTag(float t) { return t == TagFight || t == TagEnemy || t == TagSpot || t == TagOrder || t == TagTeam || t == TagAim; }
 
 inline FILE* logFile;
@@ -39,7 +46,7 @@ struct Slot {
         battle = own() && (w == tag + Combat || w == tag + Combat + 1);
         if (battle) w -= Combat;
         if (w != tag && w != tag + 1) return false;
-        const float limit = tag == TagInbox || tag == TagEcho ? 5000000.f : fightTag(tag) ? 1e9f : tag == TagReplica || own() ? 1000000.f : 3600.f;
+        const float limit = tag == TagInbox || tag == TagEcho || groupTag(tag) ? 5000000.f : fightTag(tag) ? 1e9f : tag == TagReplica || tag == TagStatus || own() ? 1000000.f : 3600.f; // the feature bits go past 3600
         if (!(std::fabs(v.x) < limit && std::fabs(v.y) < limit && std::fabs(v.z) < limit)) return false;
         const int next = int(w - tag);
         if (phase >= 0 && next != phase) flips++;
@@ -73,6 +80,7 @@ class Bridge {
 
     float tagOf(float w) const {
         for (float t : {TagReplica, TagEcho, TagInbox, TagRotation, TagStatus, TagFacing, TagFight, TagEnemy, TagSpot, TagOrder, TagTeam, TagAim}) if (w == t || w == t + 1) return t;
+        if (w >= TagPlace && w < TagTell + 40) return groupOf(w);
         for (float t : {TagHost, TagJoin})
             if ((t == ownTag_ || mode_ == Mode::Join) && (w == t || w == t + 1 || w == t + Combat || w == t + Combat + 1)) return t;
         return 0;
@@ -112,7 +120,7 @@ class Bridge {
         int kinds[6]{};
         for (int i = 0; i < slotCount_; i++) {
             const Slot& s = slots_[i];
-            if (fightTag(s.tag)) continue;
+            if (fightTag(s.tag) || groupTag(s.tag)) continue;
             kinds[s.own() ? 0 : s.tag == TagReplica ? 1 : s.tag == TagRotation ? 2 : s.tag == TagEcho ? 3 : s.tag == TagInbox ? 4 : 5]++;
         }
         log("Scan %llu MB in %lld ms: own=%d replica=%d rotation=%d echo=%d inbox=%d status=%d", static_cast<unsigned long long>(total >> 20),
@@ -152,6 +160,7 @@ class Bridge {
                 facing_ = f && (features & 8); if (facing_) face_ = *f;
                 pos_ = *p; rot_ = *r; own_ = *o; echo_ = *e; inbox_ = *c; ownTag_ = own_.tag;
                 events_ = features & 32; parties_ = features & 128; canPlace_ = features & 1; demo_.canPlace = canPlace_; if (link_) link_->motion.canPlace = canPlace_;
+                groups_ = features & 4096;
                 log("Script features: %d", features);
                 if (way == Roster::Party && !(features & 128)) { log("This mod has no party change. Using the usual ways"); way = -1; roster.only(-1); }
                 return true;
@@ -178,6 +187,61 @@ class Bridge {
         return havePending_;
     }
     bool echoed() const { return havePending_ && echo_.v.x == pending_[0] && echo_.v.y == pending_[1] && echo_.v.z == pending_[2]; }
+
+    // ---- the party members nobody plays. The script runs them in a loop of its own, and the host's
+    // game decides where they stand. The guest's copies follow by the same rules as the companion.
+    Slot mate_[4], heading_[4], tell_[4]; bool groups_, haveGroup_; int groupPhase_, groupSeq_; int64_t groupAt_, groupSeen_, groupSaid_;
+    Motion walk_[4]; bool led_[4]; int ledFor_[4]; float gave_[4][3]; bool given_[4]; float off_[4];
+    void bindGroup() {
+        const Slot* found[12]{};
+        for (int i = 0; i < slotCount_; i++) {
+            Slot& s = slots_[i];
+            if (!groupTag(s.tag) || !s.sample() || s.flips < 3) continue;
+            const int kind = s.tag >= TagTell ? 2 : s.tag >= TagHeading ? 1 : 0, n = kind * 4 + int(s.tag - (kind == 2 ? TagTell : kind == 1 ? TagHeading : TagPlace)) / 10;
+            if (found[n]) return;   // never guess between two
+            found[n] = &s;
+        }
+        for (const Slot* s : found) if (!s) return;
+        for (int k = 0; k < 4; k++) { mate_[k] = *found[k]; heading_[k] = *found[4 + k]; tell_[k] = *found[8 + k]; }
+        haveGroup_ = true; groupPhase_ = -1; groupSeen_ = now(); log("Party members ready");
+    }
+    void letGo(int k) { if (led_[k]) { walk_[k] = Motion{}; led_[k] = given_[k] = false; ledFor_[k] = 0; } }
+    void groupPoll() {
+        const int64_t t = now();
+        if (!groups_ || !link_) return;
+        if (!haveGroup_) { if (t - groupAt_ > 20) { groupAt_ = t; bindGroup(); } if (!haveGroup_) return; }
+        if (!mate_[0].sample()) { haveGroup_ = t - groupSeen_ < 1000; return; }
+        if (mate_[0].phase == groupPhase_) return;
+        Sleep(3);                   // the script writes them all within one update
+        const int phase = mate_[0].phase;
+        for (int k = 0; k < 4; k++) for (Slot* s : {&mate_[k], &heading_[k], &tell_[k]}) if (!s->sample() || s->phase != phase) return;
+        groupPhase_ = phase; groupSeen_ = t;
+        if (!posed_) return;
+        const auto here = [&](int k) { return mate_[k].v.y != Idle; };
+        if (mode_ == Mode::Host) {
+            GroupMsg m{}; m.ms = t; m.battle = me_.battle;
+            for (int k = 0; k < 4; k++) if (here(k)) { m.here |= uint8_t(1 << k); m.at[k][0] = mate_[k].v.x; m.at[k][1] = mate_[k].v.y; m.at[k][2] = mate_[k].v.z; m.at[k][3] = wrap(heading_[k].v.y); }
+            link_->sendGroup(m); return;
+        }
+        if (mode_ != Mode::Join) return;
+        const bool news = link_->groupNew; link_->groupNew = false; const GroupMsg& g = link_->group;
+        const bool steady = link_->connected() && roster.steady(); groupSeq_++;
+        for (int k = 0; k < 4; k++) {
+            // Never the player, and never the friend's character: that one is the companion of the main loop.
+            if (!steady || !here(k) || !(g.here >> k & 1) || k == roster.me() || k == roster.lane()) { letGo(k); continue; }
+            if (!led_[k]) { if (!news) continue; led_[k] = true; walk_[k].canPlace = true; walk_[k].jumps = link_->motion.jumps; walk_[k].turns = link_->motion.turns; walk_[k].newCompanion(); }
+            if (news) walk_[k].receive(Pose{g.ms, g.seq, g.battle, {g.at[k][0], g.at[k][1], g.at[k][2], 0, g.at[k][3], 0}}, t, !walk_[k].valid);
+            const Pose stands{t, groupSeq_, false, {mate_[k].v.x, mate_[k].v.y, mate_[k].v.z, 0, 0, 0}};
+            off_[k] = std::hypot(stands.a[0] - g.at[k][0], stands.a[2] - g.at[k][2]);
+            float d[3]; const bool go = walk_[k].move(me_, stands, groupSeq_, given_[k] ? gave_[k] : nullptr, t, d);
+            given_[k] = false;
+            if (!go || now() - t > 75) { ledFor_[k] = 0; continue; }
+            // Leave one out now and then to renew the script's 42 s hold on the AI.
+            if (++ledFor_[k] >= 380 || (ledFor_[k] >= 250 && !std::strcmp(walk_[k].gait, "Idle"))) { ledFor_[k] = 0; continue; }
+            if (put(tell_[k], phase, d[0], d[1], d[2])) { given_[k] = true; std::memcpy(gave_[k], d, 12); }
+        }
+        if (t - groupSaid_ >= 2000) { groupSaid_ = t; for (int k = 0; k < 4; k++) if (led_[k]) log("Party: %s %.2f off, %s", Roster::name(k), double(off_[k]), walk_[k].gait); }
+    }
 
     // ---- the shared fight. The script runs it in a loop of its own.
     Slot foe_[6]; bool haveFight_, extras_; int fightPhase_, fightPeers_; int64_t fightAt_, fightSeen_;
@@ -727,10 +791,11 @@ class Bridge {
     void follow(bool resumed = false) {
         int last = -1; int64_t changed = now();
         const float tag = own_.tag;
-        posed_ = false; if (!resumed) haveFight_ = false; else fightSeen_ = changed;
+        posed_ = false; if (!resumed) haveFight_ = haveGroup_ = false; else fightSeen_ = groupSeen_ = changed;
+        for (int k = 0; k < 4; k++) letGo(k);
         asleep_ = awake_ = false;
         while (!stop_ && now() - changed < 2500) {
-            { Hold_ h(busy_); fightPoll(); }
+            { Hold_ h(busy_); fightPoll(); groupPoll(); }
             if (!pos_.sample() || !rot_.sample()) break;
             if (pos_.phase == rot_.phase && pos_.phase != last) {
                 last = pos_.phase; changed = now(); seq_++;
@@ -756,7 +821,7 @@ public:
         mode_ = mode; link_ = link; demo_ = Motion{}; roam_ = Roam{}; canPlace_ = facing_ = false; chain_ = short_ = false; previous_ = -1000; lastReport_ = 0; ownTag_ = TagHost;
         ready_ = havePending_ = wasLinked_ = wasBattle_ = placed_ = wasAway_ = false; last_ = Pose{}; beatAt_ = stalledAt_ = 0;
         seq_ = refresh_ = verified_ = commands_ = misses_ = demoStart_ = 0; stop_ = done_ = false;
-        asleep_ = awake_ = false; haveFight_ = posed_ = false; fightKey_ = false; fightPeers_ = 0; fightAt_ = fightReport_ = toldAt_ = 0; stageSeen_ = 0;
+        asleep_ = awake_ = false; haveFight_ = haveGroup_ = groups_ = posed_ = false; groupAt_ = groupSaid_ = 0; groupSeq_ = 0; for (int k = 0; k < 4; k++) { led_[k] = true; letGo(k); } fightKey_ = false; fightPeers_ = 0; fightAt_ = fightReport_ = toldAt_ = 0; stageSeen_ = 0;
         fight_.reset(mode != Mode::Join); trial_ = 0; trialAt_ = trialNext_ = trialSeen_ = engageAt_ = battleAt_ = hurtAt_ = 0; hurt_ = teamSeen_ = mineSeen_ = mineHurt_ = 0; hurts_ = 0; forced_ = hurtTold_ = false; motion_ = hitMotion_ = 0; motions_ = 0; aim_ = 0; surveyNext_ = 0; surveySize_ = -1; surveyAt_ = 0; std::memset(surveyed_, 0, sizeof surveyed_); engages_ = calms_ = 0; calmAt_ = 0; wasBattling_ = begun_ = false; partner_ = FightMsg{}; told_[0] = 0;
         wait(State::Searching);
     }
