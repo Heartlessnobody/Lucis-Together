@@ -3,19 +3,22 @@
 // graph tick and answers through the one-shot inbox. Nothing else is written.
 #pragma once
 #include "fight.h"
+#include "clock.h"
 #include "roster.h"
 #include "leave.h"
 #include "memory.h"
 #include <atomic>
 #include <cstdarg>
 #include <cstdio>
+#include <utility>
 #include <initializer_list>
 
 namespace lt {
 constexpr float TagReplica = 6317421, TagHost = 6517421, TagJoin = 6617421, TagEcho = 7423721,
                 TagInbox = 7543381, TagRotation = 8439513, TagStatus = 6817421, TagFacing = 6917421, Idle = -4567123, Combat = 10000,
-                TagFight = 7121521, TagEnemy = 7221637, TagSpot = 7321843, TagOrder = 7331957, TagTeam = 7441871, TagAim = 7551233; // src/Combat.ps1
-enum class Mode { Probe, Demo, Moves, Roam, Smooth, Debug, Fight, World, Swap, Leave, Host, Join }; // from Fight on, characters can change
+                TagFight = 7121521, TagEnemy = 7221637, TagSpot = 7321843, TagOrder = 7331957, TagTeam = 7441871, TagAim = 7551233, // src/Combat.ps1
+                TagClock = 7823117, TagClockOrder = 7923119; // src/Clock.ps1
+enum class Mode { Probe, Demo, Moves, Roam, Smooth, Debug, Clock, Fight, World, Swap, Leave, Ground, Host, Join }; // from Fight on, characters can change
 // The party loop: place, facing and order of each member k, plus 10 * k. Every one also takes the phase.
 constexpr float TagPlace = 8011101, TagHeading = 8023101, TagTell = 8035101;
 inline bool groupTag(float t) { return t >= TagPlace && t < TagTell + 40; }
@@ -24,6 +27,8 @@ inline float groupOf(float w) {
     return 0;
 }
 inline bool fightTag(float t) { return t == TagFight || t == TagEnemy || t == TagSpot || t == TagOrder || t == TagTeam || t == TagAim; }
+
+inline bool clockTag(float t) { return t == TagClock || t == TagClockOrder; }
 
 inline FILE* logFile;
 inline void log(const char* format, ...) {
@@ -37,6 +42,7 @@ inline void log(const char* format, ...) {
 } // namespace lt
 #include "roam.h"
 #include "smooth.h"
+#include "ground.h"
 namespace lt {
 struct Slot {
     uint8_t* at; float tag; Vec v; int phase, flips; bool battle;
@@ -46,7 +52,7 @@ struct Slot {
         battle = own() && (w == tag + Combat || w == tag + Combat + 1);
         if (battle) w -= Combat;
         if (w != tag && w != tag + 1) return false;
-        const float limit = tag == TagInbox || tag == TagEcho || groupTag(tag) ? 5000000.f : fightTag(tag) || (tag >= 7611001 && tag < 7690000) ? 1e9f : tag == TagReplica || tag == TagStatus || own() ? 1000000.f : 3600.f; // the feature bits go past 3600
+        const float limit = tag == TagInbox || tag == TagEcho || groupTag(tag) ? 5000000.f : fightTag(tag) || clockTag(tag) || (tag >= 7611001 && tag < 7690000) ? 1e9f : tag == TagReplica || tag == TagStatus || own() ? 1000000.f : 3600.f; // the feature bits go past 3600
         if (!(std::fabs(v.x) < limit && std::fabs(v.y) < limit && std::fabs(v.z) < limit)) return false;
         const int next = int(w - tag);
         if (phase >= 0 && next != phase) flips++;
@@ -80,7 +86,7 @@ class Bridge {
     SRWLOCK busy_ = SRWLOCK_INIT; // held by whoever uses the link: an update or the keeper
     float ownTag_ = TagHost;
     bool ready_, havePending_, canPlace_, facing_, chain_, short_, events_, parties_, join_; int heldFor_; float held_[6], stood_[3]; float pending_[3];
-    Roam roam_;
+    Roam roam_; GroundTest ground_;
     int seq_, refresh_, verified_, commands_, misses_, demoStart_;
     int64_t previous_, lastReport_; bool wasLinked_, wasBattle_;
     Pose last_; int64_t beatAt_, stalledAt_; bool placed_, wasAway_; // last_: what the friend was told last. placed_: the friend has sent a real position
@@ -90,7 +96,7 @@ class Bridge {
     static int64_t now() { return int64_t(GetTickCount64()); }
 
     float tagOf(float w) const {
-        for (float t : {TagReplica, TagEcho, TagInbox, TagRotation, TagStatus, TagFacing, TagFight, TagEnemy, TagSpot, TagOrder, TagTeam, TagAim}) if (w == t || w == t + 1) return t;
+        for (float t : {TagReplica, TagEcho, TagInbox, TagRotation, TagStatus, TagFacing, TagFight, TagEnemy, TagSpot, TagOrder, TagTeam, TagAim, TagClock, TagClockOrder}) if (w == t || w == t + 1) return t;
         if (const float t = worldTag(w)) return t;
         if (w >= TagPlace && w < TagTell + 40) return groupOf(w);
         for (float t : {TagHost, TagJoin})
@@ -132,7 +138,7 @@ class Bridge {
         int kinds[6]{};
         for (int i = 0; i < slotCount_; i++) {
             const Slot& s = slots_[i];
-            if (fightTag(s.tag) || groupTag(s.tag) || worldTag(s.tag)) continue;
+            if (fightTag(s.tag) || groupTag(s.tag) || clockTag(s.tag) || worldTag(s.tag)) continue;
             kinds[s.own() ? 0 : s.tag == TagReplica ? 1 : s.tag == TagRotation ? 2 : s.tag == TagEcho ? 3 : s.tag == TagInbox ? 4 : 5]++;
         }
         log("Scan %llu MB in %lld ms: own=%d replica=%d rotation=%d echo=%d inbox=%d status=%d", static_cast<unsigned long long>(total >> 20),
@@ -258,7 +264,7 @@ class Bridge {
 
     // ---- the shared fight. The script runs it in a loop of its own.
     Slot foe_[6]; bool haveFight_, extras_; int fightPhase_, fightPeers_; int64_t fightAt_, fightSeen_;
-    World world_; Rehearsal rehearsal_; int herdNear_, areaTries_; bool borrowed_; int64_t areaAt_, areaDue_, aloneAt_, goneAt_; Herd herd_; int64_t herdReport_; int herdSeen_; Fight fight_; std::atomic<bool> fightKey_; Pose me_, replica_; bool posed_;
+    World world_; Rehearsal rehearsal_; int herdNear_, areaTries_; bool borrowed_, joined_[Places]; int holder_; int64_t lostAt_, parting_, partedAt_, areaAt_, areaDue_, aloneAt_, goneAt_; Herd herd_; int64_t herdReport_; int herdSeen_; bool calmed_; std::atomic<bool> stay_; Fight fight_; std::atomic<bool> fightKey_; Pose me_, replica_; bool posed_;
     int64_t engageAt_; int engages_; bool wasBattling_, begun_; float areaSeen_[2]; int calms_; int64_t calmAt_;
     float hurt_, teamSeen_, mineSeen_, mineHurt_; int hurts_; int64_t battleAt_, hurtAt_; bool forced_, hurtTold_; float motion_, hitMotion_; int motions_; uint8_t aim_; // what the enemy did to this game's party
     int trial_, trialNear_; int64_t trialAt_, trialNext_, trialSeen_, trialGap_; FightMsg partner_; float trialFrom_, pullFrom_[3], pullTo_[3]; bool trialOk_;
@@ -281,6 +287,13 @@ class Bridge {
         haveFight_ = true; fightPhase_ = -1; fightSeen_ = now();
         log("Shared fight ready%s", extras_ ? "" : ", without party health and targets");
     }
+    // Takes the copies of the host's enemies away. True while there are any.
+    bool sweep(const HerdView v[], int64_t t) {
+        bool any = false; for (int k = 0; k < Places; k++) any |= v[k].there() && v[k].origin > 1;
+        if (!any || t - goneAt_ < 1000) return any;
+        goneAt_ = t; HerdOrder gone{}; gone.remove = true; for (int k = 0; k < Places; k++) if (v[k].there() && v[k].origin > 1) world_.give(k, gone);
+        return true;
+    }
     // The game's own enemies, see herd.h.
     void worldPoll() {
         const int64_t t = now(); const bool sharing = mode_ == Mode::Host || mode_ == Mode::Join;
@@ -291,11 +304,16 @@ class Bridge {
         // The enemy made with F9 has its own rules, and the battle around it would list it here too.
         if (sharing && fight_.active()) { debug.refuse("Finish the shared enemy from F9 first"); aloneAt_ = t; herdNear_ = 0; return; }
         if (mode_ == Mode::Join && !link_->connected()) {     // without the host, its copies go
-            herdNear_ = 0;
-            if (t - aloneAt_ > 5000) for (int k = 0; k < Places; k++) if (v[k].there() && v[k].origin > 1 && t - goneAt_ > 2000) { goneAt_ = t; HerdOrder gone{}; gone.remove = true; world_.give(k, gone); break; }
+            herdNear_ = 0; if (t - aloneAt_ > 5000) sweep(v, t);
             return;
         }
-        aloneAt_ = t;
+        if (mode_ == Mode::Host && !link_->connected()) { if (t - aloneAt_ > 3000) herd_.parted(); } else aloneAt_ = t;
+        if (parting_) {                           // the guest left: first its copies go, then the battle around them, then the bridge
+            herdNear_ = 0; const bool left = sweep(v, t); if (left) partedAt_ = t;
+            if (!left && !debug.calm && !std::exchange(calmed_, true)) { debug.calm = 6; debug.calmAt = t + 500; }
+            if (!--parting_ || (t - partedAt_ > 2000 && !debug.calm)) { log(left ? "Copies of the host's enemies could not be removed" : "Copies of the host's enemies are gone"); parting_ = 0; if (!stay_) stop_ = true; }
+            return;
+        }
         herd_.tick(v, me_.a, me_.battle, world_.answer(), t, o, m);
         const bool decides = mode_ == Mode::Host || mode_ == Mode::Debug; // then only the debug page makes enemies
         if (decides && debug.tick(v, me_, world_.answer(), t, o, m) && now() - t < 75 && world_.make(m)) debug.made(m, t);
@@ -305,8 +323,13 @@ class Bridge {
             // A copy does not start a battle by itself. Put a battle area around one that is close.
             herdNear_ = 0; int copy = -1;
             for (int k = 0; k < Places; k++) if (v[k].there() && v[k].health > 0 && std::hypot(v[k].spot[0] - me_.a[0], v[k].spot[2] - me_.a[2]) < 25) { herdNear_++; if (v[k].origin > 1) copy = k; }
-            if (me_.battle) areaTries_ = 0, areaAt_ = t;
-            else if (copy >= 0 && !m.go && !debug.quiet && areaTries_ < 4 && t - areaAt_ > 3000) { areaAt_ = t; areaTries_++; world_.focus(copy); borrowed_ = true; areaDue_ = t + 300; }
+            // The area belongs to one enemy and ends with it, so the next one gets it then. In a battle we began, the others join it.
+            for (int k = 0; k < Places; k++) if (!v[k].there() || v[k].health <= 0) { joined_[k] = false; if (holder_ == k) { holder_ = -1; lostAt_ = t; std::memset(joined_, 0, sizeof joined_); } }
+            if (me_.battle) { areaTries_ = 0; copy = -1; if (begun_) for (int k = 0; k < Places; k++) if (v[k].there() && v[k].health > 0 && v[k].origin > 1 && !joined_[k] && std::hypot(v[k].spot[0] - me_.a[0], v[k].spot[2] - me_.a[2]) < 25) copy = k; }
+            if (copy >= 0 && !m.go && !areaDue_ && !debug.quiet && areaTries_ < 4 && t - areaAt_ > (me_.battle || t - lostAt_ < 5000 ? 600 : 3000)) {
+                areaAt_ = t; areaTries_++; world_.focus(copy); if (!me_.battle) std::memset(joined_, 0, sizeof joined_);
+                borrowed_ = joined_[copy] = true; if (holder_ < 0 || !me_.battle) holder_ = copy; areaDue_ = t + 300;
+            }
             if (me_.battle || (sharing ? link_->motion.other.battle : mode_ == Mode::World && rehearsal_.looking())) world_.look(t);
         }
         if (sharing) link_->sendHerd(herd_.message());
@@ -314,7 +337,7 @@ class Bridge {
         if (n != herdSeen_) { log("Enemies shared with the friend: %d, only here: %d, made here so far: %d, refused: %d, taken away: %d", herd_.shared(), herd_.alone(), herd_.made(), herd_.refused(), herd_.cleared()); herdSeen_ = n; }
         if (t - herdReport_ < 1000) return;
         herdReport_ = t;
-        for (int k = 0; k < Places; k++) if (v[k].there()) log("enemy %d: kind %.0f health %.0f/%.0f friend's %.0f left %.0f%% at %.1f,%.1f,%.1f apart %.1f", k, v[k].character, v[k].health, v[k].most, v[k].taken, herd_.left(k) * 100, v[k].spot[0], v[k].spot[1], v[k].spot[2], herd_.apart(k));
+        for (int k = 0; k < Places; k++) if (v[k].there()) log("enemy %d: kind %.0f health %.0f/%.0f taken off %.0f left %.0f%% at %.1f,%.1f,%.1f apart %.1f", k, v[k].character, v[k].health, v[k].most, v[k].taken, herd_.left(k) * 100, v[k].spot[0], v[k].spot[1], v[k].spot[2], herd_.apart(k));
     }
     void fightPoll() {
         const int64_t t = now();
@@ -360,7 +383,8 @@ class Bridge {
         else if (!go && !me_.battle && v.health > 0 && engages_ < 6 && t - engageAt_ > 1500) { engageAt_ = t; engages_++; begun_ = true; calms_ = 0; o = FightOrder{}; o.number = engages_ == 3 ? 12 : 9; go = true; }
         if (!go && me_.battle && v.health > 0 && !hurts_ && !forced_ && fight_.host && t - battleAt_ > 15000) { forced_ = true; o = FightOrder{}; o.number = 12; go = true; }
         // The game never ends a battle the script started, so end it once the enemy is gone.
-        if (!go && areaDue_ && t > areaDue_) { areaDue_ = 0; if (!me_.battle && !fight_.active()) { begun_ = true; calms_ = 0; o = FightOrder{}; o.number = 9; go = true; } }
+        if (debug.calm) areaDue_ = 0;
+        if (!go && areaDue_ && t > areaDue_) { areaDue_ = 0; if (!fight_.active()) { begun_ = true; calms_ = 0; o = FightOrder{}; o.number = 9; go = true; } }
         if (!go && debug.calm && t > debug.calmAt) { // asked for on the debug page
             debug.calmAt = t + 1500; if (!me_.battle) debug.calm = 0; else { o = FightOrder{}; o.number = debug.calm-- % 3 ? 10 : 11; go = true; }
         }
@@ -533,6 +557,106 @@ class Bridge {
         }
     }
 
+    // ---- the time of day. Also a loop of its own.
+    Slot sky_[2]; bool haveClock_; int clockPhase_; int64_t clockSeen_, clockTried_, clockReport_, clockHeld_; Clock clock_; bool deafTold_;
+    int hourStep_; int64_t hourAt_, hourSeen_; float hourFrom_, hourHome_, dayFrom_, hourRate_; bool hourSent_, hourShot_; // the one-PC check
+
+    void bindClock() {
+        const Slot* found[2]{};
+        for (int i = 0; i < slotCount_; i++) {
+            Slot& s = slots_[i];
+            if (!clockTag(s.tag) || !s.sample() || s.flips < 3) continue;
+            const int k = s.tag == TagClockOrder;
+            if (found[k]) return;   // never guess between two
+            found[k] = &s;
+        }
+        if (!found[0] || !found[1]) return;
+        sky_[0] = *found[0]; sky_[1] = *found[1]; haveClock_ = true; clockPhase_ = -1; clockSeen_ = now();
+        char s[16]; log("Clock ready: %s, day %.0f", hhmm(sky_[0].v.x, s), sky_[0].v.y);
+    }
+    static const char* hhmm(float hour, char s[16]) { const int t = int(std::fmin(std::fmax(hour, 0.f), 24.f) * 3600); snprintf(s, 16, "%02d:%02d:%02d", t / 3600, t / 60 % 60, t % 60); return s; }
+    // True once for each update of the script, with both values from that update.
+    bool clockNews(int64_t t) {
+        if (!sky_[0].sample()) { haveClock_ = t - clockSeen_ < 1000; return false; }
+        if (sky_[0].phase == clockPhase_) return false;
+        Sleep(1);
+        if (!sky_[0].sample() || !sky_[1].sample() || sky_[1].phase != sky_[0].phase) return false;
+        clockPhase_ = sky_[0].phase; clockSeen_ = t; return true;
+    }
+    void clockPoll() {
+        const int64_t t = now();
+        if (!haveClock_) {
+            if (t - clockTried_ > 20) { clockTried_ = t; bindClock(); }
+            if (mode_ == Mode::Clock && !haveClock_ && !hourStep_ && seq_ > 100) { hourStep_ = 99; log("STOP: this mod has no clock. Update the Flagrum mod"); }
+            return;
+        }
+        if (!clockNews(t)) return;
+        const ClockView v{sky_[0].v.x, sky_[0].v.y}; ClockOrder o{}; char a[16], b[16];
+        if (!(v.hour >= 0 && v.hour <= 24)) return;
+        if (mode_ == Mode::Clock) { clockTrial(v, t); return; }
+        if (mode_ == Mode::Debug) { if (clock_.changed() && order({4, 0})) { log("Clock back at normal speed"); clock_ = Clock{}; } return; }
+        if (mode_ == Mode::Host) {
+            if (v.hour < 24) link_->sendClock({v.hour, v.day});
+            if (link_->connected() && t - clockReport_ > 10000) { clockReport_ = t; log("Clock %s, day %.0f", hhmm(v.hour, a), v.day); }
+            return;
+        }
+        if (mode_ != Mode::Join) return;
+        // While the host's game stands still it sends no clock, and the last one stays right.
+        // It also stays right for a moment after the host is back, until the next one comes. Without that,
+        // the guest's clock was let go while still a minute ahead.
+        if (link_->friendKnown && link_->other.away) clockHeld_ = t;
+        const bool known = link_->connected() && link_->clockAt && (t - link_->clockAt < 3000 || (clockHeld_ && t - clockHeld_ < 3000));
+        const Clock before = clock_;
+        if (clock_.tick(v, known ? &link_->clock : nullptr, t, o)) {
+            const bool ok = order(o); if (!ok) clock_ = before; // ask again at the next update
+            if (ok && o.number < 3) log("Clock set from %s to the host's %s", hhmm(v.hour, a), hhmm(o.value * 24, b));
+            else if (ok) log("Clock %s, %.0f game seconds from the host's", o.number == 4 ? "at normal speed" : o.value ? "rushed" : "stopped", known ? Clock::ahead(v.hour, link_->clock.hour) * 3600 : 0.f);
+        }
+        if (clock_.deaf() != deafTold_) { deafTold_ = clock_.deaf(); log(deafTold_ ? "Clock NOT following: the game ignores the new time" : "Clock follows again"); }
+        if (known && t - clockReport_ > 10000) { clockReport_ = t; log("Clock %s, day %.0f, host %s, day %.0f, %.0f game seconds ahead", hhmm(v.hour, a), v.day, hhmm(link_->clock.hour, b), link_->clock.day, Clock::ahead(v.hour, link_->clock.hour) * 3600); }
+    }
+    bool order(const ClockOrder& o) { return put(sky_[1], clockPhase_, o.value, float(o.number), 0); }
+    // Never leave a clock of ours stopped or rushing when the session ends.
+    void freeClock() {
+        if (!clock_.changed() && !(mode_ == Mode::Clock && hourStep_ && hourStep_ < 99)) return;
+        bool ok = false;
+        for (const int64_t from = now(); haveClock_ && !ok && now() - from < 600; Sleep(2)) if (clockNews(now())) ok = order({4, 0});
+        log(ok ? "Clock back at normal speed" : "Clock could NOT be put back at normal speed. Load the save again");
+        clock_ = Clock{};
+    }
+    // One-PC check: sets, stops and rushes the clock, and puts it back. Each step ends with one line.
+    void clockTrial(const ClockView& v, int64_t t) {
+        struct Step { const char* name; int number; float value; int ms; }; // value: hours for 1 and 2, speed for 3
+        static constexpr Step steps[] = {{"clock-runs", 0, 0, 6000}, {"clock-noon", 1, 12, 4000}, {"clock-night", 1, 22.5f, 5000}, {"clock-next-day", 2, 6, 4000}, {"clock-back", 1, 3, 4000},
+            {"clock-stop", 3, 0, 5000}, {"clock-rush", 3, 128, 5000}, {"clock-normal", 4, 0, 6000}, {"clock-home", 1, 0, 3000}};
+        constexpr int Steps = int(sizeof steps / sizeof *steps);
+        if (hourStep_ >= 99) return;
+        if (!hourStep_) { hourStep_ = 1; hourAt_ = hourSeen_ = t; hourHome_ = hourFrom_ = v.hour; dayFrom_ = v.day; hourSent_ = true; trialOk_ = true; hourShot_ = false; }
+        if (t - hourSeen_ > 500) { hourAt_ += t - hourSeen_; log("Clock check: the script was paused for %.1f s", double(t - hourSeen_) / 1000); }
+        hourSeen_ = t;
+        const Step& s = steps[hourStep_ - 1]; const float want = hourStep_ == Steps ? hourHome_ : s.value; const bool sets = s.number == 1 || s.number == 2;
+        if (!hourSent_) { // the order goes out with this update. If it misses, the next one tries again
+            hourFrom_ = v.hour; dayFrom_ = v.day; hourAt_ = t; hourShot_ = false;
+            hourSent_ = order({s.number, sets ? want / 24 : want}); return;
+        }
+        const int64_t gone = t - hourAt_;
+        if (!sets && gone < 1000) { hourFrom_ = v.hour; return; }  // give the new speed a second to take hold
+        if (sets && !hourShot_ && gone > s.ms - 1500 && hourStep_ != Steps) { hourShot_ = true; log("SHOT %s", s.name); }
+        if (gone < s.ms) return;
+        char d[160], a[16], b[16]; bool ok;
+        if (sets) {
+            const float off = Clock::ahead(v.hour, want) * 3600, days = v.day - dayFrom_, should = s.number == 2 && want < hourFrom_;
+            ok = off > -60 && off < 400 && days == should;
+            snprintf(d, sizeof d, "from %s to %s, asked for %02d:%02d, the day changed by %.0f", hhmm(hourFrom_, a), hhmm(v.hour, b), int(want), int(want * 60) % 60, days);
+        } else {
+            const float rate = Clock::ahead(v.hour, hourFrom_) * 3600 / (float(gone - 1000) / 1000); if (hourStep_ == 1) hourRate_ = rate;
+            ok = hourStep_ == 1 ? rate > 5 && rate < 200 : s.number == 4 ? std::fabs(rate - hourRate_) < hourRate_ * .3f : want ? rate > hourRate_ * 2 : std::fabs(rate) < 2;
+            snprintf(d, sizeof d, "%.1f game seconds a second, now %s, day %.0f", rate, hhmm(v.hour, a), v.day);
+        }
+        result(s.name, ok, d); hourSent_ = false;
+        if (++hourStep_ > Steps) { hourStep_ = 99; log("CLOCK DONE: %s", trialOk_ ? "PASS" : "FAIL"); }
+    }
+
     void tick(int phase, int64_t started) {
         Sleep(3); // the graph writes all five vectors within one update
         if (!own_.sample() || own_.phase != phase || !echo_.sample() || echo_.phase != phase || !inbox_.sample() || inbox_.phase != phase ||
@@ -551,6 +675,7 @@ class Bridge {
         Pose me{started, seq_, own_.battle, {own_.v.x, own_.v.y, own_.v.z, rot_.v.x, rot_.v.y, rot_.v.z}};
         const Pose replica{started, seq_, false, {pos_.v.x, pos_.v.y, pos_.v.z, 0, 0, 0}};
         report(me, replica); me_ = me; me_.ms = started; replica_ = replica; posed_ = true;
+        if (me.battle != wasBattle_) { wasBattle_ = me.battle; log(me.battle ? "Native battle started" : "Native battle ended"); }
 
         if (mode_ == Mode::Probe) {
             if (verified_ >= 100) { if (havePending_) log("PROBE PASS: 100 no-motion round trips, %d missed", misses_); havePending_ = false; return; }
@@ -580,10 +705,12 @@ class Bridge {
         const float* prior = ready_ && havePending_ ? pending_ : nullptr;
         if (mode_ == Mode::Demo) go = demoMove(me, replica, prior, d);
         else if (mode_ == Mode::Moves) go = moves(me, replica, prior, d);
+        else if (mode_ == Mode::Clock) go = false; // clockPoll() runs the check
         else if (mode_ == Mode::Fight || mode_ == Mode::World) go = false; // fightPoll() runs the check, this only changes character
         else if (mode_ == Mode::Roam) { go = roam_.tick(demo_, me, replica, seq_, prior, d, misses_); if (roam_.done()) advance(); }
         else if (mode_ == Mode::Swap) go = swapTest(me, replica, prior, d);
         else if (mode_ == Mode::Leave || mode_ == Mode::Debug) go = false;
+        else if (mode_ == Mode::Ground) go = ground_.tick(demo_, me, replica, seq_, prior, d, misses_, modded_) && roster.steady();
         else if (mode_ == Mode::Smooth) { go = smooth_.run(me, replica, prior, seq_, d); if (smooth_.over()) advance(); }
         else {
             const int mine = character(roster.refreshing() ? roster.want() : roster.me()), wants = character(roster.want());
@@ -634,7 +761,7 @@ class Bridge {
     // player stands, or the connection would look lost. The keeper calls this from its own thread: a scan
     // of a busy game can wait more than a second for Windows. Shorter pauses than 1.2 s are not a menu.
     void beat() {
-        const int64_t t = now(); if (!last_.ms) return;
+        const int64_t t = now(); if (!last_.ms || !link_) return;
         if (last_.seq) { if (t - previous_ < 350) return; last_.seq = 0; stalledAt_ = t; } // seq is unused on the way out, so it marks the start
         else if (t - beatAt_ < 100) return;
         previous_ = beatAt_ = last_.ms = t; // the next update continues instead of restarting the link
@@ -670,7 +797,6 @@ class Bridge {
         status.set(v);
         if (live != wasLinked_) { wasLinked_ = live; if (live) log("Peer live, reconnects=%d", link_->resumes); else log(link_->other.left ? "Friend left" : "Peer quiet for 400 ms"); }
         if (away != wasAway_) { wasAway_ = away; log(away ? "Friend is in a menu or loading" : "Friend is back"); }
-        if (me.battle != wasBattle_) { wasBattle_ = me.battle; log(me.battle ? "Native battle started" : "Native battle ended"); }
     }
     // One-PC check: walk the companion around a 1.5 unit circle beside its starting point.
     bool demoMove(const Pose& me, const Pose& replica, const float* prior, float d[3]) {
@@ -840,11 +966,11 @@ class Bridge {
     void follow(bool resumed = false) {
         int last = -1; int64_t changed = now();
         const float tag = own_.tag;
-        posed_ = false; if (!resumed) { haveFight_ = haveGroup_ = false; world_.drop(); } else fightSeen_ = groupSeen_ = changed;
+        posed_ = false; if (!resumed) { haveFight_ = haveGroup_ = haveClock_ = false; world_.drop(); } else fightSeen_ = groupSeen_ = clockSeen_ = changed;
         for (int k = 0; k < 4; k++) letGo(k);
         asleep_ = awake_ = false;
         while (!stop_ && now() - changed < 2500) {
-            { Hold_ h(busy_); fightPoll(); worldPoll(); groupPoll(); }
+            { Hold_ h(busy_); fightPoll(); worldPoll(); groupPoll(); clockPoll(); }
             if (!pos_.sample() || !rot_.sample()) break;
             if (pos_.phase == rot_.phase && pos_.phase != last) {
                 last = pos_.phase; changed = now(); seq_++;
@@ -867,18 +993,28 @@ public:
         trace_ = trace || mode == Mode::Moves; step_ = -1; stepAt_ = 0; want_ = NAN; topUp_ = 0; turnsOk_ = jumpsOk_ = true;
         swapStep_ = swapAt_ = gone_ = swaps_ = pairs_ = spots_ = tried_ = toward_ = 0; swapShot_ = -1; modded_ = events_ = parties_ = join_ = false; heldFor_ = 0; leave_.begin();
         if (mode >= Mode::Fight) { roster.begin(mode != Mode::Join, prefer); roster.only(way); }
-        mode_ = mode; link_ = link; demo_ = Motion{}; roam_ = Roam{}; canPlace_ = facing_ = false; chain_ = short_ = false; previous_ = -1000; lastReport_ = 0; ownTag_ = TagHost;
+        mode_ = mode; link_ = link; demo_ = Motion{}; roam_ = Roam{}; ground_ = GroundTest{}; canPlace_ = facing_ = false; chain_ = short_ = false; previous_ = -1000; lastReport_ = 0; ownTag_ = TagHost;
         ready_ = havePending_ = wasLinked_ = wasBattle_ = placed_ = wasAway_ = false; last_ = Pose{}; beatAt_ = stalledAt_ = 0;
         seq_ = refresh_ = verified_ = commands_ = misses_ = demoStart_ = 0; stop_ = done_ = false;
-        asleep_ = awake_ = false; haveFight_ = haveGroup_ = groups_ = posed_ = false; groupAt_ = groupSaid_ = 0; groupSeq_ = 0; for (int k = 0; k < 4; k++) { led_[k] = true; letGo(k); } fightKey_ = false; fightPeers_ = 0; fightAt_ = fightReport_ = toldAt_ = 0; stageSeen_ = 0;
+        asleep_ = awake_ = false; haveClock_ = deafTold_ = false; clock_ = Clock{}; clockTried_ = clockReport_ = clockHeld_ = 0; hourStep_ = 0; haveFight_ = haveGroup_ = groups_ = posed_ = false; groupAt_ = groupSaid_ = 0; groupSeq_ = 0; for (int k = 0; k < 4; k++) { led_[k] = true; letGo(k); } fightKey_ = false; fightPeers_ = 0; fightAt_ = fightReport_ = toldAt_ = 0; stageSeen_ = 0;
         fight_.reset(mode != Mode::Join); trial_ = 0; trialAt_ = trialNext_ = trialSeen_ = engageAt_ = battleAt_ = hurtAt_ = 0; hurt_ = teamSeen_ = mineSeen_ = mineHurt_ = 0; hurts_ = 0; forced_ = hurtTold_ = false; motion_ = hitMotion_ = 0; motions_ = 0; aim_ = 0; surveyNext_ = 0; surveySize_ = -1; surveyAt_ = 0; std::memset(surveyed_, 0, sizeof surveyed_); engages_ = calms_ = 0; calmAt_ = 0; wasBattling_ = begun_ = false; partner_ = FightMsg{}; told_[0] = 0;
-        debug.reset(); world_.reset(); herd_.reset(mode != Mode::Join && mode != Mode::World, now()); rehearsal_.reset(); herdNear_ = areaTries_ = 0; borrowed_ = false; areaAt_ = areaDue_ = aloneAt_ = goneAt_ = 0; herdReport_ = 0; herdSeen_ = 0; wait(State::Searching);
+        debug.reset(); world_.reset(); herd_.reset(mode != Mode::Join && mode != Mode::World, now()); rehearsal_.reset(); herdNear_ = areaTries_ = 0; borrowed_ = false; holder_ = -1; lostAt_ = parting_ = partedAt_ = 0; std::memset(joined_, 0, sizeof joined_); areaAt_ = areaDue_ = aloneAt_ = goneAt_ = 0; herdReport_ = 0; herdSeen_ = 0; wait(State::Searching);
     }
     // The fight key or button. Starts a shared fight, or calls off the current one.
     void fightPressed() { fightKey_ = true; }
     void startAll() { start(Mode::Swap, nullptr, true); chain_ = true; }
     void startShort() { start(Mode::Swap, nullptr, true); short_ = true; } // two changes with Noctis following, then the player walks out as Gladio
     void stop() { stop_ = true; }
+    // The guest leaves, but its game still has copies of the host's enemies. The bridge goes on without
+    // the link until they are gone, also after a pause, and then ends by itself.
+    void part() {
+        Hold_ h(busy_); for (int k = 0; k < 4; k++) letGo(k);
+        mode_ = Mode::Debug; link_ = nullptr; havePending_ = ready_ = false; debug.reset(); fight_.reset(false); areaDue_ = 0; stay_ = calmed_ = false; partedAt_ = now();
+        parting_ = 600;                         // script updates, about a minute. A paused game has none
+        log("Left the session. Taking the copies of the host's enemies away");
+    }
+    bool owes() { Hold_ h(busy_); return mode_ == Mode::Join && (herd_.made() || begun_); }
+    bool stay() { Hold_ h(busy_); stay_ = true; return !stop_; } // the debug page is open, so go on afterwards
     void run() {
         const int64_t began = now(); bool found = false;
         HANDLE beats = link_ ? CreateThread(nullptr, 0, keeper, this, 0, nullptr) : nullptr;
@@ -889,7 +1025,7 @@ public:
                 found = true; log("Live script found (%s)", modded_ ? "mod 2.0" : own_.tag == TagHost ? "Noctis" : "Gladio"); if (modded_ || own_.tag == TagHost) leave_.loaded(seq_); else leave_.joined(seq_); follow(); pause(500);
             } else { if (!found && now() - began > 30000) wait(State::NoScript); if (!awake_) pause(3000); }
         }
-        smooth_.stop(); done_ = true;
+        freeClock(); smooth_.stop(); done_ = true;
         if (beats) { WaitForSingleObject(beats, INFINITE); CloseHandle(beats); }
     }
 private:

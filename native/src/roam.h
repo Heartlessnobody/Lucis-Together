@@ -42,7 +42,7 @@ public:
                 log("BLOCKED at %.0f units, turning to %.0f", far_, heading_); renew(m); first_ = true; put(replica.a);
             }
             if (crumbs_ == MarkCount || n >= 1800 || turns_ >= 6 || under) { log("OUT farthest=%.0f marks=%d", farthest_, crumbs_); enter(Alone, seq, m); return false; }
-            peer_[1] = replica.a[1];
+            peer_[1] = replica.a[1]; // not the real ground: on a slope this can put him inside a hill, where he falls. Mode=ground uses real heights
             if (crumbs_ < MarkCount && far_ >= Marks[crumbs_] && !pause_) { std::memcpy(crumb_[crumbs_], replica.a, 12); log("MARK %.0f units", Marks[crumbs_]); crumbs_++; pause_ = 20; }
             if (pause_) pause_--;
             else if (apart(replica.a, peer_) < 4) { peer_[0] += 0.6f * std::sin(heading_ * 0.0174532925f); peer_[2] += 0.6f * std::cos(heading_ * 0.0174532925f); }

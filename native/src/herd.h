@@ -20,10 +20,11 @@ struct HerdMake { bool go; float character, spot[3]; int place; };   // an enemy
 
 class Herd {
     static constexpr int N = HerdMsg::Count;
-    static constexpr float Reach = 60, Step = 1.2f, Apart = 1, Close = .4f, Lost = 8, Near = 50, Beside = 40;
+    static constexpr float Reach = 60, Lead = 150, Apart = 1, Close = .4f, Lost = 8, Near = 50, Beside = 40;
     struct Shared { int place = -1; float raw = 0, taken = 0; double seen = 0, theirs = 0; int64_t at = 0, moved = 0, hit = 0, lost = 0; bool steering = false; }; // theirs: of the whole, 0 to 1
     struct Missing { uint16_t key = 0; int tries = 0; int64_t since = 0, at = 0; }; // the host's enemies that are not here
     Missing missing_[N]; uint16_t making_ = 0; int goal_ = 0; int64_t makeAt_ = 0, extra_[N]{}, removed_[N]{};
+    struct Pace { float x, z; } pace_[N]{}; // how fast each of the friend's enemies runs, units a second
     HerdMsg mine_{}, other_{}; Shared has_[N]; int64_t heard_ = -10000; uint16_t key_ = 0; int alone_ = 0;
     static float flat(const float a[3], const float b[3]) { const float x = a[0] - b[0], z = a[2] - b[2]; return std::sqrt(x * x + z * z); }
     const HerdFoe* theirs(uint16_t key) const { for (const HerdFoe& f : other_.foe) if (key && f.key == key) return &f; return nullptr; }
@@ -123,8 +124,15 @@ public:
     int cleared() const { return cleared_; }
     void reset(bool isHost, int64_t seed) { *this = Herd{}; host = isHost; key_ = uint16_t(seed * 7919); } // unlike the keys before a restart
     const HerdMsg& message() const { return mine_; }
-    void receive(const HerdMsg& m, int64_t now) { other_ = m; heard_ = now; for (int i = 0; i < N; i++) if (mine_.foe[i].key) count(i); }
+    void receive(const HerdMsg& m, int64_t now) {
+        const float s = std::fmax(.06f, float(now - heard_) / 1000);
+        for (int i = 0; i < N; i++) {
+            const HerdFoe &a = other_.foe[i], &b = m.foe[i]; const bool known = b.key && a.key == b.key && s < .6f && flat(a.spot, b.spot) < 4; Pace& p = pace_[i];
+            p = known ? Pace{p.x * .5f + (b.spot[0] - a.spot[0]) / s * .5f, p.z * .5f + (b.spot[2] - a.spot[2]) / s * .5f} : Pace{};
+        }
+        other_ = m; heard_ = now; for (int i = 0; i < N; i++) if (mine_.foe[i].key) count(i); }
     uint16_t key(int place) const { const int i = at(place); return i < 0 ? uint16_t(0) : mine_.foe[i].key; }
+    void parted() { other_ = HerdMsg{}; }    // the friend is gone. What was dealt so far stays counted
     int shared() const { int n = 0; for (int i = 0; i < N; i++) n += has_[i].place >= 0 && mine_.foe[i].key && theirs(mine_.foe[i].key); return n; }
     int alone() const { return alone_; }     // enemies here that the friend's game does not share
     // Distance to the friend's copy of the enemy in this place, or -1.
@@ -162,12 +170,14 @@ public:
             if (left <= 0) { if (now - s.hit >= 500) { s.hit = now; o.total = w.taken + w.most * 2; } continue; }
             if (w.health > left) o.total = w.taken + w.health - float(left);
             if (host || !f || f->stage != HerdFoe::Alive || now - heard_ > 1200) continue;
-            const float far_ = flat(w.spot, f->spot);
+            // Aim at where it is by now: the message was on its way for a while, and the move takes an update.
+            const Pace& p = pace_[f - other_.foe]; const float ahead = std::hypot(p.x, p.z) > 1.5f ? std::fmin(float(now - heard_) + Lead, 400.f) / 1000 : 0;
+            const float goal[3]{f->spot[0] + p.x * ahead, f->spot[1], f->spot[2] + p.z * ahead}, far_ = flat(w.spot, goal);
             s.steering = far_ > (s.steering ? Close : Apart) && far_ < Reach * 2;
-            if (!s.steering || now - s.moved < 190) continue;
+            if (!s.steering || now - s.moved < 90) continue;
             s.moved = now; o.move = true;
-            const float k = far_ > Lost || far_ < .01f ? 1 : std::fmin(Step / far_, .5f);
-            for (int j = 0; j < 3; j++) o.spot[j] = w.spot[j] + (f->spot[j] - w.spot[j]) * k;
+            const float k = far_ > Lost || far_ < .01f ? 1 : .5f;
+            for (int j = 0; j < 3; j++) o.spot[j] = w.spot[j] + (goal[j] - w.spot[j]) * k;
         }
         if (!host) clear(v, now, out);
     }

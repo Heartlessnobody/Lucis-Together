@@ -138,7 +138,8 @@ public:
     enum class State { Following, CatchingUp, Apart, Blocked } follow = State::Following;
     bool fresh{};                              // someone just changed character: put the companion in place at once
     bool canPlace{};                           // the installed script has the place command
-    float reach = 100;                         // how far from the player the companion may go
+    float reach = 1900;                        // tested to 1980: how far from the player the companion may go
+    float limit = 1e9f; int64_t limitAt{};     // where the ground ran out. Forgotten after two minutes
     float kick = 0.25f;                        // upward command for a one-unit jump
     enum Air { Follow, Coast, Straight } air = Follow; // horizontal control in flight; the others are for Mode=moves
     bool connected(int64_t now) const { return valid && now - last < Fresh; }
@@ -147,7 +148,7 @@ public:
         lastYaw = NAN; still = 0; gait = "Idle"; path.clear(); leap = 0; grounded = 0; rising = false;
     }
     void drop() { valid = false; forget(); }
-    void newCompanion() { release(); strayed = false; tries = 0; retryAt = -1; fresh = true; }         // another character now stands in for the peer
+    void newCompanion() { release(); strayed = false; tries = 0; retryAt = -1; limit = 1e9f; fresh = true; }         // another character now stands in for the peer
     // Returns true when this pose ends an interruption.
     bool receive(const Pose& q, int64_t now, bool first) {
         const bool resumed = !connected(now) && !first;
@@ -167,7 +168,8 @@ public:
         if (!connected(now) || other.battle) return leave(local, replica, prior, now, out);
         float x = other.a[0] - replica.a[0], z = other.a[2] - replica.a[2];
         const float dx = other.a[0] - local.a[0], dz = other.a[2] - local.a[2];
-        const float edge = follow == State::Apart ? reach * 0.85f : reach;
+        if (now - limitAt > 120000) limit = 1e9f;
+        const float edgeAt = std::fmin(reach, limit), edge = follow == State::Apart ? edgeAt * 0.85f : edgeAt;
         if (dx * dx + dz * dz > edge * edge) {
             follow = State::Apart; retryAt = -1; tries = 0; directions(local, now);
             return leave(local, replica, prior, now, out);
@@ -180,13 +182,17 @@ public:
         else if (checkAt < 0) { checkAt = now; markX = replica.a[0]; markZ = replica.a[2]; }
         else if (now - checkAt >= 1000) {
             const float mx = replica.a[0] - markX, mz = replica.a[2] - markZ;
-            stuck = mx * mx + mz * mz < 1 ? stuck + 1 : 0;
+            stuck = mx * mx + mz * mz < 1 || drop > 12 ? stuck + 1 : 0; // or falling: no ground under him
             checkAt = now; markX = replica.a[0]; markZ = replica.a[2];
         }
-        if (!behind || settling) fresh = false;
-        const bool lost = !settling && (placing || (fresh && canPlace) || lag > most * most || stuck >= (canPlace ? 2 : 10));
+        if (settling || (lag <= 9 && drop <= 2.8f)) fresh = false; // a few steps off: he walks, as a jump would show
+        const bool lost = !settling && (placing || (fresh && canPlace) || lag > most * most || (tries > 0 && drop > 12) || stuck >= (canPlace ? 2 : 10));
         if (now < retryAt || (lost && (!canPlace || tries >= 3))) {
-            if (now >= retryAt) retryAt = now + 10000;
+            if (now >= retryAt) {
+                retryAt = now + 10000;
+                const float d = std::sqrt(dx * dx + dz * dz);
+                if (d > 100) { limit = d * 0.9f; limitAt = now; } // probably not loaded that far out
+            }
             tries = 0; follow = State::Blocked; snprintf(away, sizeof away, "Companion can't reach your friend yet");
             return leave(local, replica, prior, now, out);
         }
@@ -290,6 +296,8 @@ struct HerdFoe {
     uint16_t key; uint8_t stage; float character, spot[3], dealt, most;
 };
 struct HerdMsg { static constexpr int Count = 8; HerdFoe foe[Count]; };
+// The host's clock, see clock.h. Only the host sends it, in a signed message of its own.
+struct ClockMsg { float hour, day; };
 // Where the host's four party members stand, by the game's player numbers. The guest's game
 // keeps the ones nobody plays at the same places. Players without this reject and ignore it.
 struct GroupMsg { int32_t seq; int64_t ms; uint8_t here; bool battle; float at[4][4]; }; // here: one bit for each who is present. at: x, y, z, facing
@@ -314,6 +322,8 @@ class Link {
     static constexpr uint32_t HerdMagic = 0x3343544c; // LTC3
     static constexpr int HerdFoeSize = 27, HerdSigned = 44 + HerdMsg::Count * HerdFoeSize, HerdSize = HerdSigned + 32;
     int32_t herdSent_{}, herdReceived_{};
+    static constexpr uint32_t ClockMagic = 0x3157544c; // LTW1
+    static constexpr int ClockSize = 84, ClockSigned = 52;
     static constexpr uint32_t GroupMagic = 0x3150544c; // LTP1
     static constexpr int GroupSize = 148, GroupSigned = 116;
     static constexpr u_short Port = 41771;
@@ -322,7 +332,7 @@ class Link {
     bool haveEndpoint_{}, client_{};
     BCRYPT_ALG_HANDLE alg_{};
     uint8_t key_[16]{}, nonce_[16]{}, remote_[16]{};
-    int32_t received_{}, sent_{}, infoReceived_{}, fightReceived_{}, fightSent_{}, groupReceived_{}, groupSent_{}; uint8_t said_[2]{255, 255};
+    int32_t received_{}, sent_{}, infoReceived_{}, fightReceived_{}, fightSent_{}, groupReceived_{}, groupSent_{}, clockReceived_{}, clockSent_{}; uint8_t said_[2]{255, 255};
     int64_t stamp_[16]{};
     // How many updates old an acknowledgement may be. Must stay below 16.
     static constexpr int Window = 12;
@@ -385,7 +395,7 @@ class Link {
         if (!std::memcmp(b + 30, zero, 16)) return false;
         if (std::memcmp(b + 30, remote_, 16)) {
             if (connected()) return false;
-            std::memcpy(remote_, b + 30, 16); received_ = infoReceived_ = fightReceived_ = groupReceived_ = herdReceived_ = 0; herdNew = false; groupNew = false; friendKnown = false; other = Info{}; fight = {}; fightNew = false; peers++; motion.drop();
+            std::memcpy(remote_, b + 30, 16); received_ = infoReceived_ = fightReceived_ = groupReceived_ = clockReceived_ = herdReceived_ = 0; herdNew = false; clockAt = 0; groupNew = false; friendKnown = false; other = Info{}; fight = {}; fightNew = false; peers++; motion.drop();
         }
         if (q.seq <= received_) return false;
         received_ = q.seq;
@@ -431,6 +441,16 @@ class Link {
         herdReceived_ = seq; herd = m; herdNew = true;
         return true;
     }
+    bool acceptClock(const uint8_t* b) {
+        uint8_t mac[32];
+        if (!sign(b, mac, ClockSigned)) return false;
+        int bad = 0; for (int i = 0; i < 32; i++) bad |= mac[i] ^ b[ClockSigned + i];
+        if (bad || b[4] || !client_ || !connected() || std::memcmp(b + 8, nonce_, 16) || std::memcmp(b + 24, remote_, 16)) return false;
+        int32_t seq; ClockMsg m; std::memcpy(&seq, b + 40, 4); std::memcpy(&m.hour, b + 44, 4); std::memcpy(&m.day, b + 48, 4);
+        if (seq <= clockReceived_ || !(m.hour >= 0 && m.hour < 24 && m.day >= 0 && m.day < 1e6f)) return false;
+        clockReceived_ = seq; clock = m; clockAt = now();
+        return true;
+    }
     bool acceptGroup(const uint8_t* b) {
         uint8_t mac[32];
         if (!sign(b, mac, GroupSigned)) return false;
@@ -445,6 +465,7 @@ class Link {
     }
 public:
     HerdMsg herd{}; bool herdNew{};            // the friend's latest list of enemies
+    ClockMsg clock{}; int64_t clockAt{};       // the host's clock and when it came, 0 for never
     GroupMsg group{}; bool groupNew{};         // the host's latest party places, taken by the bridge
     FightMsg fight{}; bool fightNew{};         // the friend's latest fight state, taken by the bridge
     Motion motion;
@@ -519,6 +540,13 @@ public:
         if (client_) send(socket_, reinterpret_cast<char*>(b), HerdSize, 0);
         else sendto(socket_, reinterpret_cast<char*>(b), HerdSize, 0, reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);
     }
+    void sendClock(const ClockMsg& m) {
+        if (client_ || !haveEndpoint_ || !connected()) return;
+        uint8_t b[ClockSize]{}; const int32_t seq = ++clockSent_;
+        std::memcpy(b, &ClockMagic, 4); std::memcpy(b + 8, remote_, 16); std::memcpy(b + 24, nonce_, 16);
+        std::memcpy(b + 40, &seq, 4); std::memcpy(b + 44, &m.hour, 4); std::memcpy(b + 48, &m.day, 4);
+        if (sign(b, b + ClockSigned, ClockSigned)) sendto(socket_, reinterpret_cast<char*>(b), ClockSize, 0, reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);
+    }
     void exchange(Pose own) {
         uint8_t b[512];
         own.seq = ++sent_; stamp_[sent_ % 16] = now();
@@ -540,8 +568,8 @@ public:
                 const int e = WSAGetLastError();
                 if (e == WSAEWOULDBLOCK) break;
                 if (e == WSAEMSGSIZE) { rejected++; continue; }
-                // Nobody is listening yet, or the network dropped. Retry next tick.
-                motion.drop(); break;
+                // Nobody is listening yet, or the network dropped. Read on: a goodbye may be waiting behind this.
+                motion.drop(); continue;
             }
             if (client_) from = endpoint_;
             const bool same = from.sin_addr.s_addr == endpoint_.sin_addr.s_addr && from.sin_port == endpoint_.sin_port;
@@ -549,6 +577,7 @@ public:
             uint32_t kind = 0; if (n >= 4) std::memcpy(&kind, b, 4);
             if (n == FightSize && kind == FightMagic) { if (!same || !acceptFight(b)) rejected++; continue; }
             if (n == HerdSize && kind == HerdMagic) { if (!same || !acceptHerd(b)) rejected++; continue; }
+            if (n == ClockSize && kind == ClockMagic) { if (!same || !acceptClock(b)) rejected++; continue; }
             if (n == GroupSize && kind == GroupMagic) { if (!same || !acceptGroup(b)) rejected++; continue; }
             if (n == InfoSize) { if (!acceptInfo(b)) rejected++; continue; }
             const int32_t before = received_; uint8_t peer[16]; std::memcpy(peer, remote_, 16);

@@ -40,12 +40,15 @@ Feature bit 4096 says that the script reports where all four party members stand
 
 ## Inside the game's own menus (needs the co-op menu mod)
 
-A second Flagrum mod, still in testing, changes the scripts of the main menu, map, quest list, map photos and Esc menu. With it:
+A second Flagrum mod changes the scripts of the main menu, map, quest list, map photos and Esc menu. With it:
 
 - A **Co-op** entry appears under the last entry of the main menu and the Esc menu while their first page shows. Press **F10** to open it. The game's own cursor cannot reach it, because the DLL draws it over the menu, and the game holds the mouse in the middle of its main menu.
-- The scripts no longer raise the game's pause counter while a session is open. In the live test the co-op script then kept running behind the Esc menu, but not behind the main menu and map, because the game program pauses those by itself. A newer version of the mod undoes the program's pause as well and locks the player's controls while a menu is open, so menu keys no longer move the character. It has not run in the game yet. Do not ship the menu mod before that.
+- The main menu, map, Esc menu and quest list keep the game running while a session is open, and lock the player's controls so menu keys don't move the character. This passed in the live game. Enemies can hit a player who is in a menu or reading a tip. After the session they pause the game again.
+- Dialog windows keep it running too, and so do small tip boxes, even without this mod. Tips passed in the live game. Dialogs passed only in tests, because none came up there.
 
-The scripts write a tagged vector while a menu is open and only read a second one that says whether a session runs. `src/menus.h` finds both with the same kind of scan as below. It scans up to six times in the first five minutes, again when a session starts, and stops once it has seen a menu open. The only thing it writes is the x of that second vector, 0 or 1. Without the mod it finds nothing and writes nothing. It is off unless `Menus=1`.
+The scripts write a tagged vector while a menu or dialog is open and only read a second one that says whether a session runs. `src/menus.h` finds both with the same kind of scan as below. It scans up to six times in the first five minutes, again when a session starts, and stops once it has seen a menu open. The only thing it writes there is the x of the second vector: 1 during a session, otherwise 0. `Menus=0` turns all of this off, tips included.
+
+Tips and dialogs are paused by the game's program. It counts who holds the pause, and sets one byte when the count leaves 0. Once a frame it copies that byte to the one that stops the world and every field script, so no script can undo it. In a session, when a tip or dialog opens and the world ran until then, the DLL clears that byte, once. One that was already open is let go when the session starts. It leaves the count alone, so the game's own step at closing still fits. It finds the byte and the tip box through fixed places in the program and checks the objects' function tables first, so in another build of the game it does nothing. Until the tip or dialog closes, a further pause doesn't stop the game either.
 
 ## How it reaches the script
 
@@ -57,6 +60,14 @@ The desktop overlay already proved, in game, that the 1.9.1 graph's tagged vecto
 - It opens no process handles, hooks no functions and patches no code.
 - F10 and F9 are normal Windows hotkeys, registered only while the game is in front. The DLL reads no other keys outside its own lobby. It reads the controller while the game is in front.
 - It speaks LT19, so a DLL player and an overlay player can link. Movement and connection rules match `src/PartyLink.cs`, including the fixes from pull request 1.
+
+## Time of day
+
+The guest's clock follows the host's. The one-PC check passes in the real game: the time is set forward, back and past midnight, and the clock stops, rushes and returns to normal speed (32.1 game seconds a second). The sky matched. On two PCs, a guest who was two hours behind was set to the host's time at once and then stayed 3 to 8 game seconds behind. After a 20-second menu on the host it stayed 55 game seconds ahead, because its clock was let go too early. That is fixed, and the fix held on two PCs with alpha 10. In a shared fight there, the host's clock lost about 45 game seconds while its script kept its pace, and the guest stayed 40 ahead, even after rejoining. Gaps over 20 game seconds are now closed, at twice the normal speed instead of four times when behind. That change is only tested outside the game.
+
+The script reads the hour and the day from `SequenceVariableWorldTimer`. It sets the time by writing a fraction of a day to that node's `setting_` pin, as the game's online mode does before camp. With `passingDay_` on, a time earlier than now means the next day. With it off, the day stays the same, so the clock can go back. `SequenceActionSetWorldTimerSpeed` runs the clock at a given speed through `start_`. 32 game seconds a second is normal. Its `stop_` input holds the clock until the next `start_`. `days_` is a kind of number that `IntToFloat` turns into 0, so the script reads it through an int variable, as the game does.
+
+The host sends its clock in a signed message (`LTW1`, 84 bytes, 10 per second). The rules for the guest are in `src/clock.h`, and the script half is `src/Clock.ps1`. The day number is only logged. It changes on the guest when the host's time is past midnight, so it stays equal after the same save. `Mode=clock` checks each of these steps on one PC.
 
 ## Shared fight
 
@@ -80,7 +91,9 @@ In the next live test (one PC, alpha 6 base) the enemy attacked: six hits of 56 
 
 On two real PCs (alpha 7 base) one shared enemy worked: it appeared at the same spot within about a second, the two copies stayed 0.5 units apart in the middle and 2.8 at most, health matched, both copies went for Noctis for most of the fight, it fell on both PCs within about 2 seconds and battle mode ended on both. A paused PC falls behind until its tip or menu is closed. In the second fight one PC was paused for 40 seconds, the copies drifted 5.1 apart and its enemy stayed at full health, and the fight was called off before it could catch up. A friend's health, the attack moments and rewards are not shared, and party members nobody plays fight separately on each PC.
 
-Ordinary enemies are shared by `src/herd.h`, and the host decides. The host gives each of its enemies a key, and the guest pairs its own with them: the same kind, the nearest first. Both then count damage as above and the guest's enemy is moved to where the host's is. An enemy the guest lacks is made there after a short wait, in case the game brings its own. An enemy the host lacks is taken away when it is close to one the host does have. If the guest is not in a battle, a battle area is put around a copy that is near. Without the host, the copies go. The list, up to eight enemies, travels in a third signed message (`LTC3`, 292 bytes). This passes in the simulator and between two stand-in games. It has not run on two real PCs yet.
+Ordinary enemies are shared by `src/herd.h`, and the host decides. The host gives each of its enemies a key, and the guest pairs its own with them: the same kind, the nearest first. Both then count damage as above and the guest's enemy is moved to where the host's is. An enemy the guest lacks is made there after a short wait, in case the game brings its own. An enemy the host lacks is taken away when it is close to one the host does have. If the guest is not in a battle, a battle area is put around a copy that is near. Without the host, the copies go. The list, up to eight enemies, travels in a third signed message (`LTC3`, 292 bytes). This passes in the simulator and between two stand-in games.
+
+In the first test on two real PCs (1 January, alpha 9 base) ten enemies were shared and none refused. Health, damage and deaths matched, and battles ended. Three things went wrong. Running enemies were up to 12 units apart, because the correction was slower than they run. A battle stopped and began again about 4 seconds later when the enemy that held the battle area died. When the guest left in the middle of a fight, its copies and the battle stayed. All three are changed since then and pass between two stand-in games: the guest now aims at where the host's enemy will be, the area passes to the next enemy at once, and the DLL keeps running after the guest leaves until the copies and the battle are gone. The changes have not run on two real PCs yet.
 
 `src/World.ps1` gives up to eight ordinary enemies a place each, where the DLL can read, move, hurt or remove them. It can also create an enemy by its character number, using the files listed in `src/enemies.csv`. `Mode=world` rehearses the guest's side on one PC: the DLL plays a host with a Sabertusk and a small Garula, which the game has to make, move, fight and take away. Each step ends with a `WORLD ... PASS` or `FAIL` line in the log. On one real PC, moving, hurting, creating a Sabertusk and a small Garula, and removing both a created and an ordinary enemy passed. The rehearsal passed every step there too: each enemy was made in about a second, the Sabertusk stayed 1.1 units from the made-up host's on average, battle mode came on by itself, it attacked the party, and both went when the host's did. The game listed no enemies outside battle. Nobody has seen the created Garula up close yet, as the camera faced away.
 
@@ -116,7 +129,13 @@ The old 15-unit limit came from this mod, not from the game. The companion now f
 
 A companion that is stuck for two seconds, or more than 12 units behind, is placed beside the other player with the game's own party placement action. The script reports that it has this command, so an older mod never receives it and the companion walks instead. After three failed placements the game's AI keeps the companion for 10 seconds, and then the DLL tries again.
 
-`reach` is 100. In the real game Gladio stood on solid ground and was placed correctly up to there. He fell at about 170, but that was the test's fault: it gave its made-up friend a wrong height, inside a hill. So 100 is a tested distance, not the limit of the loaded ground. `Mode=roam` repeats that measurement.
+**Whose ground is loaded.** Each PC runs its own game, which loads the world around its own player. So the ground around your friend is always there on your friend's PC. On your PC it is only needed for the companion, and FFXV keeps some of it loaded beyond you.
+
+An earlier version stopped at 100 units because Gladio fell through the ground at about 170 in a live run. That reading was wrong. The game's height data puts the ground there at 92.6, and Gladio was at 84.9, inside a hill: the test's made-up friend had copied Gladio's own height instead of the real one. At 150 units he stood within 0.04 of the game's most detailed ground.
+
+`reach` is 1900. In a live `Mode=ground` run around Hammerhead, the companion stood and walked on solid ground at all 11 points from 170 to 1,980 units away. That held for Noctis as the player with Gladiolus sent out, and for Gladiolus as the player with Noctis sent out. The player never lost the ground under him either. Each point took about ten seconds, so long stays and long walks far away are untested, and so are other regions.
+
+If the ground ends sooner somewhere, the companion falls or cannot be placed. After three failed placements the DLL gives him back to the game, stays 10% inside that distance, and tries farther out again after two minutes. `Mode=ground` needs `LucisTogether-points.txt` beside the DLL: `x y z` of each point and the height eight units further along x, nearest first.
 
 ## Settings
 
@@ -124,14 +143,14 @@ Normal play needs no settings. For tests, put `LucisTogether.ini` beside the DLL
 
 ```ini
 [LucisTogether]
-Mode=lobby            ; lobby (default), probe, demo, moves, roam, swap, fight, leave, smooth, all, short, host, join or off
+Mode=lobby            ; lobby (default), probe, demo, moves, roam, ground, swap, fight, clock, leave, smooth, all, short, host, join or off
 Address=192.168.1.20  ; host mode only: this PC's private address
 Invite=               ; join mode: the host's LT9 code
 SecondCopy=0          ; 1 allows two games on one PC and offers 127.0.0.1
 Name=                 ; the name your friend sees, saved by the lobby
 Character=            ; mod 2.0: start as noctis, gladio, ignis or prompto
 Controller=1          ; 0 ignores the controller
-Menus=0               ; 1 links the co-op menu mod, still in testing
+Menus=1               ; 0 ignores the co-op menu mod
 Key=F10               ; the key that opens the co-op menu, F1 to F12. The game's defaults leave F2, F3 and F9 to F12 free, and Steam uses F12
 Jumps=1               ; 0 stops the companion from copying jumps
 Turns=1               ; 0 stops the companion from copying turns on the spot
@@ -143,6 +162,7 @@ Trace=0               ; 1 logs every update, with the way the companion faces if
 - `demo` walks Gladio around a small circle for a minute, with no network.
 - `moves` makes Gladio turn, walk and jump, then logs the result of each step. It needs no network and no second player.
 - `fight` creates one enemy, acts as a second player who hits it, and logs a PASS or FAIL for each step. Stand on open ground away from an outpost and press F9 to start. `FightDelay=5` starts it by itself after 5 seconds instead. Fight normally when the log asks, and let it hit you when nobody was hurt yet. It needs the 2.0 mod, but no second player. `Character=Gladiolus` runs it as Gladiolus.
+- `clock` checks the time of day in about a minute, and logs a PASS or FAIL for each step. It reads the clock, sets it to noon, to night, past midnight and back, stops it, rushes it, and puts the time back. The day ends up one later, so don't save. It needs a mod with the clock, but no network and no second player.
 - `roam` leads Gladio away from Noctis, up to 800 units, and logs what the game does with him. It needs the 2.0 mod, takes up to five minutes, and needs no second player.
 - `swap` needs mod 2.0. It plays each party member in turn and walks the other three a few steps with each. No network or second player.
 - `leave` checks that a changed character still answers the keys outside an outpost. Each time you load a save, it becomes Gladiolus in the next way: the game's switch, the full change, and the direct change. Hold W and walk out. It logs where he stops or that he got 120 units away. With the 1.9.1 mod it checks that mod's join instead.
@@ -160,7 +180,7 @@ Trace=0               ; 1 logs every update, with the way the companion faces if
 
 `./build.sh` needs mingw-w64. `python3 tests/run.py` needs wine, mono, mcs, Xvfb, openbox, xdotool and ImageMagick. The tests run the DLL in a stand-in `ffxv_s.exe` that follows the graph's data protocol. It has no AI, collision, animation or engine timing.
 
-The lobby test uses a real mouse and keyboard path on two virtual screens. `python3 tests/run.py lobby` runs the unit checks and that test only, and `menus` does the same for the entry in the game's menus. The other parts are `unit`, `singles`, `linked` and `picker`. Run them one at a time, because they share a network port. `preview.exe` draws every lobby and panel state, and GitHub keeps the pictures it makes on Windows. GitHub builds the DLL on every push, scans it with Defender and runs the probe on Windows.
+The lobby test uses a real mouse and keyboard path on two virtual screens. `python3 tests/run.py lobby` runs the unit checks and that test only, and `menus` does the same for the entry in the game's menus. The other parts are `unit`, `singles`, `short`, `clock`, `linked` and `picker`. Run them one at a time, because they share a network port. `preview.exe` draws every lobby and panel state, and GitHub keeps the pictures it makes on Windows. GitHub builds the DLL on every push, scans it with Defender and runs the probe on Windows.
 
 `../tests/GraphSim.py graph.xml` runs the nodes of the built mod script outside the game, for every pair of player and companion. It shows the wiring is right, not how FFXV reacts.
 
