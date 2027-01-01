@@ -193,8 +193,6 @@ $takes=@(foreach($k in 0..3){
   # plays Gladio with Ignis: a new party with $k in the first place, then the same number for
   # the player. The save numbers swap Prompto and Ignis. It names all four, so it needs all
   # four present, or it would add someone the story has taken away.
-  # drawMenu_ is on, as in most of the story's own party changes. With it off the health panel and weapon
-  # kept showing the old character until a battle or a pause. Not checked in the game yet.
   $regroup=New-Guard $k
   $idle=New-TestNode 'Black.Sequence.Control.GameFlag.SequenceActionControlIfGameFlagFixId' '<label_ type="Fixid" fixid="17190020">PLAYER_CHANGE_CHANGING</label_><value_ type="int">0</value_><operater_ value="0" type="enum">EQUAL</operater_>'
   Connect-Pins $regroup.go false_ $idle in_
@@ -202,7 +200,7 @@ $takes=@(foreach($k in 0..3){
   foreach($j in 0..3){if($j -ne $k){$here=New-Branch $inParty[$j] resultPin_;Connect-Pins $from true_ $here in_;$from=$here}}
   $order=@($k)+@(0,1,3,2|Where-Object {$_ -ne $k})
   $slots='';foreach($i in 0..3){$slots+='<partySaveBankNumber'+($i+1)+'_ '+$saves[$order[$i]]+'</partySaveBankNumber'+($i+1)+'_>'}
-  $group=New-TestNode 'Black.Sequence.Actor.SequenceActionChangeParty' ($isolated+'<isUseRayCheck_ type="bool">False</isUseRayCheck_><UpperExtentOffset type="float">2</UpperExtentOffset><LowerExtentOffset type="float">3</LowerExtentOffset><isSpecifyParty_ type="bool">True</isSpecifyParty_>'+$slots+'<isSpecifyGuestParty_ type="bool">False</isSpecifyGuestParty_><partySaveBankNumber5_ value="-1" type="enum">SAVE_PLAYER_NONE</partySaveBankNumber5_><isNeedSetUserControlActor_ type="bool">True</isNeedSetUserControlActor_><drawMenu_ type="bool">True</drawMenu_><toReleasePartyOverride_ type="bool">True</toReleasePartyOverride_><joinToBattle_ type="bool">False</joinToBattle_><noRefreshParty_ type="bool">False</noRefreshParty_>')
+  $group=New-TestNode 'Black.Sequence.Actor.SequenceActionChangeParty' ($isolated+'<isUseRayCheck_ type="bool">False</isUseRayCheck_><UpperExtentOffset type="float">2</UpperExtentOffset><LowerExtentOffset type="float">3</LowerExtentOffset><isSpecifyParty_ type="bool">True</isSpecifyParty_>'+$slots+'<isSpecifyGuestParty_ type="bool">False</isSpecifyGuestParty_><partySaveBankNumber5_ value="-1" type="enum">SAVE_PLAYER_NONE</partySaveBankNumber5_><isNeedSetUserControlActor_ type="bool">True</isNeedSetUserControlActor_><drawMenu_ type="bool">False</drawMenu_><toReleasePartyOverride_ type="bool">True</toReleasePartyOverride_><joinToBattle_ type="bool">False</joinToBattle_><noRefreshParty_ type="bool">False</noRefreshParty_>')
   $play=New-TestNode 'Black.Sequence.Action.Level.SequenceActionChangePlayer' ($isolated+'<playerBankNumber_ '+$saves[$k]+'</playerBankNumber_>')
   Connect-Pins $from true_ $group in_
   Connect-Pins $group started_ $play in_

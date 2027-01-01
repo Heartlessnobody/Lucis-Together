@@ -117,6 +117,20 @@ The mod leaves the game's own on/off setting for character changes alone. FFXV's
 
 If the game undoes three changes in a row, the DLL gives up and says so. `Way=` in the settings (or `LiveTest.ps1 -Way party`) allows only one way, for tests.
 
+### The health panel
+
+After a character change, FFXV's health panel and weapon display can keep the old character. Both come right after the next battle or pause: opening and closing the main menu is enough. It happens on every PC and with every character.
+
+**Tried, and not enough:** `drawMenu_` on in the party change (`src/Graph.ps1`). In a live check Noctis to Ignis gave the right weapon but the wrong health line, and Ignis to Noctis the right health line but the wrong weapon. It was taken out again.
+
+**Next lead, not tried:** in the game's script `qt_ch03_0022_02.ebex` (`quest/ravettrice/scenario_ch03/qt_ch03_0022/`), a party change is followed by a `SequenceActionMenuLogic` node that is triggered through `triInPorts_.UpdateMembers`. Its name suggests that it refreshes the panel. The same node could follow `$play`, the last step of the party change in `src/Graph.ps1`. Three things have to be read from the game's own files first:
+
+1. That script, as XML, for the `SequenceActionMenuLogic` node and the `SequenceVariableResidentSwfEntryEntity` wired to its `swfEntryEntity_`. Needed are `entitySearchLabelId_` with its `fixid`, `swfEntryPackagePath_` and `pinNum_`.
+2. Every other `SequenceActionMenuLogic` node in the game's scripts with a pin that names members, a leader, a player, a party or a status. One of them may set the leader.
+3. The script that `swfEntryPackagePath_` names, for the orders it accepts.
+
+Do not commit any of these files. A new node needs the `fixid` number on its label, not only the name. Check the result with two changes, there and back, without a battle or a pause in between.
+
 ## Playing far apart
 
 The old 15-unit limit came from this mod, not from the game. The companion now follows the other player up to `Motion::reach` units from you. Farther out, it is a normal party member until you meet again. No height limit applies.

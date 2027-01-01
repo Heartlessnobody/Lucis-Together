@@ -193,7 +193,6 @@ class Sim:
             four = [self.nodes[i].find('partySaveBankNumber%d_' % n) for n in range(1, 5)]
             assert all(NAMES[int(x.get('value'))] == x.text for x in four) and sorted(x.get('value') for x in four) == list('0123'), 'someone would leave the party'
             assert set(self.party) == {0, 1, 2, 3} and not self.battle and not self.changing
-            assert self.text(i, 'drawMenu_') == 'True', 'the health panel would stay on the old character'
             self.first = [four[0].get('value')]; self.log.append((self.now, 'group', SAVES[int(self.first[0])])); self.fire(i, 'started_')
         elif k == AI:
             who = self.actor(*self.one(i, 'actor_'))
