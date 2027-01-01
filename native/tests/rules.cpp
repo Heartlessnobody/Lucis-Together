@@ -263,23 +263,24 @@ static int clocks() {
     int seed = 5; const auto dice = [&](int n) { seed = int((uint32_t(seed) * 1103515245u + 12345u) & 0x7fffffff); return (seed >> 8) % n; };
     CHECK(Clock::ahead(1, 23) == 2 && Clock::ahead(23, 1) == -2 && Clock::ahead(5, 5) == 0);
     for (int game = 0; game < 500; game++) {
-        Clock k; ClockOrder o; double host = 3 + dice(2400) / 2400., mine = 3 + dice(2400) / 2400., speed = 32; int64_t now = 1000000; int sets = 0, late = 0, hold = 0;
+        Clock k; ClockOrder o; double host = 3 + dice(2400) / 2400., mine = 3 + dice(2400) / 2400., speed = 32; int64_t now = 1000000; int sets = 0, late = 0, hold = 0, busy = 0;
         ClockMsg old[4]{}; for (auto& m : old) m = {float((host - std::floor(host)) * 24), 3};
-        const int lag = dice(4);
+        const int lag = dice(4), slow = 900 + dice(300);
         for (int i = 0; i < 1500; i++) {
-            now += 100; if (hold) hold--; else host += 3.2 / 86400;
+            now += 100; if (hold) hold--; else host += (game % 3 == 2 && i >= 900 && i < slow ? 2.7 : 3.2) / 86400; // or a fight slows it a little
             if (i == 500 && game % 3 == 0) hold = 100;                 // the host loads for 10 s
             if (i == 700 && game % 3 == 1) host = std::floor(host) + 1.25; // the host camps
             mine += speed * .1 / 86400;
             old[i % 4] = {float((host - std::floor(host)) * 24), float(std::floor(host))};
             const ClockView v{float((mine - std::floor(mine)) * 24), float(std::floor(mine))}; const double was = mine;
             if (!k.tick(v, &old[(i + 4 - lag) % 4], now, o)) continue;
+            if (i > 1300 && o.number < 4) busy++;
             CHECK(o.number >= 1 && o.number <= 4 && (o.number > 2 || (o.value >= 0 && o.value < 1)));
             if (o.number < 3) { mine = std::floor(mine) + o.value; if (o.number == 2 && was > mine) mine += 1; sets++; late = i; CHECK(o.number == 1 || mine > was); }
             else speed = o.number == 3 ? o.value : 32;
         }
         double d = mine - host; d -= std::round(d);
-        CHECK(std::fabs(d) * 86400 < 90 && sets <= 1 + (game % 3 == 1) && late < 710 && !k.changed() && speed == 32);
+        CHECK(std::fabs(d) * 86400 < 32 && !busy && sets <= 1 + (game % 3 == 1) && late < 710 && !k.changed() && speed == 32);
         k.tick({5, 3}, &old[0], now, o); int frees = 0; bool ends = false;  // then the link is lost
         for (int i = 0; i < 100; i++) { now += 100; if (k.tick({5, 3}, nullptr, now, o)) { CHECK(o.number == 4); frees++; } ends = !k.changed(); }
         CHECK(ends && frees <= 3);

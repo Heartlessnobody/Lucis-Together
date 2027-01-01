@@ -120,7 +120,7 @@ The friend's clock follows the host's. The host's clock is never changed. It wor
 Both games run their clocks at the same speed, so two players who start from the same save only need small corrections. The host's clock runs on while the friend loads, about half an hour of game time per minute, and resting moves it by hours.
 
 - **More than 10 game minutes apart:** the friend's clock is set to the host's at once.
-- **More than 1 game minute apart:** the friend's clock stops, or runs about four times as fast, until it is within 10 game seconds. The sky doesn't jump.
+- **More than 20 game seconds apart:** the friend's clock stops, or runs twice as fast, until it is within 10 game seconds. A fight can cause such a small gap. The sky doesn't jump.
 - **The host is loading or paused:** the host's clock stands still, so the friend's waits for it.
 - **The link ends:** the friend's clock goes back to its normal speed and keeps the time it has.
 

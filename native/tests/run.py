@@ -327,12 +327,12 @@ def clean(*g): return not any(x.end['violations'] for x in g)
 def skyMeets():
     h, j = [x.done() for x in under('hours', ['--clock', 2300, '--features', 191 + 4096], ['--clock', 1900, '--features', 191 + 4096])]; r = off(h, j)
     print('     ' + '\n     '.join(re.findall('Clock .*', j.log)[:6]))
-    check(max(abs(e) for t, e in r) > 14000 and after(r, 25) < 75 and orders(j)[0] == 1 and not orders(h) and clean(h, j), 'clock: a guest 4 hours behind is set to the host\'s time, within %.0f game seconds, and the host\'s clock is never touched' % after(r, 25))
+    check(max(abs(e) for t, e in r) > 14000 and after(r, 25) < 30 and orders(j)[0] == 1 and not orders(h) and clean(h, j), 'clock: a guest 4 hours behind is set to the host\'s time, within %.0f game seconds, and the host\'s clock is never touched' % after(r, 25))
     h, j = [x.done() for x in under('load', ['--clock', 2356, '--stall', 22, '--restall', 30, '--for', 7], ['--clock', 5], 53, 60)]; r = off(h, j); ends = [sky(x)[-1] for x in (h, j)] # just before and after midnight, and the host's game stands still for 7 s, twice
     check(set(orders(j)) >= {3, 4} and not {1, 2} & set(orders(j)) and after(r, 50) < 25 and ends[1][2] == 32 and clean(h, j), 'clock: minutes apart, across midnight and while the host is in a menu twice, the guest only waits, and is within %.0f game seconds again' % after(r, 50))
 def skyRests():
     h, j = [x.done() for x in under('rest', ['--clock', 2100, '--rest', 22], ['--clock', 2050], 40, 40)]; r = off(h, j)
-    check(2 in orders(j) and 1 not in orders(j) and after(r, 28) < 75 and int(sky(j)[-1][1]) == int(sky(h)[-1][1]) == 4 and clean(h, j), 'clock: when the host camps, the guest wakes up on the same morning')
+    check(2 in orders(j) and 1 not in orders(j) and after(r, 30) < 30 and int(sky(j)[-1][1]) == int(sky(h)[-1][1]) == 4 and clean(h, j), 'clock: when the host camps, the guest wakes up on the same morning')
     h, j = [x.done() for x in under('gone', ['--clock', 1200], ['--clock', 1206], 19, 40)] # the host leaves while the guest waits for it
     check(3 in orders(j) and orders(j)[-1] == 4 and sky(j)[-1][2] == 32 and clean(h, j), 'clock: a guest whose host is gone gets its own clock back at normal speed')
 def skyOdd():
