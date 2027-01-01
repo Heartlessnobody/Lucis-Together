@@ -24,7 +24,7 @@ The mod has been tested in the real game on one PC with a scripted second player
 - Fights, enemies, quests, items and saves are not shared.
 - A character you switched to may not jump. Noctis can.
 - Switching changes the party in your save, so don't save during a test.
-- You can go about 100 units apart. The menu shows units as metres.
+- You can go far apart. The menu shows units as metres.
 
 This guide is for the 2.0 alpha 6 ZIP and newer builds. If your co-op menu opens with **F8**, you have an old test version. Ask for the new ZIP, for both PCs.
 
@@ -136,7 +136,7 @@ Switching needs all four characters in your party. The new character keeps their
 
 *The bar above your party's health. Up on the dial is the way your character faces, not the camera.*
 
-- **Stay within about 100 metres.** Farther than that, the game's AI takes over your friend's character until you meet again.
+- **You can split up.** Where your game has no ground loaded that far out, its AI takes over your friend's character until you meet again.
 - **Close menus, maps and tips quickly.** They stop your game's script, so your friend sees you stand still and reads that you are in a menu. It carries on by itself afterwards.
 - **Fights are your own.** Movement stops being shared until the fight ends, and your friend sees no enemy. Your friend's character can be far behind by then. It links again once you are close.
 - **Avoid** cars, cutscenes, slopes and ledges.
@@ -207,7 +207,7 @@ The host uses UDP port 41771.
 
 ### "Exploring apart"
 
-You are more than 100 metres apart. Walk towards each other. The dial in the bar shows the direction. If the distance is huge, your saves are in different places.
+Your friend is farther away than your game loads the ground. Walk towards each other. The dial in the bar shows the direction. If the distance is huge, your saves are in different places.
 
 ### "Waiting for the game"
 

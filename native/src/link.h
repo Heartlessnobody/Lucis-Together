@@ -138,7 +138,8 @@ public:
     enum class State { Following, CatchingUp, Apart, Blocked } follow = State::Following;
     bool fresh{};                              // someone just changed character: put the companion in place at once
     bool canPlace{};                           // the installed script has the place command
-    float reach = 100;                         // how far from the player the companion may go
+    float reach = 1900;                        // tested to 1980: how far from the player the companion may go
+    float limit = 1e9f; int64_t limitAt{};     // where the ground ran out. Forgotten after two minutes
     float kick = 0.25f;                        // upward command for a one-unit jump
     enum Air { Follow, Coast, Straight } air = Follow; // horizontal control in flight; the others are for Mode=moves
     bool connected(int64_t now) const { return valid && now - last < Fresh; }
@@ -147,7 +148,7 @@ public:
         lastYaw = NAN; still = 0; gait = "Idle"; path.clear(); leap = 0; grounded = 0; rising = false;
     }
     void drop() { valid = false; forget(); }
-    void newCompanion() { release(); strayed = false; tries = 0; retryAt = -1; fresh = true; }         // another character now stands in for the peer
+    void newCompanion() { release(); strayed = false; tries = 0; retryAt = -1; limit = 1e9f; fresh = true; }         // another character now stands in for the peer
     // Returns true when this pose ends an interruption.
     bool receive(const Pose& q, int64_t now, bool first) {
         const bool resumed = !connected(now) && !first;
@@ -167,7 +168,8 @@ public:
         if (!connected(now) || other.battle) return leave(local, replica, prior, now, out);
         float x = other.a[0] - replica.a[0], z = other.a[2] - replica.a[2];
         const float dx = other.a[0] - local.a[0], dz = other.a[2] - local.a[2];
-        const float edge = follow == State::Apart ? reach * 0.85f : reach;
+        if (now - limitAt > 120000) limit = 1e9f;
+        const float edgeAt = std::fmin(reach, limit), edge = follow == State::Apart ? edgeAt * 0.85f : edgeAt;
         if (dx * dx + dz * dz > edge * edge) {
             follow = State::Apart; retryAt = -1; tries = 0; directions(local, now);
             return leave(local, replica, prior, now, out);
@@ -180,13 +182,17 @@ public:
         else if (checkAt < 0) { checkAt = now; markX = replica.a[0]; markZ = replica.a[2]; }
         else if (now - checkAt >= 1000) {
             const float mx = replica.a[0] - markX, mz = replica.a[2] - markZ;
-            stuck = mx * mx + mz * mz < 1 ? stuck + 1 : 0;
+            stuck = mx * mx + mz * mz < 1 || drop > 12 ? stuck + 1 : 0; // or falling: no ground under him
             checkAt = now; markX = replica.a[0]; markZ = replica.a[2];
         }
         if (settling || (lag <= 9 && drop <= 2.8f)) fresh = false; // a few steps off: he walks, as a jump would show
-        const bool lost = !settling && (placing || (fresh && canPlace) || lag > most * most || stuck >= (canPlace ? 2 : 10));
+        const bool lost = !settling && (placing || (fresh && canPlace) || lag > most * most || (tries > 0 && drop > 12) || stuck >= (canPlace ? 2 : 10));
         if (now < retryAt || (lost && (!canPlace || tries >= 3))) {
-            if (now >= retryAt) retryAt = now + 10000;
+            if (now >= retryAt) {
+                retryAt = now + 10000;
+                const float d = std::sqrt(dx * dx + dz * dz);
+                if (d > 100) { limit = d * 0.9f; limitAt = now; } // probably not loaded that far out
+            }
             tries = 0; follow = State::Blocked; snprintf(away, sizeof away, "Companion can't reach your friend yet");
             return leave(local, replica, prior, now, out);
         }
