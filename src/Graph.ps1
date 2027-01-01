@@ -571,7 +571,7 @@ Assert-Links $fightA.begin in_ @($wait,$fightB.end)
 foreach($phase in $clockA,$clockB){Assert-Links $phase.clear out_ @($phase.end,$clockTests[0])}
 Assert-Links $clockA.begin in_ @($wait,$clockB.end)
 Assert-Links $clockSpeed start_ @($clockTests[2])
-Assert-Links $clockNormal stop_ @($clockTests[3])
+Assert-Links $clockNormal start_ @($clockTests[3])
 Assert-Links $createOnce open_ @($keepEnemy,$create,$keepSpawn)
 Assert-Links $create in_ @($spawn)
 foreach($aim in $fightAims){

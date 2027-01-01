@@ -13,10 +13,11 @@ POS, OWN, STATUS, ECHO, INBOX, ROT, FACING = 6317421, 6517421, 6817421, 7423721,
 MOVES = ('SequenceActionActorMove', 'SequenceActionActorRotationTarget')
 AI = 'SequenceActionExecAIModeWait'
 FIGHT, PLACE, SPOT, COMMAND, TEAM, AIM = 7121521, 7221637, 7321843, 7331957, 7441871, 7551233; CLOCK, HANDS = 7823117, 7923119; BIG = 1 << 24
-VARIABLES = {'SequenceVariableVector': (0., 0., 0., 0.), 'SequenceVariableFloat': 0., 'SequenceVariableObject': None, 'SequenceVariableFixid': None}
+VARIABLES = {'SequenceVariableInt': 0, 'SequenceVariableVector': (0., 0., 0., 0.), 'SequenceVariableFloat': 0., 'SequenceVariableObject': None, 'SequenceVariableFixid': None}
 
 SAVES = (0, 1, 3, 2) # the save's numbers to player numbers: they swap Ignis and Prompto
 NAMES = ['SAVE_PLAYER_' + x for x in ('NOCTIS', 'GLADIOLUS', 'IGNIS', 'PROMPTO')]
+class Other(int): """A whole number of the kind days_ gives. Only an int variable takes it."""
 class Sim:
     def __init__(self, path, request_works=True):
         self.nodes = {}
@@ -36,6 +37,7 @@ class Sim:
         self.slots = {i: VARIABLES[k] for i, k in self.kind.items() if k in VARIABLES and i >= 1155}
         for i, k in self.kind.items(): # a fixid variable can start with a value of its own
             if k == 'SequenceVariableFixid' and i in self.slots and self.nodes[i].findtext('data_/prefix_'): self.slots[i] = self.nodes[i].findtext('data_/prefix_') + self.nodes[i].findtext('data_/value_')
+        self.slots.update({i: int(self.text(i, 'value_')) for i, k in self.kind.items() if k == 'SequenceVariableInt' and i in self.slots})
         self.enemies = {}; self.targets = {}; self.motion = BIG + 77; self.ordinary = []; self.picked = None; self.area = None; self.joins = 0; self.used = []; self.lists = collections.defaultdict(list); self.loads = self.scenes = True; self.health = [700., 500., 200., 400.]   # number: [health, highest, position]; False: the game cannot create one
         self.day = 3.40625; self.speed = 32.; self.dayAt = 0.  # the game's clock in days, game seconds a second, and when that was
         self.closed = {i: self.text(i, 'closed_') == 'True' for i, k in self.kind.items() if k == 'SequenceActionGate' and i >= 1155}
@@ -78,10 +80,10 @@ class Sim:
         k = self.kind[i]
         if k in VARIABLES: return self.actor(i, pin) if k == 'SequenceVariableObject' else self.slots[i]
         if k in ('SequenceActionActorCreate', 'SequenceActionSCActorCreate'): return self.created
-        if k == 'SequenceVariableWorldTimer': return {'hourFloat_': self.clock() % 1 * 24, 'days_': int(self.clock())}[pin]
+        if k == 'SequenceVariableWorldTimer': return {'hourFloat_': self.clock() % 1 * 24, 'days_': Other(self.clock())}[pin]
         if k == 'SequenceOperatorAdd': return self.value(*self.one(i, 'in1_')) + self.value(*self.one(i, 'in2_'))
         if k == 'SequenceActionActorGetStatusInt': return self.read[i]
-        if k == 'SequenceConversionIntToFloat': return float(self.value(*self.one(i, 'v_')))
+        if k == 'SequenceConversionIntToFloat': v = self.value(*self.one(i, 'v_')); return 0. if isinstance(v, Other) else float(v)
         if k == 'SequenceConversionFloatToInt': return int(self.value(*self.one(i, 'v_')))
         if k == 'SequenceOperatorSubtract': return self.value(*self.one(i, 'in1_')) - self.value(*self.one(i, 'in2_'))
         if k == 'SequenceConstVector': return tuple(float(x) for x in self.text(i, 'value_').split(','))
@@ -91,7 +93,6 @@ class Sim:
         if k in ('SequenceOperatorIntFixidToInt', 'SequenceOperatorIntFixidToFixid'): return self.value(*self.one(i, 'in_'))
         if k == 'SequenceActionActorGetLastPlayMotionId': return self.read[i]
         if k == 'SequenceConstFloat': return float(self.text(i, 'value_'))
-        if k == 'SequenceVariableInt': return int(self.text(i, 'value_'))
         if k == 'SequenceConversionVectorToFloat': return self.value(*self.one(i, 'v_'))['x_ y_ z_ w_'.split().index(pin)]
         if k == 'SequenceConversionFloatToVector': return tuple(self.value(*self.one(i, a)) for a in ('x_', 'y_', 'z_', 'w_'))
         if k == 'SequenceOperatorCalculateVector':
@@ -145,7 +146,7 @@ class Sim:
                 assert self.text(to, 'passingDay2_') == self.text(to, 'passingDay_') and self.text(to, 'instantUpdate2_') == 'True'
                 self.day = day + new + (passing and self.day % 1 > new); self.log.append((self.now, 'clock', round(new, 4)))
             elif at == 'addElement_': self.lists[to].append(new)
-            else: assert at == 'set_' and to in self.slots, ('write to a node that keeps no value', self.kind[to]); self.slots[to] = new
+            else: assert at == 'set_' and to in self.slots, ('write to a node that keeps no value', self.kind[to]); self.slots[to] = int(new) if self.kind[to] == 'SequenceVariableInt' else new
             self.fire(i, 'out_')
         elif k == 'SequenceVariableListDelete2': self.lists[self.one(i, 'list_')[0]].clear(); self.fire(i, 'out_')
         elif k == 'SequenceActionActorSetTransform':
@@ -170,7 +171,7 @@ class Sim:
             else: raise AssertionError(pin)
         elif k == 'SequenceActionInfoWindow': pass
         elif k == 'SequenceActionSetWorldTimerSpeed':
-            assert pin in ('start_', 'stop_'); self.clock(); self.speed = self.value(*self.one(i, 'speedPin_')) if pin == 'start_' else 32.; self.log.append((self.now, 'speed', self.speed))
+            assert pin in ('start_', 'stop_'); self.clock(); self.speed = 0. if pin == 'stop_' else self.value(*self.one(i, 'speedPin_')) if (i, 'speedPin_') in self.links else float(self.text(i, 'speed_')); self.log.append((self.now, 'speed', self.speed))
         elif k == 'SequenceActionRequestForcePlayerChange':
             assert pin == 'inPin_' and self.value(*self.one(i, 'eventTypeNoPin_')) == 2
             who = self.value(*self.one(i, 'characterNoPin_'))

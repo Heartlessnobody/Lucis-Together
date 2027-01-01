@@ -24,7 +24,10 @@ function New-ClockTimer($nextDay){
 }
 $clockTimer=New-ClockTimer 'False'
 $clockDays=New-TestNode "$framework.Variable.Conversion.SequenceConversionIntToFloat" ''
-Connect-Pins $clockTimer days_ $clockDays v_
+# IntToFloat gives 0 for the kind of number that days_ holds. An int variable takes it, and FFXV's own
+# scripts read the day through one too.
+$clockDay=New-TestNode "$framework.Variable.SequenceVariableInt" '<value_ type="int">0</value_>'
+Connect-Pins $clockDay get_ $clockDays v_
 $clockOrder=New-TestNode "$framework.Variable.Conversion.SequenceConversionVectorToFloat" ''
 Connect-Pins $clockDo get_ $clockOrder v_
 $clockTests=@()
@@ -38,10 +41,12 @@ $clockPass=New-Assign $clockOrder x_ (New-ClockTimer 'True') 2 SVT_FLOAT setting
 Connect-Pins $clockTests[0] true_ $clockSet in_
 Connect-Pins $clockTests[1] true_ $clockPass in_
 $clockSpeed=New-TestNode 'Black.Sequence.Action.System.SequenceActionSetWorldTimerSpeed' ($isolated+'<speed_ type="float">32</speed_>')
+# stop_ holds the clock until something starts it again. Only start_ makes it run, and 32 is the speed
+# the game normally runs at (32.3 measured). In the first real test stop_ was taken for "back to normal".
 $clockNormal=New-TestNode 'Black.Sequence.Action.System.SequenceActionSetWorldTimerSpeed' ($isolated+'<speed_ type="float">32</speed_>')
 Connect-Pins $clockOrder x_ $clockSpeed speedPin_
 Connect-Pins $clockTests[2] true_ $clockSpeed start_
-Connect-Pins $clockTests[3] true_ $clockNormal stop_
+Connect-Pins $clockTests[3] true_ $clockNormal start_
 
 function New-ClockPhase($phase){
   $clockNow=New-TestNode "$framework.Variable.Conversion.SequenceConversionFloatToVector" ''
@@ -49,7 +54,9 @@ function New-ClockPhase($phase){
   Connect-Pins $clockDays o_ $clockNow y_
   Connect-Pins (New-Constant 0) out_ $clockNow z_
   Connect-Pins (New-Constant (7823117+$phase)) out_ $clockNow w_
+  $clockRead=New-Assign $clockTimer days_ $clockDay 1 SVT_INT
   $clockTell=New-VectorWrite $clockNow out_ $clockSlot
+  Connect-Pins $clockRead out_ $clockTell in_
   # Take the command, then clear the inbox before it runs. The copy carries no tag.
   $clockTake=New-TaggedWrite $clockCommand $clockDo 0 get_
   $clockClear=New-VectorWrite (New-ConstVector 0 -4567123 0 (7923119+$phase)) out_ $clockCommand
@@ -58,7 +65,7 @@ function New-ClockPhase($phase){
   Connect-Pins $clockTake out_ $clockClear in_
   Connect-Pins $clockClear out_ $clockRest in_
   Connect-Pins $clockClear out_ $clockTests[0] in_
-  return @{begin=$clockTell;end=$clockRest;clear=$clockClear}
+  return @{begin=$clockRead;end=$clockRest;clear=$clockClear}
 }
 $clockA=New-ClockPhase 0
 $clockB=New-ClockPhase 1

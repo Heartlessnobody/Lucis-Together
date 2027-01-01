@@ -58,9 +58,9 @@ The desktop overlay already proved, in game, that the 1.9.1 graph's tagged vecto
 
 ## Time of day
 
-The guest's clock follows the host's. Not run in the real game yet. What follows comes from the game's own scripts and program file.
+The guest's clock follows the host's. One check on one PC in the real game: setting the time forward and back, stopping and rushing the clock all worked, and the sky matched. Going back to normal speed and reading the day failed, and both are fixed but not run again yet. Two PCs are untested.
 
-The script reads the hour and the day from `SequenceVariableWorldTimer`. It sets the time by writing a fraction of a day to that node's `setting_` pin, as the game's online mode does before camp. With `passingDay_` on, a time earlier than now means the next day. With it off, the day stays the same, so the clock can go back. `SequenceActionSetWorldTimerSpeed` stops the clock at 0, rushes it at 100, and its `stop_` input returns it to normal, about 30 game seconds a second.
+The script reads the hour and the day from `SequenceVariableWorldTimer`. It sets the time by writing a fraction of a day to that node's `setting_` pin, as the game's online mode does before camp. With `passingDay_` on, a time earlier than now means the next day. With it off, the day stays the same, so the clock can go back. `SequenceActionSetWorldTimerSpeed` runs the clock at a given speed through `start_`. 32 game seconds a second is normal. Its `stop_` input holds the clock until the next `start_`. `days_` is a kind of number that `IntToFloat` turns into 0, so the script reads it through an int variable, as the game does.
 
 The host sends its clock in a signed message (`LTW1`, 84 bytes, 10 per second). The rules for the guest are in `src/clock.h`, and the script half is `src/Clock.ps1`. The day number is only logged. It changes on the guest when the host's time is past midnight, so it stays equal after the same save. `Mode=clock` checks each of these steps on one PC.
 
