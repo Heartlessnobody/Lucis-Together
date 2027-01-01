@@ -2,7 +2,7 @@
 
 `dinput8.dll` replaces the separate `LucisTogether.exe`. FFXV loads it from the game folder, and it talks to the Flagrum mod from inside the game process. It works with the 1.9.1 mod, and with mod 2.0 either player can control any of the four characters.
 
-Tested in the real game (Steam build 6575095) with a scripted second player on the same PC: hosting, joining, joining again, the lobby, walking, turning and jumping, and with mod 2.0 changing character in a session, walking 250 units out of Hammerhead as Gladiolus and finishing a fight as him. With mod 2.0 and no second player, all four characters could be played, all 12 companion pairs followed commands, and a companion walked and was placed up to 100 units away. Still open: two real PCs, and characters other than Noctis may not jump.
+Tested in the real game (Steam build 6575095) with a scripted second player on the same PC: hosting, joining, joining again, the lobby, walking, turning and jumping, and with mod 2.0 changing character in a session, walking 250 units out of Hammerhead as Gladiolus and finishing a fight as him. With mod 2.0 and no second player, all four characters could be played, all 12 companion pairs followed commands, and a companion walked and was placed up to 100 units away. Alpha 10 also passed on two real PCs. Still open: characters other than Noctis may not jump.
 
 ## Install and remove
 
@@ -36,7 +36,7 @@ To remove it, close the game and delete `dinput8.dll` and the `LucisTogether*` f
 
 The mod reports the party, the player and the companion in a status vector (tag 6817421), and the companion's rotation in another (tag 6917421). Six groups of inbox commands, each plus the game's player number, ask for a character (999900), change to one directly (999905), pick the companion (999910), send the game's own switch event (999915), make the full change (999920) or the party change (999930, feature bit 128). FFXV ignored the first in every live test, so the DLL uses it only with an older 2.0 script. "Changing character" below gives the order it tries them in.
 
-Feature bit 4096 says that the script reports where all four party members stand, and takes orders for the two nobody plays (`src/Members.ps1`, which lists the tags and orders). It is a loop of its own, so its phase need not match the main one. The host's game should get no such orders: its AI decides, and the friend's game follows. Leave a member's order idle for one update and the game's AI has that member again, where it stands. The AI hold lasts about 42 s, as for the companion, so skip one order now and then. Checked in `tests/GraphSim.py` only, not yet in the game.
+Feature bit 4096 says that the script reports where all four party members stand, and takes orders for the two nobody plays (`src/Members.ps1`, which lists the tags and orders). It is a loop of its own, so its phase need not match the main one. The host's game should get no such orders: its AI decides, and the friend's game follows. Leave a member's order idle for one update and the game's AI has that member again, where it stands. The AI hold lasts about 42 s, as for the companion, so skip one order now and then. Passed on two real PCs in alpha 9.
 
 ## Inside the game's own menus (needs the co-op menu mod)
 
@@ -116,6 +116,20 @@ Mod 2.0 has four ways to change character. The DLL tries them in this order and 
 The mod leaves the game's own on/off setting for character changes alone. FFXV's story scripts turn it off for parts of most chapters. Alpha 6 and earlier turned it on whenever the player went back to Noctis, and off for everyone else, which did not stop the game switch from being undone.
 
 If the game undoes three changes in a row, the DLL gives up and says so. `Way=` in the settings (or `LiveTest.ps1 -Way party`) allows only one way, for tests.
+
+### The health panel
+
+After a character change, FFXV's health panel and weapon display can keep the old character. Both come right after the next battle or pause: opening and closing the main menu is enough. It happens on every PC and with every character.
+
+**Tried, and not enough:** `drawMenu_` on in the party change (`src/Graph.ps1`). In a live check Noctis to Ignis gave the right weapon but the wrong health line, and Ignis to Noctis the right health line but the wrong weapon. It was taken out again.
+
+**Next lead, not tried:** in the game's script `qt_ch03_0022_02.ebex` (`quest/ravettrice/scenario_ch03/qt_ch03_0022/`), a party change is followed by a `SequenceActionMenuLogic` node that is triggered through `triInPorts_.UpdateMembers`. Its name suggests that it refreshes the panel. The same node could follow `$play`, the last step of the party change in `src/Graph.ps1`. Three things have to be read from the game's own files first:
+
+1. That script, as XML, for the `SequenceActionMenuLogic` node and the `SequenceVariableResidentSwfEntryEntity` wired to its `swfEntryEntity_`. Needed are `entitySearchLabelId_` with its `fixid`, `swfEntryPackagePath_` and `pinNum_`.
+2. Every other `SequenceActionMenuLogic` node in the game's scripts with a pin that names members, a leader, a player, a party or a status. One of them may set the leader.
+3. The script that `swfEntryPackagePath_` names, for the orders it accepts.
+
+Do not commit any of these files. A new node needs the `fixid` number on its label, not only the name. Check the result with two changes, there and back, without a battle or a pause in between.
 
 ## Playing far apart
 

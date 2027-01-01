@@ -87,8 +87,8 @@ The goal is a world that is fully synced to the host. The [to-do list](TODO.md) 
 | Switching characters | In alpha 9, with the whole party in the same places on both PCs |
 | Test on two real PCs | First tests done, more to come |
 | Fighting one enemy together | Works on two real PCs with one test enemy, in alpha 9 |
-| Sharing ordinary enemies | In development |
-| Joining from the main menu, in the host's world | In development, [pull request 15](https://github.com/Heartlessnobody/Lucis-Together/pull/15) |
+| Sharing ordinary enemies | In development, an earlier build worked on two real PCs, [pull request 22](https://github.com/Heartlessnobody/Lucis-Together/pull/22) |
+| Joining from the main menu, in the host's world | In development, passed on two real PCs, [pull request 15](https://github.com/Heartlessnobody/Lucis-Together/pull/15) |
 | Time of day | In alpha 10, works on two real PCs |
 | Reviving a downed player | Planned |
 | Starting, loading and watching cutscenes together | Planned |
@@ -101,6 +101,8 @@ The goal is a world that is fully synced to the host. The [to-do list](TODO.md) 
 - `tests/`: the script and network simulators
 - [How it works](docs/how-it-works.md): the game script, the DLL and the network messages
 - [Development](docs/development.md): building, testing and rules for changes
+- [Open problems](docs/open-problems.md): what is known, and where to start
+- [AGENTS.md](AGENTS.md): the handover for Codex and other coding agents
 
 ## License
 
