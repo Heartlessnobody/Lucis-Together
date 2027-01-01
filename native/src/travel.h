@@ -142,7 +142,7 @@ private:
             if (steady_ >= 20) {                           // not only the start of a fall
                 log("TRAVEL: on the ground after %.1f s, %.1f off the target, %.1f higher", double(t - sentAt_) / 1000, gap(s.me, target_), y - target_[1]);
                 if (via_) { order(Guard); stage_ = Stage::Ready; ticks_ = steady_ = tries_ = 0; return false; }
-                landed_ = true; trips_++; order(Guard); say(t, "You are with your friend. Your game doesn't save here"); end(); return false;
+                landed_ = true; trips_++; order(Guard); say(t, "You are with your friend. Don't save your game here"); end(); return false;
             }
         }
         if (t - sentAt_ < (tries_ > 1 ? Limit : Patience)) return false;
