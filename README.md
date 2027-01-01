@@ -12,7 +12,7 @@ Two-player co-op for **Final Fantasy XV Windows Edition** on Steam. Each of you 
 
 - **Seeing each other** stand, walk, run, turn and jump.
 - **Four characters.** Either player can switch between Noctis, Gladiolus, Ignis and Prompto, outside battle.
-- **Distance.** You can go about 100 units apart. Farther than that, the game's AI plays your friend's character until you meet again.
+- **Distance.** You can go far apart. Where your game has no ground loaded that far out, the game's AI plays your friend's character until you meet again.
 - **Co-op menu** on F10, for mouse, keyboard or controller, with an invite code to connect.
 - **No pausing.** Your game keeps running behind the main menu, map, Esc menu and tips, so your friend can play on.
 
