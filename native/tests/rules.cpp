@@ -286,6 +286,20 @@ static int clocks() {
     }
     return 0;
 }
+// A host that leaves closes its socket at once, and the guest's next message may bounce before it has read the goodbye.
+static int goodbyeBeforeBounce() {
+    uint8_t key[16] = {4, 5, 6}; static Link host, guest; const uint32_t here = htonl(0x7F000001); Pose p{}; p.ms = 1;
+    for (int round = 0; round < 30; round++) { // whether the bounce comes first is up to the system
+        CHECK(host.open(false, here, key) && guest.open(true, here, key));
+        for (int i = 0; i < 8; i++) { p.ms += 100; guest.exchange(p); Sleep(2); host.exchange(p); Sleep(2); }
+        CHECK(guest.connected() && !guest.other.left);
+        host.bye(); host.close(); Sleep(round % 3); p.ms += 100; guest.exchange(p);
+        CHECK(!guest.connected() && guest.other.left);
+        guest.close();
+    }
+    return 0;
+}
+
 int main(int c, char** v) {
     if (c > 1) return trace(!strcmp(v[1], "place"));
     AddVectoredExceptionHandler(1, onFault);
@@ -309,7 +323,7 @@ int main(int c, char** v) {
     CHECK(!decodeInvite("LT8-10.0.0.1-AAAAAAAAAAAAAAAAAAAAAA==", ip, back));
     CHECK(!decodeInvite("LT9-10.0.0.1-AAAA", ip, back));
     CHECK(wrap(181) == -179 && wrap(-181) == 179);
-    if (clocks() || fights() || rosterRules() || placedAfterChange() || words() || names()) return 1;
+    if (clocks() || fights() || rosterRules() || placedAfterChange() || goodbyeBeforeBounce() || words() || names()) return 1;
     puts("PASS clock rules, character rules, 3000 random sessions settle, atomic inbox write, fault recovery, invites, wording, names, controller, 400 shared fights with loss, delay and healing");
     return 0;
 }
