@@ -183,7 +183,7 @@ public:
             stuck = mx * mx + mz * mz < 1 ? stuck + 1 : 0;
             checkAt = now; markX = replica.a[0]; markZ = replica.a[2];
         }
-        if (!behind || settling) fresh = false;
+        if (settling || (lag <= 9 && drop <= 2.8f)) fresh = false; // a few steps off: he walks, as a jump would show
         const bool lost = !settling && (placing || (fresh && canPlace) || lag > most * most || stuck >= (canPlace ? 2 : 10));
         if (now < retryAt || (lost && (!canPlace || tries >= 3))) {
             if (now >= retryAt) retryAt = now + 10000;
