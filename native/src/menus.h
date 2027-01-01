@@ -37,25 +37,31 @@ private:
         for (float t : {TagMain, TagEsc, TagMap, TagDialog}) if (v.w == t || v.w == t + 1) return t;
         return v.w == TagSession && v.y == 0 && v.z == 0 ? TagSession : 0;
     }
-    void scan() {
-        const int64_t begin = now(); static Spot old[MaxSpots]; const int had = count_; std::memcpy(old, spots_, sizeof old); count_ = 0;
-        walkMemory(buffer_, Chunk, stop_, [this](uint8_t* from, size_t size) {
+    // Looks at the known vectors, then deals with tips and dialogs. False when a menu that worked is gone.
+    bool step() { const bool kept = sample(); tip(); return kept; }
+    // A scan of the real game can take ten seconds, so the known vectors are still watched meanwhile. False as for step().
+    bool scan() {
+        const int64_t begin = now(); int64_t last = begin; static Spot found[MaxSpots]; int n = 0; bool kept = true;
+        walkMemory(buffer_, Chunk, stop_, [&](uint8_t* from, size_t size) {
+            if (now() - last >= 50) { last = now(); kept &= step(); }
             const float low = TagMain - 1, high = TagSession + 1; int lo, hi; std::memcpy(&lo, &low, 4); std::memcpy(&hi, &high, 4);
             const __m128i l = _mm_set1_epi32(lo), h = _mm_set1_epi32(hi);
             for (size_t i = 0; i + 16 <= size; i += 16) {
                 const __m128i v = _mm_load_si128(reinterpret_cast<__m128i*>(buffer_ + i));
                 int mask = _mm_movemask_ps(_mm_castsi128_ps(_mm_and_si128(_mm_cmpgt_epi32(v, l), _mm_cmplt_epi32(v, h))));
                 for (size_t w = i; mask; w += 4, mask >>= 1) {
-                    if (!(mask & 1) || w < 12 || count_ >= MaxSpots) continue;
+                    if (!(mask & 1) || w < 12 || n >= MaxSpots) continue;
                     Vec q; std::memcpy(&q, buffer_ + w - 12, 16); const float t = tagOf(q); uint8_t* at = from + w - 12;
-                    if (t && !(count_ && spots_[count_ - 1].at == at)) spots_[count_++] = {at, t, q.w, 0, 0, q.x};
+                    if (t && !(n && found[n - 1].at == at)) found[n++] = {at, t, q.w, 0, 0, q.x};
                 }
             }
         });
         std::memset(buffer_, 0, sizeof buffer_);
-        for (int i = 0; i < count_; i++) for (int j = 0; j < had; j++) if (old[j].at == spots_[i].at && old[j].tag == spots_[i].tag) spots_[i] = old[j]; // it has proved itself
-        int n[7]{}; for (int i = 0; i < count_; i++) { const float t = spots_[i].tag; n[t == TagMain ? 0 : t == TagEsc ? 1 : t == TagMap ? 2 : t == TagSession ? 3 : t == TagBeat ? 4 : t == TagAsk ? 5 : 6]++; }
-        log("Menu scan in %lld ms: main=%d esc=%d map=%d session=%d beat=%d ask=%d dialog=%d", static_cast<long long>(now() - begin), n[0], n[1], n[2], n[3], n[4], n[5], n[6]);
+        for (int i = 0; i < n; i++) for (int j = 0; j < count_; j++) if (spots_[j].at == found[i].at && spots_[j].tag == found[i].tag) found[i] = spots_[j]; // it has proved itself
+        std::memcpy(spots_, found, sizeof spots_); count_ = n;
+        int c[7]{}; for (int i = 0; i < count_; i++) { const float t = spots_[i].tag; c[t == TagMain ? 0 : t == TagEsc ? 1 : t == TagMap ? 2 : t == TagSession ? 3 : t == TagBeat ? 4 : t == TagAsk ? 5 : 6]++; }
+        log("Menu scan in %lld ms: main=%d esc=%d map=%d session=%d beat=%d ask=%d dialog=%d", static_cast<long long>(now() - begin), c[0], c[1], c[2], c[3], c[4], c[5], c[6]);
+        return kept;
     }
     // Changes only a vector that is still exactly the mod's, and only its x.
     static bool put(uint8_t* at, float tag, float from, float x) {
@@ -139,11 +145,13 @@ public:
         while (!stop_) {
             Sleep(50);
             if (asked_.exchange(false) && !(alive() && beating())) { next = now(); gap = 10000; scans = 0; }
-            if (!sample()) { known = false; next = now() + 5000; gap = 10000; scans = 0; }
-            tip();
+            if (!step()) { known = false; next = now() + 5000; gap = 10000; scans = 0; }
             // The first opening may create more of the mod's vectors, so look once more after it.
             if (!known && alive()) { known = true; next = now() + 3000; scans = 0; }
-            if (next && now() >= next) { scan(); scans++; next = known || scans >= MaxScans ? 0 : now() + gap; gap = std::fmin(gap * 2, 120000); }
+            if (next && now() >= next) {
+                const bool kept = scan(); scans++; next = known || scans >= MaxScans ? 0 : now() + gap; gap = std::fmin(gap * 2, 120000);
+                if (!kept) { known = false; next = now() + 5000; gap = 10000; scans = 0; }
+            }
         }
     }
     int open() const { return open_; }   // the game menu that is open, whatever page it shows
