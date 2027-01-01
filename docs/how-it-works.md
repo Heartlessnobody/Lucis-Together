@@ -42,12 +42,15 @@ It finds the script's values by looking for tagged vectors in the game's private
 | 6317421 | From the game | Position of the companion |
 | 7543381 | To the game | Inbox: the next command |
 | 7423721 | From the game | Echo of the last command |
+| 8011101 to 8011131 | From the game | Positions of Noctis, Gladiolus, Prompto and Ignis, in steps of 10 |
+| 8023101 to 8023131 | From the game | Their rotations |
+| 8035101 to 8035131 | To the game | An order for each, for the ones nobody plays (`src/Members.ps1`) |
 
 The player's tag is 10000 higher during a battle.
 
 A tag alone is not enough, because the game also keeps unused templates with the same numbers. The DLL accepts a vector only after it has seen the phase change several times.
 
-The inbox is the only thing it writes. It swaps in a command only while the inbox still holds the idle value, so it can't overwrite something the game has changed. It installs no hooks and changes no game code.
+The command slots are the only thing it writes. It swaps in a command only while the slot still holds the idle value, so it can't overwrite something the game has changed. It installs no hooks and changes no game code.
 
 One exception is off by default: with `Menus=1` and a separate test mod, the DLL also writes one number that says whether a session is running.
 
