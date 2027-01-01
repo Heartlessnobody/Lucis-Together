@@ -16,7 +16,7 @@ Last updated January 1, 2027, after the test of alpha 10 on two real PCs. More w
 
 - [x] **Position after a character switch.** For up to about 3 seconds, the other player stood 3 to 16 units off. Alpha 9 takes hold of the character after 0.3 seconds instead of 2 and puts them in place at once. Passed on two real PCs. *Found in testing*
 - [ ] **Weapon display.** Gladiolus's still says "Daggers" after switching back from Ignis. *Found in testing*
-- [ ] **Health panel.** It still showed Noctis as leader for a player who was Prompto. *Found in testing*
+- [ ] **Health panel.** After a character change it shows the old character until a battle or a pause. What was tried, and the next lead, are in [the health panel](native/README.md#the-health-panel). *Found in testing*
 - [ ] **Gladiolus can't jump.** *Found in testing*
 - [~] **Short dropouts while running.** When the friend sprinted, the menu left "Together" several times for up to 2 seconds. The link was fine: the character starts to run a little late and catches up. Alpha 9 says so only if it lasts. A friend who sprints can still be a few units ahead of the character you see. *Found in testing*
 - [ ] **The friend's real health.** The bar shows only a name and a distance. *Found in testing*
