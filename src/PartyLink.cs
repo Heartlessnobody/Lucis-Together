@@ -146,7 +146,7 @@ sealed class PartyLink : IDisposable {
     long airborneAt;
     void WatchHeight(Pose q,long gap){
         float y=q.a[1];
-        if(gap<=0 || gap>400){floor=y;grounded=0;rising=false;airborne=false;return;}
+        if(gap<=0 || gap>400 || q.battle){floor=y;grounded=0;rising=false;airborne=false;return;}
         if(airborne){
             if(measure){
                 // The first rising sample may include time on the ground. This one
@@ -227,11 +227,11 @@ sealed class PartyLink : IDisposable {
         long now=clock.ElapsedMilliseconds;
         Fly(replica,now);
         if(local.battle)return Leave(local,replica,prior,now);
-        if(holding && paired && !other.battle){
+        if(holding && paired){
             gait="Holding";still=0;lastYaw=float.NaN;leap=0;
             return new float[]{0,Hold,0};
         }
-        if(!connected || other.battle)return Leave(local,replica,prior,now);
+        if(!connected)return Leave(local,replica,prior,now);
         float x=other.a[0]-replica.a[0],z=other.a[2]-replica.a[2];
         float dx=other.a[0]-local.a[0],dz=other.a[2]-local.a[2];
         if(now-limitAt>120000)limit=1e9f;

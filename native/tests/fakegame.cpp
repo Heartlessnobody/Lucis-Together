@@ -240,6 +240,7 @@ int main(int c, char** v) {
               walk = option(c, v, "--walk", 1), jump = option(c, v, "--jump", 0), again = option(c, v, "--again", 0); // again: jump again this often, in seconds
     // Wall: the companion cannot walk past this x. Trek: both walk apart to this far and back.
     const int wall = option(c, v, "--wall", 0), trek = option(c, v, "--trek", 0), loaded = option(c, v, "--loaded", 0);
+    const int calls = option(c, v, "--calls", 0), battleFor = option(c, v, "--battle-for", 2) * 10; int walked = 0, freed = 0, called = 0; // calls: the game pulls a far companion to the player, as recorded
     int ignored = 0;
     const double lift = option(c, v, "--lift", 180) / 100.0; // 1.8 at the recorded 30 fps
     for (int i = 0; i < ballast; i++) {
@@ -287,7 +288,7 @@ int main(int c, char** v) {
         else if (undo > 1 && n >= undo) { undo = 0; player = 0; printf("PUT BACK\n"); }
         if (n == backAt) { player = backTo; printf("PUT BACK\n"); }
         if (n && (n == option(c, v, "--stall", 0) * 10 || n == option(c, v, "--restall", 0) * 10)) { printf("STALL\n"); Sleep(DWORD(option(c, v, "--blip", option(c, v, "--for", 6) * 1000))); printf("GO\n"); } // a menu stops the script
-        const bool fighting = fight.battle || (battle && n >= battle * 10 && n < battle * 10 + 20);
+        const bool fighting = fight.battle || (battle && n >= battle * 10 && n < battle * 10 + battleFor);
         const Vec in = side.get(4);
         if (!fresh && (in.w != 7543381.f + (phase ^ 1) || !((mod2 && in.y > 1000000 && in.y <= 1040000) || in.x * in.x + in.z * in.z <= 0.8111f))) violation("inbox", in);
         side.put(0, {float(puppet.x), float(puppet.y), float(puppet.z), 6317421.f + phase});
@@ -324,6 +325,13 @@ int main(int c, char** v) {
             } else if (in.y == 999997) {}
             else if (in.y != 999998) { moveX = in.x; moveZ = in.z; push = in.y < 3; }
         } else if (in.y < 0 && in.y != -4567123) challenges++;
+        // Recorded on two PCs: in a battle the game calls a far companion at once and again later. Outside one, a
+        // free companion is called within an update while he walks, and after about a second if he stands.
+        if (calls) {
+            const bool held = in.y > 0 && !fighting; freed = held ? 0 : freed + 1;
+            if (hypot(own.x - puppet.x, own.z - puppet.z) > 25 && (fighting ? freed == 1 || freed % 20 == 0 : freed == 1 ? walked > 0 : freed > 10)) { puppet.x = own.x - 10; puppet.y = own.y; puppet.z = own.z; called++; say("CALLED %d\n", n); }
+            walked = moveX != 0 || moveZ != 0 ? 9 : walked > 0 ? walked - 1 : 0; // the stop takes nine updates
+        }
         // The party AI runs after the player once nothing holds the companion.
         if (!(in.y > 0) && ++ignored > 4) {
             const double dx = own.x - puppet.x, dz = own.z - puppet.z, gap = hypot(dx, dz);

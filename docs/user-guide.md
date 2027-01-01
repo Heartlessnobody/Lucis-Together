@@ -139,7 +139,7 @@ Switching needs all four characters in your party. The new character keeps their
 - **You can split up.** Where your game has no ground loaded that far out, its AI takes over your friend's character until you meet again.
 - **The game doesn't pause during a session.** You can open the main menu, map, Esc menu, quest list and tips while your friend plays on, but enemies can still hit you. Loading screens still stop your game, and your friend then reads that you are in a menu.
 - **Fights are your own.** Movement stops being shared until the fight ends, and your friend sees no enemy. Your friend's character can be far behind by then. It links again once you are close.
-- **Stay close where wild enemies roam.** If they attack one of you while you are far apart, that game pulls your friend's character into the fight, and it seems to jump. It goes back a few seconds after the fight.
+- **Stay close where wild enemies roam.** If they attack one of you while you are far apart, that game pulls your friend's character into the fight, and it seems to jump. It goes back a few seconds after the fight. The next version has a fix: your friend's character is put back at once.
 - **Avoid** cars, cutscenes, slopes and ledges.
 - **Don't save.**
 - If the connection drops for a moment, it comes back by itself.
