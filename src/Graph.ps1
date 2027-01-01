@@ -172,17 +172,14 @@ $takes=@(foreach($k in 0..3){
   # Gladio's and Ignis's first switch ends with tips that pause the game until they are
   # closed, which would hold up the other player. FFXV shows them while this flag is 0.
   $tips=@{1='fixid="17193629">PLAYER_CHANGE_TUTORIAL_G';3='fixid="17193637">PLAYER_CHANGE_TUTORIAL_I'}[$k]
-  # FFXV put Noctis back 0.6 s after its switch allowed player changes again, inside and
-  # probably outside an outpost. Keep them locked while someone else is played.
-  # The switch itself locks another layer, and does not ask this one.
-  $lock=New-TestNode 'Black.Sequence.Action.Level.System.SequenceActionSetPlayerChange' ($isolated+'<isEnable_ type="bool">'+($k -eq 0)+'</isEnable_><layer_ value="0" type="enum">PLAYER_CHANGE_LAYER_LEVEL</layer_>')
-  Connect-Pins $still true_ $lock inPin_
+  # The game's own on/off setting for character changes is left alone. The story uses it, there
+  # is no node that reads it, and locking it did not stop FFXV from putting Noctis back.
   if($tips){
     $seen=New-TestNode 'Black.Sequence.Control.GameFlag.SequenceActionControlSetGameFlagFixId' ('<label_ type="Fixid" '+$tips+'</label_><value_ type="int">1</value_><isFixid_ type="bool">False</isFixid_>')
-    Connect-Pins $lock outPin_ $seen in_
-    $last=$seen;$lastPin='out_'
-  }else{$last=$lock;$lastPin='outPin_'}
-  Connect-Pins $last $lastPin $event in_
+    Connect-Pins $seen out_ $event in_
+    $last=$seen
+  }else{$last=$event}
+  Connect-Pins $still true_ $last in_
   # The full change first hands over control directly, which also makes $k the party's
   # leader, and then starts the game's switch for the body, moves and weapons.
   $full=New-Guard $k
@@ -191,7 +188,7 @@ $takes=@(foreach($k in 0..3){
   Connect-Pins $party $members[$k] $lead newPlayer_
   Connect-Pins $full.go false_ $free in_
   Connect-Pins $free true_ $lead in_
-  Connect-Pins $lead out_ $lock inPin_
+  Connect-Pins $lead out_ $last in_
   # The party change is how FFXV's multiplayer mode plays someone else, and how chapter 13
   # plays Gladio with Ignis: a new party with $k in the first place, then the same number for
   # the player. The save numbers swap Prompto and Ignis. It names all four, so it needs all
@@ -205,11 +202,9 @@ $takes=@(foreach($k in 0..3){
   $slots='';foreach($i in 0..3){$slots+='<partySaveBankNumber'+($i+1)+'_ '+$saves[$order[$i]]+'</partySaveBankNumber'+($i+1)+'_>'}
   $group=New-TestNode 'Black.Sequence.Actor.SequenceActionChangeParty' ($isolated+'<isUseRayCheck_ type="bool">False</isUseRayCheck_><UpperExtentOffset type="float">2</UpperExtentOffset><LowerExtentOffset type="float">3</LowerExtentOffset><isSpecifyParty_ type="bool">True</isSpecifyParty_>'+$slots+'<isSpecifyGuestParty_ type="bool">False</isSpecifyGuestParty_><partySaveBankNumber5_ value="-1" type="enum">SAVE_PLAYER_NONE</partySaveBankNumber5_><isNeedSetUserControlActor_ type="bool">True</isNeedSetUserControlActor_><drawMenu_ type="bool">False</drawMenu_><toReleasePartyOverride_ type="bool">True</toReleasePartyOverride_><joinToBattle_ type="bool">False</joinToBattle_><noRefreshParty_ type="bool">False</noRefreshParty_>')
   $play=New-TestNode 'Black.Sequence.Action.Level.SequenceActionChangePlayer' ($isolated+'<playerBankNumber_ '+$saves[$k]+'</playerBankNumber_>')
-  $keep=New-TestNode 'Black.Sequence.Action.Level.System.SequenceActionSetPlayerChange' ($isolated+'<isEnable_ type="bool">'+($k -eq 0)+'</isEnable_><layer_ value="0" type="enum">PLAYER_CHANGE_LAYER_LEVEL</layer_>')
   Connect-Pins $from true_ $group in_
   Connect-Pins $group started_ $play in_
-  Connect-Pins $play out_ $keep inPin_
-  @{regroup=$regroup;group=$group;play=$play;ask=$ask;force=$force;begin=$begin;still=$still;last=$last;lock=$lock;full=$full;lead=$lead;free=$free;event=$event;number=$number;request=$request;direct=$direct}
+  @{regroup=$regroup;group=$group;play=$play;ask=$ask;force=$force;begin=$begin;still=$still;last=$last;full=$full;lead=$lead;free=$free;event=$event;number=$number;request=$request;direct=$direct}
 })
 
 function New-SumVector($first,$firstPin,$second,$secondPin) {
@@ -251,9 +246,9 @@ $echo=New-VectorSlot
 
 # Status vector, tag 6817421. X: feature bits. Y: party members present, one bit
 # each. Z: the controlled member's bit, plus 16 * (1 + the companion's number).
-# Feature bits: 1 = place command, 2 = character swap, 8 = the companion's rotation, tag 6917421,
-# 128 = the party change, 64 = the save block, 2048 = the go commands. 256 is added at run time on the main map (Leide, Duscae and Cleigne).
-$features=2299
+# Feature bits: 1 = place command, 2 = character swap, 4 = shared fight, 8 = the companion's rotation, tag 6917421,
+# 128 = the party change, 64 = the save block, 2048 = the go commands, 4096 = the save command. 256 is added at run time on the main map (Leide, Duscae and Cleigne).
+$features=6399
 $status=New-VectorSlot
 $world=New-VectorSlot
 $map=New-TestNode 'Black.Sequence.Action.WorldMap.SequenceActionGetWorldMapType' $isolated
@@ -317,6 +312,7 @@ $controlHigh=New-Threshold 999935 $false
 $guardCmp=New-CommandComparison 999925
 $allowCmp=New-CommandComparison 999926
 $shownCmp=New-CommandComparison 999927
+$saveCmp=New-CommandComparison 999928
 $askCmp=@(foreach($k in 0..3){New-CommandComparison (999900+$k)})
 $forceCmp=@(foreach($k in 0..3){New-CommandComparison (999905+$k)})
 $fullCmp=@(foreach($k in 0..3){New-CommandComparison (999920+$k)})
@@ -372,6 +368,9 @@ $goShow=New-ControlGate $true
 $goEnd=New-ControlGate $true
 $goHold=New-ControlGate $true
 $shown=New-ControlGate $false
+# 999928: an ordinary save at this moment, set up as when the player goes to the training arena.
+$keepNow=New-TestNode 'Black.Sequence.Action.Save.SequenceActionSave' ($isolated+'<save_type_ value="0" type="enum">SAVE_TYPE_STAY</save_type_><restartPointId_ type="Fixid" />')
+Connect-Pins $pc actor_ $keepNow actor_
 $goFail=New-Delay 90
 Connect-Pins $goShow out_ $light in_
 foreach($gate in $goShow,$goEnd){Connect-Pins $goFail out_ $gate activateAndClose_}
@@ -533,7 +532,7 @@ function New-Phase($phase) {
       $from=$isTake;$pin='false_'
     }
   }
-  foreach($save in @($guardCmp,$block,'forbid_'),@($allowCmp,$allow,'permit_'),@($shownCmp,$shown,'in_')){
+  foreach($save in @($guardCmp,$block,'forbid_'),@($allowCmp,$allow,'permit_'),@($shownCmp,$shown,'in_'),@($saveCmp,$keepNow,'in_')){
     $isSave=New-Branch $save[0] out_
     Connect-Pins $from $pin $isSave in_
     Connect-Pins $isSave true_ $save[1] $save[2]
@@ -591,6 +590,13 @@ $s1=New-Phase 0
 $s2=New-Phase 1
 return @{a=$s1;b=$s2;puppet=$puppet;position=$position;goal=$goal;reject=$reject}
 }
+# Combat.ps1 shares this scope. It once reused the name $facing, so the lanes wrote the
+# companion's rotation to the wrong node and the DLL waited for it forever.
+$kept=@{};foreach($v in Get-Variable -Scope Script){if($v.Value -is [Xml.XmlNode] -or $v.Value -is [array] -or $v.Value -is [hashtable]){$kept[$v.Name]=$v.Value}}
+. "$PSScriptRoot/Combat.ps1"
+foreach($name in 'own','pos','rot','facing','inbox','echo','status','sum','reports','entries','takes','members','party','pc','inParty','isPlayer','local','rotation','split','delta','goal'){
+  if($kept.ContainsKey($name) -and ![object]::ReferenceEquals($kept[$name],(Get-Variable $name -ValueOnly))){throw "Combat.ps1 replaced `$$name"}
+}
 $lanes=@(foreach($k in 0..3){New-Lane $k})
 # Start with Gladio as the companion, as before.
 Connect-Pins $wait out_ $entries[1][0].alive in_
@@ -642,7 +648,7 @@ function Assert-Links($node,$pin,$targets){
 }
 
 Assert-Links $start out_ @($once)
-Assert-Links $wait out_ @($map,$entries[1][0].alive)
+Assert-Links $wait out_ @($map,$entries[1][0].alive,$fightA.begin)
 Assert-Links $goOnce out_ @($goAnew)
 Assert-Links $goOnce open_ @($goFail)
 Assert-Links $goBlock forbid_ @($goWays.keep)
@@ -657,6 +663,8 @@ Assert-Links $goWeigh in_ @($goEnd)
 foreach($node in $goFloat,$goWeigh){Assert-Links $node actor_ @($pc)}
 Assert-Links $goShow activateAndClose_ @($goFail,$shown)
 Assert-Links $light in_ @($goShow,$shown)
+Assert-Links $keepNow actor_ @($pc)
+if($actual[[int]$keepNow.objectIndex].SelectNodes('in_/connections_/reference').Count -ne 8){throw 'Only the eight lanes may save'}
 if($actual[[int]$allow.objectIndex].SelectNodes('permit_/connections_/reference').Count -ne 8){throw 'Only the eight lanes may allow saving again'}
 foreach($move in @($goThere,$goDown)+$goParty){Assert-Links $move position_ @($goSpot)}
 foreach($move in $goThere,$goDown){Assert-Links $move actor_ @($pc)}
@@ -666,8 +674,7 @@ foreach($k in 0..3){
   $lane=$lanes[$k];$take=$takes[$k]
   Assert-Links $take.request inPin_ @($take.ask.go)
   Assert-Links $take.direct in_ @($take.force.go)
-  Assert-Links $take.event in_ @($take.last)
-  Assert-Links $take.lock inPin_ @($take.still,$take.lead)
+  Assert-Links $take.last in_ @($take.still,$take.lead)
   Assert-Links $take.lead in_ @($take.free)
   Assert-Links $take.play in_ @($take.group)
   $sent=$actual[[int]$take.event.objectIndex]
@@ -703,6 +710,20 @@ foreach($k in 0..3){
     if($phase.capture.in_.connections_.reference.relativePath -ne 'false_'){throw 'Idle leaked to motion'}
     if($phase.move.inValue_.connections_.reference.relativePath -ne $members[$k]){throw 'Wrong companion'}
   }
+}
+foreach($phase in $fightA,$fightB){Assert-Links $phase.clear out_ @($phase.end,$fightTests[0])}
+Assert-Links $fightA.begin in_ @($wait,$fightB.end)
+Assert-Links $createOnce open_ @($keepEnemy,$create,$keepSpawn)
+Assert-Links $create in_ @($spawn)
+foreach($aim in $fightAims){
+  Assert-Links $aim.aim inSet_ @($aim.here)
+  if($aim.aim.inTargets_.connections_.reference.relativePath -ne $aim.member){throw 'Wrong target'}
+}
+Assert-Links $keepTaken in_ @($setHealth,$kill)
+foreach($pull in $fightPulls){
+  Assert-Links $pull.pull in_ @($pull.played)
+  if($pull.pull.in_.connections_.reference.relativePath -ne 'false_'){throw 'A fight could move the player'}
+  if($pull.pull.actor_.connections_.reference.relativePath -ne $pull.member){throw "Wrong fighter"}
 }
 if($local.inValue_.connections_.reference.relativePath -ne 'actor_'){throw 'Wrong local actor'}
 "PASS four companion lanes, character swap, guarded idle, going to a friend, $($actual.Count-1155) nodes, $($edges/2) links, sibling integrity"

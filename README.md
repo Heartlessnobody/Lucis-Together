@@ -2,9 +2,9 @@
 
 Two-player co-op for **Final Fantasy XV Windows Edition** on Steam. Each of you runs your own copy of the game, plays one of the four friends, and sees the other move in both games.
 
-**Status: early alpha (2.0 alpha 6).** It works in the real game on one PC with a simulated second player. Nobody has tried it on two real PCs yet.
+**Status: early alpha (2.0 alpha 7).** It works in the real game on one PC with a simulated second player. The first tests on two real PCs have started, and what they find goes in the [to-do list](TODO.md).
 
-[Download](https://github.com/Heartlessnobody/Lucis-Together/releases) · [Install](#install-and-play) · [What doesn't work yet](#what-doesnt-yet) · [User guide](docs/user-guide.md) · [Troubleshooting](docs/user-guide.md#troubleshooting)
+[Download](https://github.com/Heartlessnobody/Lucis-Together/releases) · [Install](#install-and-play) · [What doesn't work yet](#what-doesnt-yet) · [To-do list](TODO.md) · [User guide](docs/user-guide.md) · [Troubleshooting](docs/user-guide.md#troubleshooting)
 
 ![The co-op menu during a session: a list of options, four connection steps with ticks, and the two players' names on Noctis and Gladiolus](docs/images/menu-session.png)
 
@@ -20,9 +20,8 @@ Two-player co-op for **Final Fantasy XV Windows Edition** on Steam. Each of you 
 
 - Fights, enemies, quests, items and saves are not shared. Each game keeps its own.
 - Characters other than Noctis may not jump.
-- The menu can show your friend's character as "Free". **Don't pick it.** Your friend still plays them.
 - Party members nobody plays can stand in different places on your two screens.
-- Two real PCs, ZeroTier and Tailscale are untested.
+- Testing on two real PCs has only just started.
 
 ## Install and play
 
@@ -46,7 +45,7 @@ One of you is the **host** and starts as Noctis. The **friend** joins and starts
 ### Play together
 
 1. Both start the game [through Flagrum](docs/user-guide.md#start-the-game-with-your-mods) and load the spare save.
-2. Both walk out of Hammerhead, cross the road, close the quest screen and stand at the same spot.
+2. Both stand at the same spot, and close the quest screen if it opens.
 3. **Host:** press **F10**, pick your network, choose **Host a session**, then **Copy invite**. Send the code privately.
 4. **Friend:** copy the code, press **F10** and choose **Join a friend**.
 5. Close the menu. The bar at the bottom right shows your friend's name and distance.
@@ -79,13 +78,19 @@ There are more fixes in [Troubleshooting](docs/user-guide.md#troubleshooting).
 
 ## Progress
 
+The goal is a world that is fully synced to the host. The [to-do list](TODO.md) has every open item.
+
 | Part | State |
 | --- | --- |
-| Walking around together | In alpha 6 |
-| Switching characters | In alpha 6 |
-| Test on two real PCs | Next |
-| Fighting one enemy together | In development, [pull request 7](https://github.com/Heartlessnobody/Lucis-Together/pull/7) |
+| Walking around together | In alpha 7 |
+| Switching characters | In alpha 7 |
+| Test on two real PCs | First tests done, more to come |
+| Fighting one enemy together | Works on two real PCs with one test enemy, in the code after alpha 7 |
+| Sharing ordinary enemies | In development |
 | Joining from the main menu, in the host's world | In development, [pull request 15](https://github.com/Heartlessnobody/Lucis-Together/pull/15) |
+| Time of day | In development |
+| Reviving a downed player | Planned |
+| Starting, loading and watching cutscenes together | Planned |
 | Playing the story together | In development, [pull request 16](https://github.com/Heartlessnobody/Lucis-Together/pull/16) |
 
 ## For developers

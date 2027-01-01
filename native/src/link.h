@@ -273,6 +273,17 @@ inline bool decodeInvite(const char* text, uint32_t& address, uint8_t key[16]) {
     return decodeKey(dash + 1, key);
 }
 
+// The shared fight's state, see fight.h. Sent beside the pose in its own signed
+// message, which players without it reject and ignore.
+struct FightMsg {
+    enum Stage : uint8_t { None, Loading, Alive, Dead, Ended }; // Ended: called off, not beaten
+    uint32_t round; uint8_t stage, asks;
+    float dealt, most;
+    float place[3], enemy[3];          // where it appears (host), where it is now
+    float yaw, motion;                 // where it faces, and the number of its last motion
+    uint8_t target;                    // the party member it goes for, 1 to 4, or 0
+};
+
 // ---- authenticated UDP ----------------------------------------------------
 // Who a player is. Sent beside the pose about once a second and at each change, in a message of its
 // own size, which 1.9.1 and older DLLs drop. Nothing depends on it arriving.
@@ -292,13 +303,15 @@ class Link {
     static constexpr int NoteSize = 118, NoteSigned = 86, PieceSize = 1103, PieceSigned = 1071;
     static constexpr uint32_t Magic = 0x3931544c, PoseMagic = 0x31544c50;
     static constexpr int Size = 114, Signed = 82;
+    static constexpr uint32_t FightMagic = 0x3243544c; // LTC2
+    static constexpr int FightSize = 124, FightSigned = 92;
     static constexpr u_short Port = 41771;
     SOCKET socket_ = INVALID_SOCKET;
     sockaddr_in endpoint_{};
     bool haveEndpoint_{}, client_{};
     BCRYPT_ALG_HANDLE alg_{};
     uint8_t key_[16]{}, nonce_[16]{}, remote_[16]{};
-    int32_t received_{}, sent_{}, infoReceived_{}, whereReceived_{}, noteReceived_{}; uint8_t said_[2]{255, 255};
+    int32_t received_{}, sent_{}, infoReceived_{}, whereReceived_{}, noteReceived_{}, fightReceived_{}, fightSent_{}; uint8_t said_[2]{255, 255};
     int64_t stamp_[16]{};
     // How many updates old an acknowledgement may be. Must stay below 16.
     static constexpr int Window = 12;
@@ -414,7 +427,7 @@ class Link {
         if (!std::memcmp(b + 30, zero, 16)) return false;
         if (std::memcmp(b + 30, remote_, 16)) {
             if (connected()) return false;
-            std::memcpy(remote_, b + 30, 16); received_ = infoReceived_ = whereReceived_ = noteReceived_ = 0; friendKnown = false; other = Info{}; friendWhere = Where::Unknown; motion.drop();
+            std::memcpy(remote_, b + 30, 16); received_ = infoReceived_ = whereReceived_ = noteReceived_ = fightReceived_ = 0; friendKnown = false; other = Info{}; friendWhere = Where::Unknown; fight = {}; fightNew = false; peers++; motion.drop();
         }
         if (q.seq <= received_) return false;
         received_ = q.seq;
@@ -425,9 +438,28 @@ class Link {
         count++;
         return true;
     }
+    bool acceptFight(const uint8_t* b) {
+        uint8_t mac[32];
+        if (!sign(b, mac, FightSigned)) return false;
+        int bad = 0; for (int i = 0; i < 32; i++) bad |= mac[i] ^ b[FightSigned + i];
+        // Only from the player we already share poses with, and written for this session.
+        if (bad || (b[4] != 0) == client_ || !connected() || std::memcmp(b + 8, nonce_, 16) || std::memcmp(b + 24, remote_, 16)) return false;
+        int32_t seq; std::memcpy(&seq, b + 40, 4);
+        if (seq <= fightReceived_) return false;
+        FightMsg m{}; m.stage = b[5]; m.asks = b[6];
+        std::memcpy(&m.round, b + 44, 4); std::memcpy(&m.dealt, b + 48, 4); std::memcpy(&m.most, b + 52, 4);
+        std::memcpy(m.place, b + 56, 12); std::memcpy(m.enemy, b + 68, 12);
+        std::memcpy(&m.yaw, b + 80, 4); std::memcpy(&m.motion, b + 84, 4); m.target = b[88];
+        if (!(std::fabs(m.yaw) <= 1000) || !(std::fabs(m.motion) < 1e10f) || m.target > 4) return false;
+        if (m.stage > FightMsg::Ended || !(m.dealt >= 0 && m.dealt < 1e9f && m.most >= 0 && m.most < 1e9f)) return false;
+        for (int i = 0; i < 3; i++) if (!(std::fabs(m.place[i]) < 1000000.f && std::fabs(m.enemy[i]) < 1000000.f)) return false;
+        fightReceived_ = seq; fight = m; fightNew = true;
+        return true;
+    }
 public:
+    FightMsg fight{}; bool fightNew{};         // the friend's latest fight state, taken by the bridge
     Motion motion;
-    int count{}, rejected{}, resumes{}, ackMs = -1;
+    int count{}, rejected{}, resumes{}, peers{}, ackMs = -1; // peers: sessions seen from the other side
     Info me{}, other{}; bool friendKnown{}; // other: only when friendKnown
     Where where = Where::Unknown, friendWhere = Where::Unknown;     // Unknown: alpha 5 and older never say
     bool connected() const { return motion.connected(now()); }
@@ -459,6 +491,18 @@ public:
         if (socket_ != INVALID_SOCKET) { closesocket(socket_); WSACleanup(); }
         if (alg_) BCryptCloseAlgorithmProvider(alg_, 0);
         *this = Link{};
+    }
+    void sendFight(const FightMsg& m) {
+        if (!haveEndpoint_ || !connected()) return;
+        uint8_t b[FightSize]{}; const int32_t seq = ++fightSent_;
+        std::memcpy(b, &FightMagic, 4); b[4] = client_; b[5] = m.stage; b[6] = m.asks;
+        std::memcpy(b + 8, remote_, 16); std::memcpy(b + 24, nonce_, 16); std::memcpy(b + 40, &seq, 4);
+        std::memcpy(b + 44, &m.round, 4); std::memcpy(b + 48, &m.dealt, 4); std::memcpy(b + 52, &m.most, 4);
+        std::memcpy(b + 56, m.place, 12); std::memcpy(b + 68, m.enemy, 12);
+        std::memcpy(b + 80, &m.yaw, 4); std::memcpy(b + 84, &m.motion, 4); b[88] = m.target;
+        if (!sign(b, b + FightSigned, FightSigned)) return;
+        if (client_) send(socket_, reinterpret_cast<char*>(b), FightSize, 0);   // a lost one is replaced by the next
+        else sendto(socket_, reinterpret_cast<char*>(b), FightSize, 0, reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);
     }
     void exchange(Pose own) {
         uint8_t b[1200];
@@ -493,6 +537,8 @@ public:
             if (client_) from = endpoint_;
             const bool same = from.sin_addr.s_addr == endpoint_.sin_addr.s_addr && from.sin_port == endpoint_.sin_port;
             if (!privateAddress(from.sin_addr.s_addr) || (!client_ && connected() && !same)) { rejected++; continue; }
+            uint32_t kind = 0; if (n >= 4) std::memcpy(&kind, b, 4);
+            if (n == FightSize && kind == FightMagic) { if (!same || !acceptFight(b)) rejected++; continue; }
             if (n == InfoSize) { if (!acceptInfo(b)) rejected++; continue; }
             if (n == WhereSize) { if (!acceptWhere(b)) rejected++; continue; }
             if (n == NoteSize) { if (!acceptNote(b)) rejected++; continue; }
