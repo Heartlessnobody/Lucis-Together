@@ -40,12 +40,15 @@ Feature bit 4096 says that the script reports where all four party members stand
 
 ## Inside the game's own menus (needs the co-op menu mod)
 
-A second Flagrum mod, still in testing, changes the scripts of the main menu, map, quest list, map photos and Esc menu. With it:
+A second Flagrum mod changes the scripts of the main menu, map, quest list, map photos and Esc menu. With it:
 
 - A **Co-op** entry appears under the last entry of the main menu and the Esc menu while their first page shows. Press **F10** to open it. The game's own cursor cannot reach it, because the DLL draws it over the menu, and the game holds the mouse in the middle of its main menu.
-- The scripts no longer raise the game's pause counter while a session is open. In the live test the co-op script then kept running behind the Esc menu, but not behind the main menu and map, because the game program pauses those by itself. A newer version of the mod undoes the program's pause as well and locks the player's controls while a menu is open, so menu keys no longer move the character. It has not run in the game yet. Do not ship the menu mod before that.
+- The main menu, map, Esc menu and quest list keep the game running while a session is open, and lock the player's controls so menu keys don't move the character. This passed in the live game. Enemies can hit a player who is in a menu or reading a tip. After the session they pause the game again.
+- Dialog windows keep it running too, and so do small tip boxes, even without this mod. Tips passed in the live game. Dialogs passed only in tests, because none came up there.
 
-The scripts write a tagged vector while a menu is open and only read a second one that says whether a session runs. `src/menus.h` finds both with the same kind of scan as below. It scans up to six times in the first five minutes, again when a session starts, and stops once it has seen a menu open. The only thing it writes is the x of that second vector, 0 or 1. Without the mod it finds nothing and writes nothing. It is off unless `Menus=1`.
+The scripts write a tagged vector while a menu or dialog is open and only read a second one that says whether a session runs. `src/menus.h` finds both with the same kind of scan as below. It scans up to six times in the first five minutes, again when a session starts, and stops once it has seen a menu open. The only thing it writes there is the x of the second vector: 1 during a session, otherwise 0. `Menus=0` turns all of this off, tips included.
+
+Tips and dialogs are paused by the game's program. It counts who holds the pause, and sets one byte when the count leaves 0. Once a frame it copies that byte to the one that stops the world and every field script, so no script can undo it. In a session, when a tip or dialog opens and the world ran until then, the DLL clears that byte, once. One that was already open is let go when the session starts. It leaves the count alone, so the game's own step at closing still fits. It finds the byte and the tip box through fixed places in the program and checks the objects' function tables first, so in another build of the game it does nothing. Until the tip or dialog closes, a further pause doesn't stop the game either.
 
 ## How it reaches the script
 
@@ -133,7 +136,7 @@ SecondCopy=0          ; 1 allows two games on one PC and offers 127.0.0.1
 Name=                 ; the name your friend sees, saved by the lobby
 Character=            ; mod 2.0: start as noctis, gladio, ignis or prompto
 Controller=1          ; 0 ignores the controller
-Menus=0               ; 1 links the co-op menu mod, still in testing
+Menus=1               ; 0 ignores the co-op menu mod
 Key=F10               ; the key that opens the co-op menu, F1 to F12. The game's defaults leave F2, F3 and F9 to F12 free, and Steam uses F12
 Jumps=1               ; 0 stops the companion from copying jumps
 Turns=1               ; 0 stops the companion from copying turns on the spot
