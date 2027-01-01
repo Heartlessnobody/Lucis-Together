@@ -238,6 +238,13 @@ def party(): # the two nobody plays stand in the same places in both games, also
     jumps = [max(math.dist(p[1 + 2 * k:3 + 2 * k], q[1 + 2 * k:3 + 2 * k]) for p, q in zip(r, r[1:]) if p[0] > end - 36000 for k in range(4)) for r in places]
     check(max(jumps) < 1.5, 'party: nobody jumps on either screen when a player changes character: largest step %.2f and %.2f units' % tuple(jumps))
     check('Party members ready' in h.log and 'PARTYSUM orders=0' in h.text and not h.end['violations'] and not j.end['violations'], "party: only the guest's game gets orders, never for a played character")
+def party_far(): # the host walks off with the two nobody plays, and they leave the guest's side too (3 units is about half a second of their walking)
+    more = [*new, '--features', 191 + 4096, '--walk', 0, '--along', 1]
+    h, j = pair('party-far', ['--trek', 200, *more], more, 62)
+    places = [[[float(x) for x in l.split()[1:]] for l in g.text.splitlines() if l.startswith('PARTY ')] for g in (h, j)]; top = max(places[0], key=lambda p: p[1])[0]
+    both = [(p, min(places[0], key=lambda q: abs(q[0] - p[0]))) for p in places[1] if abs(p[0] - top) < 4000]
+    gap = sorted(max(math.dist(p[1 + 2 * k:3 + 2 * k], q[1 + 2 * k:3 + 2 * k]) for k in (2, 3)) for p, q in both); away = min([math.dist(p[1 + 2 * k:3 + 2 * k], p[3:5]) for p, q in both for k in (2, 3)] or [0])
+    check(gap and gap[len(gap) // 2] < 3 and away > 150 and not h.end['violations'] and not j.end['violations'], "party far: with the host 200 units away, the two nobody plays are %.0f units from the guest and within %.2f of the host's" % (away, gap[len(gap) // 2] if gap else 99))
 def rejoin(): # the friend leaves and joins the same session again
     h = Game('rejoin-host', 'Mode=host\nInvite=' + INVITE, '--seconds', 58, '--walk', 0, *new)
     for n in (1, 2): j = Game('rejoin-join%d' % n, 'Mode=join\nInvite=' + INVITE, '--seconds', 24, '--seed', 2, *new).done()
@@ -285,7 +292,7 @@ def interop():
     peak = max(r[7] for r in x.rows); held = [round(r[9]) % 360 for r in x.rows]; yaws = {a for a, b in zip(held, held[8:]) if a == b} # headings kept for 0.8 s
     check('PEER DONE' in t and peak > 73.9 and len({0, 90, 180, 270} & {round(y / 10) * 10 % 360 for y in yaws}) >= 3, 'live check script: jump +%.2f, headings %s' % (peak - 73, sorted(yaws)))
     rises = [float(r) for r in re.findall('SEEN the player rise ([0-9.]+)', t)]; check(len(rises) >= 4 and all(.8 < r < 1.5 for r in rises), 'live check script: it reports the player\'s own jumps: %s' % rises)
-LINKED = {'basics': basics, 'apart': apart, 'walls': walls, 'chosen': chosen, 'changed': changed, 'interop': interop, 'rejoin': rejoin, 'party': party}
+LINKED = {'basics': basics, 'apart': apart, 'walls': walls, 'chosen': chosen, 'changed': changed, 'interop': interop, 'rejoin': rejoin, 'party': party, 'party-far': party_far}
 def linked():
     """Two linked games at a time. They all use UDP port 41771, so each group gets its own network namespace and Wine server."""
     ps = []

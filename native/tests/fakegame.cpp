@@ -98,7 +98,7 @@ struct Fight {
 // The party loop: place, facing and order of each member. Those without an order wander, as the game's AI
 // does, in a way of their own in each game.
 struct Party {
-    Side side; int phase = 0, orders = 0, mad = 0, seed = 0, free_[4]{9, 9, 9, 9}; bool fresh = true;
+    Side side; bool along = false; int phase = 0, orders = 0, mad = 0, seed = 0, free_[4]{9, 9, 9, 9}; bool fresh = true;
     static constexpr float Tag[3] = {8011101, 8023101, 8035101}, Idle = -4567123;
     void open() { side.create(0, false, 12); }
     void tick(Actor* cast, int player, int lane, int party, bool fighting, bool host, bool changing, int n) {
@@ -116,7 +116,9 @@ struct Party {
                 else if (in.y == 999997) { const double left = remainder(atan2(in.x, in.z) * 57.29577951 - a.yaw, 360); a.yaw = remainder(a.yaw + fmax(-16, fmin(16, left)), 360); }
                 else if (in.y >= 3 && in.y < 999997) { a.x += in.x; a.z += in.z; a.yaw = atan2(in.x, in.z) * 57.29577951; }
             } else if (k != player && k != lane && !fighting && ++free_[k] > 2) {
-                const double w = n * .05 + k + seed * 2; a.x += .2 * sin(w); a.z += .2 * cos(w); a.yaw = remainder(w * 57.29577951, 360);
+                const double w = n * .05 + k + seed * 2, x = cast[player].x - a.x, z = cast[player].z - a.z, far_ = hypot(x, z);
+                if (along && far_ > 6) { a.x += .7 * x / far_; a.z += .7 * z / far_; a.yaw = atan2(x, z) * 57.29577951; continue; } // keeps up with the player
+                a.x += .2 * sin(w); a.z += .2 * cos(w); a.yaw = remainder(w * 57.29577951, 360);
             }
         }
         for (int k = 0; k < 4; k++) {
@@ -216,7 +218,7 @@ int main(int c, char** v) {
     Actor &noctis = cast[0], &gladio = cast[1];
     bool joined = false; Side side; side.create(6517421, misalign, mod2 ? 7 : 5);
     Fight fight; if (const int hits = option(c, v, "--hits", 0)) fight.open(hits, option(c, v, "--health", 1000)); fight.regen = option(c, v, "--regen", 0); fight.stubborn = option(c, v, "--stubborn", 0); fight.shy = option(c, v, "--shy", 0); fight.drift = option(c, v, "--drift", 0); fight.seed = option(c, v, "--seed", 0); fight.ordinary = option(c, v, "--ordinary", 0);
-    Party group; if (features & 4096) { group.seed = option(c, v, "--seed", 0); group.open(); }
+    Party group; if (features & 4096) { group.seed = option(c, v, "--seed", 0); group.along = option(c, v, "--along", 0); group.open(); }
     bool fresh = true; int phase = 0, ticks = 0, commands = 0, challenges = 0, placed = 0, switchAt = -1, reloadAt = reload * 10; const int leave = option(c, v, "--leave", 0) * 10; // load the save again this often, and walk out of the outpost
     float moveX = 0, moveY = 0, moveZ = 0, lastX = 0, lastZ = 0; double moved = 0; int gliding = 0;
     for (int n = 0; n < seconds * 10; n++) {
