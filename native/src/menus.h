@@ -25,7 +25,7 @@ private:
     static constexpr size_t Manager = 0x45E0090, TipMethod = 0x12B89C0, Counter = 0xF4, Tip = 0x1E8, Method = 0x58, Handle = 0x220, Holds = 0x258;
     // In the image's data section, which the scan leaves out. See Bridge.
     alignas(16) uint8_t buffer_[Chunk + 16]; Spot spots_[MaxSpots]; int count_;
-    std::atomic<bool> stop_, session_, asked_; std::atomic<int> open_, top_; bool halted_; float asking_; int looks_, handle_;
+    std::atomic<bool> stop_, session_, asked_; std::atomic<int> open_, top_; bool halted_, heard_; float asking_; int looks_, handle_;
     static int64_t now() { return int64_t(GetTickCount64()); }
 
     static bool count(float x) { return x >= 0 && x < 1048576 && x == float(int(x)); }
@@ -87,6 +87,7 @@ private:
     void tip() {
         int asks = 0; for (int i = 0; i < count_; i++) asks += spots_[i].tag == TagAsk;
         const Spot* const beat = beating(); Vec b; const bool heard = beat && lt_copy(&b, beat->at, 16) && tagOf(b) == TagBeat;
+        if (heard != heard_) { heard_ = heard; log("Tip and dialog script: %s", heard ? "running" : "not running"); }
         if (asking_ > 0) {
             if (asks && !(heard && b.x == asking_) && !(heard && b.x + 1 < asking_)) return; // not answered yet, and not a new script either
             log(asks && b.x == asking_ ? "Tip: the game runs on behind it" : "Tip: the script went away before it answered"); asking_ = 0;
