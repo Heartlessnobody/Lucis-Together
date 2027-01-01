@@ -80,10 +80,10 @@ public:
         if (stage_ == Stage::Off) return false;
         ticks_++;
         if (stage_ == Stage::Going) return arrive(s, t);
+        if (!s.able) { end(); return false; }              // the older mod: alpha 5's way of joining. It has no trip to wait for
+        if (ticks_ >= Settle && !watch_ && s.able && s.live && s.mine == Where::Elsewhere && (s.theirs == Where::Elsewhere || s.theirs == Where::Unknown) && gap(s.me, s.friend_) <= Far) { end(); return false; } // together in a story area already. Unknown: an older version does not say
         if (ticks_ < (settled_ ? Settle : First) || watch_) return false; // let the save settle first
-        if (s.able && s.live && s.mine == Where::Elsewhere && (s.theirs == Where::Elsewhere || s.theirs == Where::Unknown) && gap(s.me, s.friend_) <= Far) { end(); return false; } // together in a story area already. Unknown: an older version does not say
         if (const char* no = refusal(s)) {
-            if (!s.able) { end(); return false; }          // the older mod: alpha 5's way of joining
             if (!s.live) return false;
             if (!warned_) { warned_ = true; warnedAt_ = t; log("TRAVEL: %s", no); }
             say(t, no); if (t - warnedAt_ > 60000) end();  // nobody is moved by surprise much later. The menu still offers it
