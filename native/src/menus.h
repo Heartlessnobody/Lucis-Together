@@ -81,16 +81,18 @@ private:
         for (int i = 0; i < 5; i++) { alignas(16) uint8_t was[16], want[16]; if (!lt_copy(was, line, 16) || was[at - line] != 1) return false; std::memcpy(want, was, 16); want[at - line] = 0; if (lt_swap(line, was, want) == 1) return true; }
         return false;
     }
-    void openedNow(const char* what, int64_t t) { opened_ = session_ && t - ranAt_ <= 400 ? what : nullptr; openedAt_ = t; } // if the world did not run until now, something else holds the pause
+    void openedNow(const char* what, int64_t t) { if (t - ranAt_ <= 400) { opened_ = what; openedAt_ = t; } } // if the world did not run until now, something else holds the pause
     // Lets the world go on behind a tip or dialog that has just stopped it. Only the byte is cleared, once for each opening. The game's count
     // of pauses stays as it is, so the program's own step at closing still fits. Until then a further pause doesn't stop the game.
+    // One that opened before the session is let go when the session starts.
     void runOn() {
         uint8_t* const o = settings(); uint8_t wanted = 0; if (!o || !read(o + Wanted, wanted)) { opened_ = nullptr; return; }
         const int64_t t = now(); if (!wanted) ranAt_ = t;
-        if (const int h = openTip(); h != handle_) { handle_ = h; if (h != -1) openedNow("Tip", t); }
+        if (const int h = openTip(); h != handle_) { handle_ = h; if (h != -1) openedNow("Tip", t); else if (opened_ && *opened_ == 'T') opened_ = nullptr; }
+        if (!dialogOpen_ && opened_ && *opened_ == 'D') opened_ = nullptr;
         if (!opened_) return;
-        if (wanted == 1 && clear(o + Wanted)) { log("%s: the game runs on behind it", opened_); opened_ = nullptr; }
-        else if (t - openedAt_ > 150) opened_ = nullptr; // one that doesn't pause
+        if (wanted != 1) { if (t - openedAt_ > 150) opened_ = nullptr; } // one that doesn't pause
+        else if (session_ && clear(o + Wanted)) { log("%s: the game runs on behind it", opened_); opened_ = nullptr; }
     }
     bool sample() { // false when a menu that worked is gone, as after loading a save
         const float x = session_ ? 1.f : 0.f; int64_t t = now(); int kept = 0, open = Nothing, top = Nothing; bool lost = false, wrote = false, halted = false, dialog = false;

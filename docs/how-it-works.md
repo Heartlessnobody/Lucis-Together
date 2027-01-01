@@ -111,5 +111,5 @@ The same rules exist twice, in `src/PartyLink.cs` and in `native/src/link.h` wit
 | --- | --- |
 | Characters other than Noctis may not jump | Not fully understood. As Gladiolus, holding the jump key made him bend down and get up, but no picture shows him off the ground |
 | Switching needs all four in the party | The change makes a new party that names all four. With someone away, the DLL only hands over control, and that character can't attack or jump |
-| Menus stop shared movement | The game pauses its scripts behind its main menu, map and loading screens |
+| Loading screens stop shared movement | The game stops its scripts during them. Menus, the map and tips did too, until the no-pause menus |
 | One game version only | The script comes from build 6575095, and the DLL checks that file before it starts |

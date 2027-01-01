@@ -22,7 +22,9 @@ Last updated January 1, 2027, during the first tests on two real PCs with alpha 
 - [ ] **The friend's real health.** The bar shows only a name and a distance. *Found in testing*
 - [ ] **Leaving a session.** When a player leaves on purpose, the other reads "Lost contact", as if the connection broke. Send a goodbye and show "Your friend left". *Found in testing*
 - [ ] **Inviting again.** The host had to leave and host again to get a new invite. *Found in testing*
-- [~] **Tips and menus.** A tip box or the main menu pauses that PC, and its movement stops until it is closed. A tip during a fight stopped one PC for up to 80 seconds. A menu mod that avoids the pause has not been tested in its latest version. *Found in testing*
+- [x] **Tips and menus.** The main menu, map, Esc menu, quest list and tip boxes no longer pause the game during a session. All passed in the real game on one PC.
+  - [~] Dialog windows, such as choices. Built and passed in tests, but none came up in the real game.
+  - [ ] The battle report draws on top of the Esc menu when both are open. *Found in testing*
 - [~] **Distance.** Players can go about 100 units apart. [Pull request 4](https://github.com/Heartlessnobody/Lucis-Together/pull/4) raises that to 1,000, untested in the game.
 
 ## Fights
