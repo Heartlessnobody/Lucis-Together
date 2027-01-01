@@ -480,12 +480,12 @@ $beside=@(foreach($k in 1,2,3){
   Connect-Pins (New-ActorVector 'value="9" type="enum">ROTATION_DEGREE' $party $members[$k]) vector_ $bring rotation_
   @{mark=$wasHere;may=$may;isNew=$isNew;bring=$bring}
 })
-$soon=@(foreach($seconds in '0.5','1.5','3'){$d=New-Delay $seconds;foreach($b in $beside){Connect-Pins $d out_ $b.may.enter in_};$d})
+$soon=@(foreach($seconds in '0.5','1.5','3'){$d=New-Delay $seconds;foreach($whom in $beside){Connect-Pins $d out_ $whom.may.enter in_};$d})
 $sets=@(foreach($m in 1,3,5,7,9,11,13,15){foreach($release in 0,1){
   $setBattle=New-TestNode 'Black.Sequence.Actor.SequenceActionGetBattleMode' ($isolated+'<updateStatusFlag_ type="bool">True</updateStatusFlag_><changeActivate_ type="bool">True</changeActivate_>')
   $setFighting=New-Branch $setBattle bool_
   $setStill=New-TestNode 'Black.Sequence.Control.GameFlag.SequenceActionControlIfGameFlagFixId' '<label_ type="Fixid" fixid="17190020">PLAYER_CHANGE_CHANGING</label_><value_ type="int">0</value_><operater_ value="0" type="enum">EQUAL</operater_>'
-  foreach($b in $beside){Connect-Pins $setBattle out_ $b.mark in_}
+  foreach($whom in $beside){Connect-Pins $setBattle out_ $whom.mark in_}
   Connect-Pins $setBattle out_ $setFighting in_
   Connect-Pins $setFighting false_ $setStill in_
   $from=$setStill;$pin='true_'
@@ -758,8 +758,8 @@ foreach($set in $sets){
   if($names[0] -ne 'SAVE_PLAYER_NOCTIS' -or @($names -ne 'SAVE_PLAYER_NONE').Count -ne [Convert]::ToString($set.mask,2).Replace('0','').Length){throw 'Wrong party'}
 }
 foreach($k in 0..3){Assert-Links $list "member$((0,1,3,2)[$k])ExistPin_" @($listings[$k])}
-foreach($b in $beside){
-  Assert-Links $b.isNew activateAndClose_ @($b.may.go)
+foreach($whom in $beside){
+  Assert-Links $whom.isNew activateAndClose_ @($whom.may.go)
 }
 foreach($one in $gone){
   Assert-Links $one.delete in_ @($one.check)
