@@ -42,17 +42,11 @@ A second Flagrum mod changes the scripts of the main menu, map, quest list, map 
 
 - A **Co-op** entry appears under the last entry of the main menu and the Esc menu while their first page shows. Press **F10** to open it. The game's own cursor cannot reach it, because the DLL draws it over the menu, and the game holds the mouse in the middle of its main menu.
 - The main menu, map, Esc menu and quest list keep the game running while a session is open, and lock the player's controls so menu keys don't move the character. This passed in the live game. After the session they pause the game again.
-- Dialog windows and small tip boxes should keep it running too. That part has passed only in tests, not in the live game.
+- Dialog windows keep it running too, and so do small tip boxes, even without this mod. That part has passed only in tests, not in the live game.
 
-The scripts write a tagged vector while a menu is open and only read a second one that says whether a session runs. `src/menus.h` finds both with the same kind of scan as below. It scans up to six times in the first five minutes, again when a session starts, and stops once it has seen a menu open. Without the mod it finds nothing and writes nothing. `Menus=0` turns it off.
+The scripts write a tagged vector while a menu or dialog is open and only read a second one that says whether a session runs. `src/menus.h` finds both with the same kind of scan as below. It scans up to six times in the first five minutes, again when a session starts, and stops once it has seen a menu open. The only thing it writes there is the x of the second vector: 1 during a session, otherwise 0. `Menus=0` turns all of this off, tips included.
 
-With the mod the DLL writes three more things, and only these:
-
-- The x of the second vector: 1 during a session, otherwise 0.
-- One byte of an open tip box. The game's program draws these boxes and no script hears them open. The byte says that the tip will lower the pause counter when it closes. The DLL clears it, so the lowering is left to the mod. It follows two pointers from a fixed place in the program and checks the box's function table first, so in another build of the game it does nothing.
-- A request number, in a third vector. A loop in the co-op mod's own script (`src/Tips.ps1`), which also runs while the game is paused, lowers the counter once when the number is one more than its own count of requests, on the game's own thread. The DLL never changes the counter or calls the game.
-
-A dialog window's script says when one opens. If the world ran until then, the pause is the dialog's, and the DLL asks for it to be lowered in the same way. The log names each tip and dialog that the game runs on behind.
+Tips and dialogs are paused by the game's program. It counts who holds the pause, and sets one byte when the count leaves 0. Once a frame it copies that byte to the one that stops the world and every field script, so no script can undo it. In a session, when a tip or dialog opens and the world ran until then, the DLL clears that byte, once. It leaves the count alone, so the game's own step at closing still fits. It finds the byte and the tip box through fixed places in the program and checks the objects' function tables first, so in another build of the game it does nothing. Until the tip or dialog closes, a further pause doesn't stop the game either.
 
 ## How it reaches the script
 

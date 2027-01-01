@@ -329,9 +329,10 @@ def lobby(new=()): # new: mod 2.0, and the characters are picked by clicking
         flags = [re.findall(r'COOP%d (\d)' % i, g.text) for g in (h, j) for i in (0, 1)]
         check(flags[:2] == [['1', '0']] * 2 and flags[2:] == [['1']] * 2, "menus keep the game running while the session is open: %s" % flags)
         for g, who in (h, 'host'), (j, 'guest'):
-            opened, lowered, counts = g.text.count('TIP open'), g.text.count('TIP lowered'), set(re.findall(r'TIPS count=(-?\d+)', g.text))
-            check(lowered >= 2 and lowered == len(re.findall('(?:Tip|Dialog): the game runs on', g.log)) and opened > g.log.count('Tip: ') and counts == {'0'} and 'for nothing' not in g.text, "tips: %s's game runs on behind them in the session, %d of %d, and the counter ends at 0" % (who, lowered, opened))
-            check(g.log.count('Dialog: the game runs on') >= 2 and g.log.count('Tip: the game runs on') >= 2, "dialogs: %s's game runs on behind them in the session" % who)
+            stops = [(a, n) for a, n in re.findall(r"(TIP|DIALOG) open[^\n]*\n(?:(?!WORLD|TIP|DIALOG)[^\n]*\n)*WORLD stops\n((?:(?!TIP|DIALOG)[^\n]*\n)*)", g.text)]
+            ran = {k: sum(a == k and 'WORLD runs' in n for a, n in stops) for k in ('TIP', 'DIALOG')}
+            check(ran['TIP'] >= 2 and ran['DIALOG'] >= 2 and len(stops) > sum(ran.values()) and ran['TIP'] == g.log.count('Tip: ') and ran['DIALOG'] == g.log.count('Dialog: '), "tips and dialogs: %s's game runs on behind them, only in the session: %s of %d" % (who, ran, len(stops)))
+            check(set(re.findall(r'TIPS (.*)', g.text)) == {'count=0 wanted=0'}, "tips and dialogs: %s's game never stays paused" % who)
     finally:
         for s in screens: s.terminate()
         for d in (A[1:], B[1:]): shutil.rmtree(tmp + '/wine' + d, ignore_errors=True)
@@ -360,7 +361,7 @@ def menus():
         check(until('STOLE', 1, 12), 'menus: the game takes the keyboard'); time.sleep(.6); x('key', 'Down'); time.sleep(.3); x('key', OPEN)
         check(until('LOBBY closed', 2, 4) and 'GAMEKEY 40' not in g.sofar(), 'menus: the lobby takes it back, so no key reaches the game'); g.done()
         check('Game menu: main, game paused' in g.log and 'Game menu: main, game running' in g.log and 'Game menu: Esc, game running' in g.log, 'menus: the log tells whether the game runs behind each menu')
-        check(not g.end['violations'] and 'COOP' not in g.text and 'TIP open' in g.text and 'TIP lowered' not in g.text, 'menus: nothing written without a session'); check('Tip and dialog script: running' in g.log, 'menus: the log tells that the permanent script runs')
+        check(not g.end['violations'] and 'COOP' not in g.text and 'TIP open' in g.text and 'the game runs on' not in g.log, 'menus: nothing written without a session')
     finally:
         for s in screens: s.terminate()
         shutil.rmtree(tmp + '/wine75', ignore_errors=True)

@@ -49,7 +49,7 @@ A tag alone is not enough, because the game also keeps unused templates with the
 
 The inbox is the only thing it writes. It swaps in a command only while the inbox still holds the idle value, so it can't overwrite something the game has changed. It installs no hooks and changes no game code.
 
-There is one exception. With the co-op menu mod, the DLL also writes whether a session is running, takes over the pause of an open tip box and asks the mod to end it. Without that mod it does none of this.
+There are two exceptions. With the co-op menu mod, the DLL also writes a number that says whether a session is running. And when a tip box or dialog window pauses the game in a session, it clears the one byte that stops the world.
 
 ### Commands
 
