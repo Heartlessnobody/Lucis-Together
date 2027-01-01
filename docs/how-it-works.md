@@ -42,14 +42,17 @@ It finds the script's values by looking for tagged vectors in the game's private
 | 6317421 | From the game | Position of the companion |
 | 7543381 | To the game | Inbox: the next command |
 | 7423721 | From the game | Echo of the last command |
+| 8011101 to 8011131 | From the game | Positions of Noctis, Gladiolus, Prompto and Ignis, in steps of 10 |
+| 8023101 to 8023131 | From the game | Their rotations |
+| 8035101 to 8035131 | To the game | An order for each, for the ones nobody plays (`src/Members.ps1`) |
 
 The player's tag is 10000 higher during a battle.
 
 A tag alone is not enough, because the game also keeps unused templates with the same numbers. The DLL accepts a vector only after it has seen the phase change several times.
 
-The inbox is the only thing it writes. It swaps in a command only while the inbox still holds the idle value, so it can't overwrite something the game has changed. It installs no hooks and changes no game code.
+The command slots are the only thing it writes. It swaps in a command only while the slot still holds the idle value, so it can't overwrite something the game has changed. It installs no hooks and changes no game code.
 
-One exception is off by default: with `Menus=1` and a separate test mod, the DLL also writes one number that says whether a session is running.
+There are two exceptions. With the co-op menu mod, the DLL also writes a number that says whether a session is running. And when a tip box or dialog window pauses the game in a session, it clears the one byte that stops the world.
 
 ### Commands
 
@@ -87,7 +90,9 @@ An invite looks like `LT9-<address>-<key>`. The address is the host's private IP
 | 26 to 81 | The pose: `PLT1`, own session ID, message number, time, position, rotation |
 | 82 to 113 | HMAC-SHA256 of everything before it, using the key |
 
-**Info message, `LTI1`, 123 bytes, about once a second:** the player's name, character, and whether their game is in a menu or loading. It is signed the same way. Version 1.9.1 of the old overlay ignores it.
+**Info message, `LTI1`, 123 bytes, about once a second:** the player's name, character, and whether their game is in a menu or loading (paused for 1.2 seconds or more) or they left on purpose. It is signed the same way. Version 1.9.1 of the old overlay ignores it.
+
+**Party message, `LTP1`, 148 bytes, about ten times a second, from the host only:** where the host's four party members stand and face. The guest's game steers the two nobody plays there, by the same rules as the friend's character. It is signed the same way, and older versions ignore it.
 
 Rules that keep the link safe:
 
@@ -100,7 +105,7 @@ Rules that keep the link safe:
 - **Even walking:** the companion replays the friend's path slightly late, instead of chasing the newest position. This stops short, jerky steps.
 - **Jumps:** a quick rise is read as a jump and copied as one push, sized for the height it is heading for. On two PCs the friend's character rose 1.7 to 2.7 units for a jump of about 1.5, because the mod expected too weak a gravity and learned its push from a small step. Both are fixed, but not yet seen in the game.
 - **Lost messages:** the companion stands still after 0.4 seconds without news, and goes back to the game's AI after 1.2 seconds.
-- **Distance:** up to 100 units apart, the companion walks or is placed where the friend is. Farther apart, it goes back to the game's AI until the players meet again.
+- **Distance:** the companion walks or is placed where the friend is, as far out as this PC's game has ground loaded, up to 1,900 units. Beyond that, it goes back to the game's AI until the players meet again.
 - **Battle:** movement sharing stops while either player is fighting.
 
 The same rules exist twice, in `src/PartyLink.cs` and in `native/src/link.h` with `trail.h`. A test checks that both make the same decisions.
@@ -111,5 +116,5 @@ The same rules exist twice, in `src/PartyLink.cs` and in `native/src/link.h` wit
 | --- | --- |
 | Characters other than Noctis may not jump | Not fully understood. As Gladiolus, holding the jump key made him bend down and get up, but no picture shows him off the ground |
 | Switching needs all four in the party | The change makes a new party that names all four. With someone away, the DLL only hands over control, and that character can't attack or jump |
-| Menus stop shared movement | The game pauses its scripts behind its main menu, map and loading screens |
+| Loading screens stop shared movement | The game stops its scripts during them. Menus, the map and tips did too, until the no-pause menus |
 | One game version only | The script comes from build 6575095, and the DLL checks that file before it starts |

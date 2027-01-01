@@ -36,6 +36,8 @@ To remove it, close the game and delete `dinput8.dll` and the `LucisTogether*` f
 
 The mod reports the party, the player and the companion in a status vector (tag 6817421), and the companion's rotation in another (tag 6917421). Six groups of inbox commands, each plus the game's player number, ask for a character (999900), change to one directly (999905), pick the companion (999910), send the game's own switch event (999915), make the full change (999920) or the party change (999930, feature bit 128). FFXV ignored the first in every live test, so the DLL uses it only with an older 2.0 script. "Changing character" below gives the order it tries them in.
 
+Feature bit 4096 says that the script reports where all four party members stand, and takes orders for the two nobody plays (`src/Members.ps1`, which lists the tags and orders). It is a loop of its own, so its phase need not match the main one. The host's game should get no such orders: its AI decides, and the friend's game follows. Leave a member's order idle for one update and the game's AI has that member again, where it stands. The AI hold lasts about 42 s, as for the companion, so skip one order now and then. Checked in `tests/GraphSim.py` only, not yet in the game.
+
 ## Playing in the host's story
 
 Three live runs on one PC, with the player's own newest save in place of the host's. With alpha 8 FFXV loaded it from the co-op folder, saved a new one there and loaded that too. None of the player's 32 own files changed. Not run yet: two PCs, and a save from another Steam account. It also works between two copies of the stand-in game, see `story` in `tests/run.py`.
@@ -52,16 +54,19 @@ Three live runs on one PC, with the player's own newest save in place of the hos
 - The save file itself is never opened or decoded. Whether FFXV accepts one from another Steam account is not proven here. Players report that a [Microsoft Store save loads on Steam](https://steamcommunity.com/app/637650/discussions/0/2837788120353863549/). If it is refused, this does not work around it.
 - Steam achievements earned while playing the host's story count for the joiner. They are not part of a save.
 
-`Mode=story` tests this on one PC with the player's own newest save. It also tries command 999928 (feature bit 4096), which asks FFXV for an ordinary save at that moment, set up as when the player goes to the training arena. The aim is that the host can share the game as it is, not as it was last saved. It has not run in the real game, so nothing else uses it yet: a save there goes to the co-op folder only.
+`Mode=story` tests this on one PC with the player's own newest save. It also tries command 999928 (feature bit 16384), which asks FFXV for an ordinary save at that moment, set up as when the player goes to the training arena. The aim is that the host can share the game as it is, not as it was last saved. It has not run in the real game, so nothing else uses it yet: a save there goes to the co-op folder only.
 
 ## Inside the game's own menus (needs the co-op menu mod)
 
-A second Flagrum mod, still in testing, changes the scripts of the main menu, map, quest list, map photos and Esc menu. With it:
+A second Flagrum mod changes the scripts of the main menu, map, quest list, map photos and Esc menu. With it:
 
 - A **Co-op** entry appears under the last entry of the main menu and the Esc menu while their first page shows. Press **F10** to open it. The game's own cursor cannot reach it, because the DLL draws it over the menu, and the game holds the mouse in the middle of its main menu.
-- The scripts no longer raise the game's pause counter while a session is open. In the live test the co-op script then kept running behind the Esc menu, but not behind the main menu and map, because the game program pauses those by itself. A newer version of the mod undoes the program's pause as well and locks the player's controls while a menu is open, so menu keys no longer move the character. It has not run in the game yet. Do not ship the menu mod before that.
+- The main menu, map, Esc menu and quest list keep the game running while a session is open, and lock the player's controls so menu keys don't move the character. This passed in the live game. Enemies can hit a player who is in a menu or reading a tip. After the session they pause the game again.
+- Dialog windows keep it running too, and so do small tip boxes, even without this mod. Tips passed in the live game. Dialogs passed only in tests, because none came up there.
 
-The scripts write a tagged vector while a menu is open and only read a second one that says whether a session runs. `src/menus.h` finds both with the same kind of scan as below. It scans up to six times in the first five minutes, again when a session starts, and stops once it has seen a menu open. The only thing it writes is the x of that second vector, 0 or 1. Without the mod it finds nothing and writes nothing. It is off unless `Menus=1`.
+The scripts write a tagged vector while a menu or dialog is open and only read a second one that says whether a session runs. `src/menus.h` finds both with the same kind of scan as below. It scans up to six times in the first five minutes, again when a session starts, and stops once it has seen a menu open. The only thing it writes there is the x of the second vector: 1 during a session, otherwise 0. `Menus=0` turns all of this off, tips included.
+
+Tips and dialogs are paused by the game's program. It counts who holds the pause, and sets one byte when the count leaves 0. Once a frame it copies that byte to the one that stops the world and every field script, so no script can undo it. In a session, when a tip or dialog opens and the world ran until then, the DLL clears that byte, once. One that was already open is let go when the session starts. It leaves the count alone, so the game's own step at closing still fits. It finds the byte and the tip box through fixed places in the program and checks the objects' function tables first, so in another build of the game it does nothing. Until the tip or dialog closes, a further pause doesn't stop the game either.
 
 ## How it reaches the script
 
@@ -128,7 +133,13 @@ The old 15-unit limit came from this mod, not from the game. The companion now f
 
 A companion that is stuck for two seconds, or more than 12 units behind, is placed beside the other player with the game's own party placement action. The script reports that it has this command, so an older mod never receives it and the companion walks instead. After three failed placements the game's AI keeps the companion for 10 seconds, and then the DLL tries again.
 
-`reach` is 100. In the real game Gladio stood on solid ground and was placed correctly up to there. He fell at about 170, but that was the test's fault: it gave its made-up friend a wrong height, inside a hill. So 100 is a tested distance, not the limit of the loaded ground. `Mode=roam` repeats that measurement.
+**Whose ground is loaded.** Each PC runs its own game, which loads the world around its own player. So the ground around your friend is always there on your friend's PC. On your PC it is only needed for the companion, and FFXV keeps some of it loaded beyond you.
+
+An earlier version stopped at 100 units because Gladio fell through the ground at about 170 in a live run. That reading was wrong. The game's height data puts the ground there at 92.6, and Gladio was at 84.9, inside a hill: the test's made-up friend had copied Gladio's own height instead of the real one. At 150 units he stood within 0.04 of the game's most detailed ground.
+
+`reach` is 1900. In a live `Mode=ground` run around Hammerhead, the companion stood and walked on solid ground at all 11 points from 170 to 1,980 units away. That held for Noctis as the player with Gladiolus sent out, and for Gladiolus as the player with Noctis sent out. The player never lost the ground under him either. Each point took about ten seconds, so long stays and long walks far away are untested, and so are other regions.
+
+If the ground ends sooner somewhere, the companion falls or cannot be placed. After three failed placements the DLL gives him back to the game, stays 10% inside that distance, and tries farther out again after two minutes. `Mode=ground` needs `LucisTogether-points.txt` beside the DLL: `x y z` of each point and the height eight units further along x, nearest first.
 
 ## Joining from the main menu
 
@@ -174,7 +185,7 @@ SecondCopy=0          ; 1 allows two games on one PC and offers 127.0.0.1
 Name=                 ; the name your friend sees, saved by the lobby
 Character=            ; mod 2.0: start as noctis, gladio, ignis or prompto
 Controller=1          ; 0 ignores the controller
-Menus=0               ; 1 links the co-op menu mod, still in testing
+Menus=1               ; 0 ignores the co-op menu mod
 Key=F10               ; the key that opens the co-op menu, F1 to F12. The game's defaults leave F2, F3 and F9 to F12 free, and Steam uses F12
 Jumps=1               ; 0 stops the companion from copying jumps
 Turns=1               ; 0 stops the companion from copying turns on the spot

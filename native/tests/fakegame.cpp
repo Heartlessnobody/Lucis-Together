@@ -2,6 +2,7 @@
 // src/Graph.ps1 (two phases, 100 ms apart) over private heap memory and prints
 // what each actor did. It has no AI, collision, animation or engine scheduling,
 // so a pass here says nothing about how the companion looks in FFXV.
+#include <io.h>
 #include <windows.h>
 #include <unknwn.h>
 #include <cmath>
@@ -96,6 +97,43 @@ struct Fight {
     }
 };
 
+// The party loop: place, facing and order of each member. Those without an order wander, as the game's AI
+// does, in a way of their own in each game.
+struct Party {
+    Side side; bool along = false; int phase = 0, orders = 0, mad = 0, seed = 0, free_[4]{9, 9, 9, 9}; bool fresh = true;
+    static constexpr float Tag[3] = {8011101, 8023101, 8035101}, Idle = -4567123;
+    void open() { side.create(0, false, 12); }
+    void tick(Actor* cast, int player, int lane, int party, bool fighting, bool host, bool changing, int n) {
+        for (int k = 0; k < 4; k++) {
+            Actor& a = cast[k]; const Vec in = side.get(8 + k);
+            if (!fresh && in.w != Tag[2] + 10 * k + (phase ^ 1)) violation("party tag", in);
+            const bool ordered = !fresh && in.y != Idle; if (ordered) orders++;
+            const bool refused = k == player || k == lane || !(party >> k & 1) || fighting || changing;
+            if (ordered && host) violation("party order on the host", in);
+            if (ordered && refused && ++mad > 4) violation("party order refused too often", in); // one may cross a change
+            if (ordered && in.y <= 1000000 && in.x * in.x + in.z * in.z > 0.8111f) violation("party step", in);
+            if (ordered && !refused) {
+                free_[k] = 0;
+                if (in.y > 1000000) { a.x = in.x; a.y = in.y - 1020000; a.z = in.z; }
+                else if (in.y == 999997) { const double left = remainder(atan2(in.x, in.z) * 57.29577951 - a.yaw, 360); a.yaw = remainder(a.yaw + fmax(-16, fmin(16, left)), 360); }
+                else if (in.y >= 3 && in.y < 999997) { a.x += in.x; a.z += in.z; a.yaw = atan2(in.x, in.z) * 57.29577951; }
+            } else if (k != player && k != lane && !fighting && ++free_[k] > 2) {
+                const double w = n * .05 + k + seed * 2, x = cast[player].x - a.x, z = cast[player].z - a.z, far_ = hypot(x, z);
+                if (along && far_ > 6) { a.x += .7 * x / far_; a.z += .7 * z / far_; a.yaw = atan2(x, z) * 57.29577951; continue; } // keeps up with the player
+                a.x += .2 * sin(w); a.z += .2 * cos(w); a.yaw = remainder(w * 57.29577951, 360);
+            }
+        }
+        for (int k = 0; k < 4; k++) {
+            const bool in = party >> k & 1; const Actor& a = cast[k]; const float w = float(10 * k + phase);
+            side.put(k, in ? Vec{float(a.x), float(a.y), float(a.z), Tag[0] + w} : Vec{0, Idle, 0, Tag[0] + w});
+            side.put(4 + k, in ? Vec{0, float(a.yaw), 0, Tag[1] + w} : Vec{0, Idle, 0, Tag[1] + w}); side.put(8 + k, {0, Idle, 0, Tag[2] + w});
+        }
+        FILETIME f; GetSystemTimeAsFileTime(&f); printf("PARTY %lld", ((int64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime) / 10000);
+        for (int k = 0; k < 4; k++) printf(" %.2f %.2f", cast[k].x, cast[k].z);
+        puts(""); phase ^= 1; fresh = false;
+    }
+};
+
 static int stealAt; // seconds until the game takes the keyboard, as after a click on its title bar
 static LRESULT CALLBACK gameProc(HWND w, UINT m, WPARAM a, LPARAM b) { if (m == WM_KEYDOWN) printf("GAMEKEY %d\n", int(a)); if (m == WM_CLOSE) { puts("CLOSED normally"); ExitProcess(0); } return DefWindowProcW(w, m, a, b); }
 // A window for the lobby to sit on. Echoes the invite box so the test can read it.
@@ -156,6 +194,32 @@ static void story(bool write) {
     }
 }
 
+// One write per line, so two threads can't mix their lines.
+template <class... A> static void say(const char* form, A... a) { char line[256]; const int n = snprintf(line, sizeof line, form, a...); _write(1, line, unsigned(n)); }
+// The program's own pause, tip box and dialog window, at the real game's offsets. A tip opens every 4 s for 1.5 s, and every third one closes
+// at once. A dialog opens in between, and some open over a tip. Leaving at a count of 0 does nothing, so a count that is off leaves the world stopped.
+static uint8_t world[0x4E00000]; // no file size: it only makes the offsets exist
+static DWORD WINAPI tipThread(void*) {
+    alignas(16) static uint8_t manager[0x400], tip[0x400], settings[32]; static void *tipMethods[16], *methods[16], *holder[2];
+    const auto base = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr)); int counter = 0;
+    volatile uint8_t &holds = tip[0x258], &wanted = settings[0xD], &paused = settings[0xC]; volatile int& handle = *reinterpret_cast<int*>(tip + 0x220); handle = -1;
+    if (base + 0x45E0090 < world || base + 0x4CEDDE0 > world + sizeof world) { say("TIPS have no room\n"); return 0; }
+    tipMethods[11] = base + 0x12B89C0; *reinterpret_cast<void***>(tip) = tipMethods; *reinterpret_cast<void**>(manager + 0x1E8) = tip; *reinterpret_cast<void**>(base + 0x45E0090) = manager;
+    methods[3] = base + 0x692D3C0; methods[4] = base + 0xD8C9F0; *reinterpret_cast<void***>(settings) = methods; holder[1] = settings; *reinterpret_cast<void***>(base + 0x4CEDDD8) = holder;
+    const auto enter = [&] { if (++counter == 1) wanted = 1; }; const auto leave = [&] { if (--counter == 0) wanted = 0; else if (counter < 0) counter = 0; };
+    bool window = false; int opened = 0;
+    for (int n = 0;; n++, Sleep(10)) {
+        const int t = n % 400;
+        if (t == 200) { holds = 1; handle = ++opened; enter(); say("TIP open %d\n", opened); }
+        if (opened && t == 200 + (opened % 3 == 0 ? 6 : 150)) { handle = -1; if (holds) leave(); holds = 0; say("TIP closed\n"); }
+        const bool dialog = (t >= 20 && t < 120) || (opened % 4 == 1 && t >= 250 && t < 300); // the second kind opens over a tip
+        if (dialog != window) { window = dialog; if (dialog) enter(); else leave(); say("DIALOG %s\n", dialog ? "open" : "closed"); const Vec d{dialog ? 1.f : 0.f, float(paused), float(n), 7644017}; _mm_store_ps(&menuPage[56].x, _mm_loadu_ps(&d.x)); }
+        else if (dialog && n % 10 == 0) { const Vec d{1, float(paused), float(n), 7644017.f + float(n / 10 & 1)}; _mm_store_ps(&menuPage[56].x, _mm_loadu_ps(&d.x)); }
+        if (t == 199) say("TIPS count=%d wanted=%d\n", counter, wanted);
+        if (paused != wanted) { paused = wanted; say("WORLD %s\n", paused ? "stops" : "runs"); } // once a frame
+    }
+}
+
 int main(int c, char** v) {
     if (option(c, v, "--story", 0)) { setvbuf(stdout, nullptr, _IONBF, 0); LoadLibraryW(L"steam_api64.dll"); LoadLibraryW(L"flagrum\\Drautos.dll"); story(option(c, v, "--autosave", 0) != 0); }
     lite = option(c, v, "--lite", 0); stealAt = option(c, v, "--steal", 0);
@@ -179,6 +243,7 @@ int main(int c, char** v) {
         menuPage = static_cast<Vec*>(VirtualAlloc(nullptr, 65536, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
         menuPage[0] = menuPage[64] = {0, 0, 0, 7643517}; menuPage[8] = menuPage[72] = {0, 0, 0, 7643617}; menuPage[16] = menuPage[24] = {0, 0, 0, 7743629};
         menuPage[80] = {5, 0, 0, 7743629}; // not ours: x is neither 0 nor 1
+        if (option(c, v, "--tips", 0)) { menuPage[56] = menuPage[60] = {0, 0, 0, 7644017}; CreateThread(nullptr, 0, tipThread, nullptr, 0, nullptr); }
         CreateThread(nullptr, 0, menuThread, reinterpret_cast<void*>(INT_PTR(m)), 0, nullptr);
     }
     // Compiled template copies: right tags, never updated.
@@ -211,6 +276,7 @@ int main(int c, char** v) {
     // --scene: FFXV is in its event mode for this many seconds after the load, and for about a second after each trip. A trip that starts in it leaves it on.
     int sceneTo = option(c, v, "--scene", 0) * 10; const bool keeps = option(c, v, "--keeps", 0) != 0;
     bool joined = false; Side side; side.create(6517421, misalign, mod2 ? 7 : 5);
+    Party group; if (features & 4096) { group.seed = option(c, v, "--seed", 0); group.along = option(c, v, "--along", 0); group.open(); }
     bool fresh = true; int phase = 0, ticks = 0, commands = 0, challenges = 0, placed = 0, switchAt = -1, reloadAt = reload * 10; const int leave = option(c, v, "--leave", 0) * 10; // load the save again this often, and walk out of the outpost
     float moveX = 0, moveY = 0, moveZ = 0, lastX = 0, lastZ = 0; double moved = 0; int gliding = 0;
     for (int n = 0; n < seconds * 10; n++) {
@@ -235,7 +301,7 @@ int main(int c, char** v) {
         if (goLand >= 0 && n >= goLand) { goLand = -1; trips++; for (auto& a : cast) a.y -= .25; }
         if (goBack >= 0 && n >= goBack) goBack = -1;
         if (n == backAt) { player = backTo; printf("PUT BACK\n"); }
-        if (n && n == option(c, v, "--stall", 0) * 10) { printf("STALL\n"); Sleep(DWORD(option(c, v, "--for", 6)) * 1000); printf("GO\n"); } // a menu stops the script
+        if (n && n == option(c, v, "--stall", 0) * 10) { printf("STALL\n"); Sleep(DWORD(option(c, v, "--blip", option(c, v, "--for", 6) * 1000))); printf("GO\n"); } // a menu stops the script
         const bool fighting = fight.battle || (battle && n >= battle * 10 && n < battle * 10 + 20);
         const Vec in = side.get(4);
         if (!fresh && (in.w != 7543381.f + (phase ^ 1) || !((mod2 && in.y > 1000000 && in.y <= (features & 2048 ? 1120000 : 1040000)) || in.x * in.x + in.z * in.z <= 0.8111f))) violation("inbox", in);
@@ -265,7 +331,7 @@ int main(int c, char** v) {
             if (code < 37) { const int who = code - 33; printf("FREE %d\n", who); if (!fighting && who != player && (here & party) >> who & 1) { tied &= ~(1 << who); besideAt[who] = n + 8; } }
             else if (code == 39) { tied |= 2; puts("TIED 1"); } else { puts("PARK"); if (ties) tie(code == 37 ? 14 : 4, cast); }
         }
-        else if (code >= 25 && code < 30) { if (!(features & 64) || code > (features & 8192 ? 29 : features & 4096 ? 28 : 27)) violation("save", in); if (code < 27) { saving = code == 26; blocks++; } else if (code == 29) { puts("FREED"); sceneTo = 0; } else if (code == 28) { puts("SAVED"); if (option(c, v, "--story", 0)) ::story(true); } else puts("SHOWN"); }
+        else if (code >= 25 && code < 30) { if (!(features & 64) || code > (features & 8192 ? 29 : features & 16384 ? 28 : 27)) violation("save", in); if (code < 27) { saving = code == 26; blocks++; } else if (code == 29) { puts("FREED"); sceneTo = 0; } else if (code == 28) { puts("SAVED"); if (option(c, v, "--story", 0)) ::story(true); } else puts("SHOWN"); }
         else if (code >= 10 && code < 15) { if (code < 14) nextLane = code - 10; else violation("lane", in); }
         else if (code >= 0) {
             const int to = code % 5; const bool direct = code >= 5 && code < 15, event = code >= 15, full = code >= 20 && code < 25, group = code >= 30;
@@ -315,10 +381,11 @@ int main(int c, char** v) {
         moveY = float(fmax(ground - puppet.y, puppet.climb - 0.05)); puppet.climb = puppet.y + moveY <= ground + .0001 ? 0 : puppet.climb - 0.1;
         if (mod2 && tied >> lane & 1) moveX = moveY = moveZ = 0;
         FILETIME f; GetSystemTimeAsFileTime(&f);
-        printf("T %lld %d %.4f %.4f %.4f %.2f %.4f %.4f %.4f %.2f %d %d\n", ((int64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime) / 10000,
+        say("T %lld %d %.4f %.4f %.4f %.2f %.4f %.4f %.4f %.2f %d %d\n", ((int64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime) / 10000,
                joined, own.x, own.y, own.z, own.yaw, puppet.x, puppet.y, puppet.z, puppet.yaw, mod2 ? player : joined, mod2 ? lane : !joined);
         for (int frame = 0; frame < 6; frame++) { // ~60 fps
             Sleep(16); if (frame == 3 && fight.side.page) fight.tick(own, cast, mod2 ? player : joined, fighting);
+            if (frame == 1 && group.side.page) group.tick(cast, player, lane, mod2 ? here : party, fighting, seed == 0, changeAt >= 0, n);
             if (!wall || puppet.x + moveX / 6 < wall || puppet.x >= wall) puppet.x += moveX / 6;
             puppet.y += moveY / 6; puppet.z += moveZ / 6;
             moved += sqrt(moveX * moveX + moveZ * moveZ) / 6;
@@ -336,6 +403,7 @@ int main(int c, char** v) {
         if (changeAt >= 0 && n >= changeAt) { player = changeTo; changeAt = -1; printf("PLAYING %d\n", player); }
     }
     side.check(); if (fight.side.page) { fight.side.check(); printf("FIGHT created=%d killed=%d orders=%d local=%.0f alive=%d\n", fight.created, fight.killed, fight.orders, fight.local, fight.alive); }
+    if (group.side.page) { group.side.check(); printf("PARTYSUM orders=%d refused=%d\n", group.orders, group.mad); }
     for (auto& t : templates) t.check();
     for (auto& t : templates) for (int i = 0; i < 5; i++) if (t.get(i).w != (i == 1 ? t.tag : marks[i]) || t.get(i).x != 0) violation("template", t.get(i));
     if (menuPage && (menuPage[80].x != 5 || menuPage[64].x != 0 || menuPage[72].x != 0)) violation("menu data", menuPage[80]);

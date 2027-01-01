@@ -103,7 +103,7 @@ DWORD WINAPI work(void*) {
     besidePath(L"LucisTogether.log", path); besidePath(L"LucisTogether-previous.log", old);
     MoveFileExW(path, old, MOVEFILE_REPLACE_EXISTING);
     logFile = _wfopen(path, L"w");
-    log("Lucis Together native 2.0-alpha13-party, protocol LT19, mode %s", mode);
+    log("Lucis Together native 2.0-alpha14-party, protocol LT19, mode %s", mode);
     if (story.on()) { log("STORY: %d own files are locked", story.held()); if (HANDLE t = CreateThread(nullptr, 0, [](void*) -> DWORD { story.compare(); return 0; }, nullptr, 0, nullptr)) CloseHandle(t); }
     const char* problem = "";
     char who[16]; iniText(ini, L"Character", who, sizeof who);
@@ -128,18 +128,19 @@ DWORD WINAPI work(void*) {
     else { AddVectoredExceptionHandler(1, onFault); timeBeginPeriod(1); }
     if (window) {
         allowed = !problem[0];
-        if (allowed && GetPrivateProfileIntW(L"LucisTogether", L"Menus", 0, ini)) if (HANDLE t = CreateThread(nullptr, 0, menuThread, nullptr, 0, nullptr)) CloseHandle(t);
+        if (allowed && GetPrivateProfileIntW(L"LucisTogether", L"Menus", 1, ini)) if (HANDLE t = CreateThread(nullptr, 0, menuThread, nullptr, 0, nullptr)) CloseHandle(t);
         lobby.run(self, problem, second, ini); return 0;
     }
 
     if (!_stricmp(mode, "story")) { char w[8]; iniText(ini, L"Try", w, sizeof w); const int n = atoi(w); storyTest(n >= Story::Shared && n <= Story::Bare ? n : int(Story::Shared)); return 0; }
     if (!_stricmp(mode, "all")) { bridge.startAll(); bridge.run(); return 0; }
     if (!_stricmp(mode, "short")) { bridge.startShort(); bridge.run(); return 0; }
+    if (!_stricmp(mode, "ground")) { besidePath(L"LucisTogether-points.txt", path); if (!GroundTest::load(path)) { log("STOP: LucisTogether-points.txt is missing or has no points"); return 0; } }
     bridge.prefer = prefer; bridge.fightDelay = int(GetPrivateProfileIntW(L"LucisTogether", L"FightDelay", 0, ini));
-    const struct { const char* name; Mode mode; } alone[] = {{"probe", Mode::Probe}, {"demo", Mode::Demo}, {"moves", Mode::Moves}, {"roam", Mode::Roam}, {"swap", Mode::Swap}, {"fight", Mode::Fight}, {"smooth", Mode::Smooth}, {"leave", Mode::Leave}, {"go", Mode::Go}, {"party", Mode::Party}};
+    const struct { const char* name; Mode mode; } alone[] = {{"probe", Mode::Probe}, {"demo", Mode::Demo}, {"moves", Mode::Moves}, {"roam", Mode::Roam}, {"swap", Mode::Swap}, {"fight", Mode::Fight}, {"smooth", Mode::Smooth}, {"leave", Mode::Leave}, {"go", Mode::Go}, {"ground", Mode::Ground}, {"party", Mode::Party}};
     for (const auto& a : alone) if (!_stricmp(mode, a.name)) { bridge.start(a.mode, nullptr, trace); bridge.run(); return 0; }
     const bool join = !_stricmp(mode, "join");
-    if (!join && _stricmp(mode, "host")) { log("STOP: Mode must be lobby, probe, demo, moves, roam, swap, fight, leave, go, story, party, smooth, all, short, host, join or off"); return 0; }
+    if (!join && _stricmp(mode, "host")) { log("STOP: Mode must be lobby, probe, demo, moves, roam, ground, swap, fight, leave, go, story, party, smooth, all, short, host, join or off"); return 0; }
     uint32_t ip = 0; uint8_t key[16];
     if (!decodeInvite(invite, ip, key)) {
         in_addr a{};
@@ -205,7 +206,7 @@ void lt::endSession() {
     bridge.stop(); lt::roster.end();
     WaitForSingleObject(session, INFINITE);                     // every bridge loop checks stop within a scan
     CloseHandle(session); session = nullptr;
-    link_.close(); share.reset(); log("Disconnected");
+    link_.bye(); link_.close(); share.reset(); log("Disconnected");
 }
 
 BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {

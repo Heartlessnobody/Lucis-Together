@@ -10,6 +10,7 @@
 | `native/LiveTest.ps1` | Installs, reads and removes the DLL for a check in the real game |
 | `native/PLAYER.txt` | The READ ME that goes in the players' ZIP |
 | `src/Graph.ps1`, `src/Package.ps1` | Build the Flagrum mod from your own copy of the game |
+| `src/menus/` | Build the no-pause menus, and [combine them](../src/menus/README.md) with that mod into the one file that players install |
 | `src/*.cs` | The [retired overlay](desktop-overlay.md). Its link and movement code is still used by the tests |
 | `tests/` | The network simulator and the Defender scan |
 | `docs/` | The [user guide](user-guide.md) and [how it works](how-it-works.md) |
@@ -38,7 +39,7 @@ You need Windows x64, PowerShell 7, the .NET Framework 4.x C# compiler, the game
 ./Build.ps1 -GameDir 'D:\SteamLibrary\steamapps\common\FINAL FANTASY XV' -FlagrumDir 'D:\Flagrum\app' -WriterPath 'D:\FlagrumSource\XmlBinary2Writer.cs'
 ```
 
-The mod goes to `dist/LucisTogether-2.0.fmod`. The script also builds the retired overlay and a ZIP of it. Don't give that ZIP to players.
+The mod goes to `dist/LucisTogether-2.0.fmod`. Then [build the no-pause menus and combine them](../src/menus/README.md) with it. The script also builds the retired overlay and a ZIP of it. Don't give that ZIP to players.
 
 ## Pack the players' ZIP
 
@@ -90,6 +91,7 @@ Use a spare save, back up your saves, and never save during a test. Keep `LiveTe
 | `moves` | Turns, walks and jumps, with a result for each step |
 | `party` | Takes party members out and brings them back |
 | `smooth` | Checks for even walking at several speeds |
+| `ground` | Measures how far from the player the game keeps solid ground. Needs a file of points |
 | `short` | Changes character three times and walks out of the outpost as Gladiolus |
 | `lobby` | The normal co-op menu |
 

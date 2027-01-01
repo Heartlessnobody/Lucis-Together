@@ -106,7 +106,9 @@ public:
             if (me == want_) { via_ = Unknown; moved_ = false; }
             asked_ = 0; age_ = 0; return changed;
         }
-        if (before >= 0 && events_ && way_ != Direct) { calmAt_ = now + 2000; calm_ = false; } // the old character is still becoming a companion
+        // The old character is still becoming a companion. The party change is over by now. Left alone
+        // after it, the game's AI walks the friend's character away.
+        if (before >= 0 && events_ && way_ != Direct) { calmAt_ = now + (way_ == Party && moved_ ? 300 : 2000); calm_ = false; }
         if (before < 0) {                                  // first report of this session
             if (want_ < 0) aim(me);
             if (prefer_ >= 0 && in(prefer_)) aim(prefer_);

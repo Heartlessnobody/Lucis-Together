@@ -309,7 +309,7 @@ class Sim:
         if spot: self.send(*spot, tag=SPOT)
         self.send(x, number, tag=COMMAND); self.run(.21); return [a for a in self.since(t) if a[0] != 'free']
     def status(self):
-        phase, (features, party, who), _ = self.tagged(STATUS); assert features == 15103 + (256 if self.world == 'LUCHIL_' else 0) + (0 if self.scene or self.now < 5.2 else 1024), features
+        phase, (features, party, who), _ = self.tagged(STATUS); assert features == 31487 + (256 if self.world == 'LUCHIL_' else 0) + (0 if self.scene or self.now < 5.2 else 1024), features
         for tag in (POS, OWN, ROT, FACING, ECHO, INBOX): assert self.tagged(tag)[0] == phase, 'vectors out of step'
         who = int(who); played = [k for k in range(4) if who >> k & 1]
         self.list = [k for k in range(4) if int(party) >> k + 4 & 1]
@@ -353,6 +353,49 @@ def fights(path):
     s = Sim(path); s.run(5.05); aim = lambda: s.tagged(AIM)[1]
     assert not s.fight(14, 0) and aim() == (0, 0, -1); s.ordinary = [(BIG + 5001, 340), (BIG + 5002, 90)]
     assert not s.fight(14, 1) and aim() == (5002, 90, 2) and not s.fight(14, 0) and aim() == (5001, 340, 1) and not s.fight(14, 2) and aim() == (5001, 340, -3); print("PASS survey: the game's own enemies are listed, and nothing is changed")
+
+def members(path):
+    AT, TURN, ORDER = 8011101, 8023101, 8035101; gone = (0, IDLE, 0)
+    def reads(s): # every value changes phase in the same update
+        assert len({s.tagged(tag + 10 * k)[0] for tag in (AT, TURN, ORDER) for k in range(4)}) == 1, 'members out of step'
+        return [s.tagged(AT + 10 * k)[1] for k in range(4)], [s.tagged(TURN + 10 * k)[1] for k in range(4)]
+    def order(s, *orders): # one update of orders, then the update that carries them out
+        t = s.now
+        for k, x, y, z in orders: s.send(x, y, z, ORDER + 10 * k)
+        s.step(); return [a for a in s.since(t) if a[0] != 'free']
+    s = Sim(path); s.run(5.05); a = s.tagged(AT)[0]; s.run(.1); assert s.tagged(AT)[0] != a
+    assert reads(s) == ([tuple(s.party[k]) for k in range(4)], [(0, 45 + k, 0) for k in range(4)])
+    gladio = s.party.pop(1); s.step(); assert reads(s)[0][1] == reads(s)[1][1] == gone and reads(s)[0][2] == tuple(s.party[2]); s.party[1] = gladio; s.step(); assert reads(s)[0][1] == tuple(gladio)
+    print('PASS members: all four places and directions are reported together, and who is missing')
+    for player in range(4):
+        for lane in range(4):
+            s = Sim(path); s.run(5.05)
+            if player: s.send(0, 999905 + player); s.run(1)
+            if lane != 1: s.send(0, 999910 + lane); s.run(.3)
+            assert s.status() == ([0, 1, 2, 3], player, lane); free = [k for k in range(4) if k not in (player, lane)]
+            got = order(s, *[(k, .3, 5000, .2) for k in range(4)])
+            assert sorted(got) == sorted([x for k in free for x in (('hold', k), ('turn', k, (.3, 0, .2)), ('move', k, (.3, 0, .2)))]), got
+            assert not order(s, *[(k, 0, 999998, 0) for k in range(4)]) and s.held == set(free)
+            assert order(s, *[(k, .1, 999997, .9) for k in range(4)]) == [('turn', k, (.1, 0, .9)) for k in free]
+            assert order(s, *[(k, .1, 2.25, 0) for k in range(4)]) == [('move', k, (.1, .25, 0)) for k in free]
+            s.send(.3, 7, .2); got = order(s, *[(k, 10 * k, 1020000 + 73.0625, -5) for k in range(4)]) # with the companion at the same time
+            assert [x for x in got if x[0] == 'place'] == [('place', k, (10 * k, 73.0625, -5)) for k in free] and (lane == player or ('move', lane, (.3, 0, .2)) in got)
+            there = {k: list(s.party[k]) for k in free}; s.run(.3); assert not s.held and all(s.party[k] == there[k] for k in free), 'kept after the orders stopped'
+    print('PASS members: every pair nobody plays can walk, hold, turn, jump and be placed beside the companion, and is then left where it stands')
+    # The companion and the player change while members are held.
+    s = Sim(path); s.run(5.05); both = [(2, 0, 999998, 0), (3, 0, 999998, 0)]; order(s, *both); assert s.held == {2, 3}
+    s.send(0, 999998); order(s, *both); assert s.held == {1, 2, 3}; t = s.now; s.send(0, 999997); order(s, *both); assert not [x for x in s.since(t) if x[0] == 'free'], 'the companion let members go'
+    s.send(0, 999912); order(s, *both); s.step()
+    for _ in range(4): s.send(0, 999998); order(s, *both, (1, 0, 999998, 0))
+    assert s.status()[2] == 2 and s.held == {1, 2, 3}, 'the new companion is not held'
+    s.send(0, 999933); s.step(); assert not s.held; s.run(1); assert s.status()[:2] == ([0, 1, 2, 3], 3); order(s, (0, .3, 7, 0), (3, .3, 7, 0)); assert s.held == {0}
+    s.send(0, 999905 + 0); order(s); s.run(1); assert s.status()[1] == 0 and not s.held
+    print('PASS members: a new companion stays held, and everyone is let go before a character change')
+    s = Sim(path); s.run(5.05); order(s, *both); s.battle = True; assert not order(s, *both, (1, 0, 7, 0)) and not s.held; s.battle = False
+    s.pending = True; assert not order(s, *both); s.pending = False; order(s, *both); assert s.held == {2, 3}; del s.party[2]; s.held.discard(2); order(s, *both); assert s.held == {3}; s.party[2] = [1., 2., 3.]
+    order(s, *both); assert s.held == {2, 3}; s.step(); assert not s.held; order(s, *both); assert s.held == {2, 3} # one idle update, then held again
+    player, s.player = s.player, None; s.run(3); assert not s.held; s.player = player; s.run(2.2); assert reads(s)[0][3] == tuple(s.party[3]) and order(s, *both) and s.held == {2, 3}
+    print('PASS members: no orders in battle, during a change or for someone missing, and all of it recovers')
 
 def main(path):
     s = Sim(path); s.run(5.05)
@@ -485,5 +528,6 @@ def main(path):
     print('PASS whoever a chapter has tied to a spot is untied and placed beside the player')
     s = Sim(path); s.run(5.05); s.send(0, 999950); s.step(); s.send(0, 999919); s.step(); s.send(0, 999924); s.step(); a = s.tagged(POS)[0]; s.run(.1); assert s.tagged(POS)[0] != a and s.status() == ([0, 1, 2, 3], 0, 1)
     print('PASS unknown commands do not stop the loop')
+    members(path)
     fights(path)
 if __name__ == '__main__': main(sys.argv[1])
