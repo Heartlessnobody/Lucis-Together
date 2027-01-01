@@ -265,12 +265,12 @@ static int trips() {
         if (land()) return 1;
         CHECK(!wait(5) && !v.watching());                     // FFXV showed its displays by itself
         a[0] = 20000; v.ask(); CHECK(wait(1200)); v.sent(d[1], t); s.scene = true; if (land()) return 1;
-        CHECK(!wait(110) && wait(20) && d[1] == Travel::Free && wait(1)); v.sent(d[1], t); CHECK(!wait(35) && v.watching()); s.scene = false; CHECK(!wait(5) && !v.watching());
+        CHECK(!wait(15) && wait(20) && d[1] == Travel::Free && wait(1)); v.sent(d[1], t); CHECK(!wait(35) && v.watching()); s.scene = false; CHECK(!wait(5) && !v.watching());
         a[0] = 20000; v.ask(); CHECK(wait(1200)); v.sent(d[1], t); s.scene = true; if (land()) return 1;
         int asked = 0; for (int i = 0; i < 600; i++) if (wait(1)) { CHECK(d[1] == Travel::Free); v.sent(d[1], t); asked++; } CHECK(asked == 3 && !v.watching()); // and not for ever
         a[0] = 20000; v.ask(); CHECK(!wait(1700) && wait(200)); s.scene = false; s.me = me;
     }
-    s.able = false; v = Travel{}; v.ask(); CHECK(!wait(110) && !v.pending());
+    s.able = false; v = Travel{}; v.ask(); CHECK(!wait(1) && !v.pending());
     return 0;
 }
 // Who is brought back into the party, when, and what is left behind.

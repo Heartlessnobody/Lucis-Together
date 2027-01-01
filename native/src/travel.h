@@ -32,10 +32,11 @@ private:
     static constexpr float stops_[8][3] = {{21324, 42.26f, 11760.66f}, {23293.57f, 30.59f, 14301.44f}, {21286.73f, 127.12f, 15164.08f}, {20118.16f, 79.43f, 13925.51f},
         {14316.33f, 215.51f, 10472.59f}, {12209.76f, 289.77f, 14666.67f}, {13685.81f, 231.65f, 11173.19f}, {11808.91f, 347.94f, 15760.01f}};
     static constexpr int64_t Lost = 300000;
-    // A trip that began before FFXV had shown a loaded save may have left it in its event mode: no health display,
-    // and no menu. So a trip waits for the end of that mode, but not forever. If FFXV is still in it well after the
-    // arrival, the script ends it. FFXV's own script needs about 4 s from the first picture.
-    static constexpr int64_t SceneMost = 180000, Hidden = 12000, Again = 4000; static constexpr int Frees = 3;
+    // Loading the area anew puts FFXV in its event mode: no health display, and no menu. In two live runs out of two
+    // it stayed in it after the first trip, and not after the later ones. Why is not known. The script then ends it,
+    // soon after the arrival. FFXV's own script does so half a second after the picture starts to return.
+    // A trip also waits for the end of a scene, but not forever.
+    static constexpr int64_t SceneMost = 180000, Hidden = 2500, Again = 4000; static constexpr int Frees = 3;
     int64_t sceneAt_{}, shownAt_{}, freedAt_{}; int frees_{}; bool watch_{}, freeing_{}, settled_{}, bored_{};
     Stage stage_ = Stage::Off; bool via_{}, lost_{};       // via_: this trip ends at a stop, not at the friend
     float target_[3]{}, lastY_{}, far_{}, hung_{}, order_{}; int ticks_{}, steady_{}, tries_{}, guard_{}, trips_{}; int64_t sentAt_{}, thereAt_{}, noteAt_{}, warnedAt_{}; char note_[96]{}; bool moved_{}, warned_{}, dropped_{}, landed_{};
