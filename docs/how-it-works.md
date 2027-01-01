@@ -114,7 +114,7 @@ The same movement rules exist twice, in `src/PartyLink.cs` and in `native/src/li
 
 ## Time of day
 
-The friend's clock follows the host's. The host's clock is never changed. Setting the time works in the real game on one PC. Following a host on a second PC is not tested there yet.
+The friend's clock follows the host's. The host's clock is never changed. It works in the real game on two PCs.
 
 Both games run their clocks at the same speed, so two players who start from the same save only need small corrections. The host's clock runs on while the friend loads, about half an hour of game time per minute, and resting moves it by hours.
 

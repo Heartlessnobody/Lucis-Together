@@ -490,7 +490,7 @@ class Bridge {
     }
 
     // ---- the time of day. Also a loop of its own.
-    Slot sky_[2]; bool haveClock_; int clockPhase_; int64_t clockSeen_, clockTried_, clockReport_; Clock clock_; bool deafTold_;
+    Slot sky_[2]; bool haveClock_; int clockPhase_; int64_t clockSeen_, clockTried_, clockReport_, clockHeld_; Clock clock_; bool deafTold_;
     int hourStep_; int64_t hourAt_, hourSeen_; float hourFrom_, hourHome_, dayFrom_, hourRate_; bool hourSent_, hourShot_; // the one-PC check
 
     void bindClock() {
@@ -533,7 +533,10 @@ class Bridge {
         }
         if (mode_ != Mode::Join) return;
         // While the host's game stands still it sends no clock, and the last one stays right.
-        const bool known = link_->connected() && link_->clockAt && (t - link_->clockAt < 3000 || (link_->friendKnown && link_->other.away));
+        // It also stays right for a moment after the host is back, until the next one comes. Without that,
+        // the guest's clock was let go while still a minute ahead.
+        if (link_->friendKnown && link_->other.away) clockHeld_ = t;
+        const bool known = link_->connected() && link_->clockAt && (t - link_->clockAt < 3000 || (clockHeld_ && t - clockHeld_ < 3000));
         const Clock before = clock_;
         if (clock_.tick(v, known ? &link_->clock : nullptr, t, o)) {
             const bool ok = order(o); if (!ok) clock_ = before; // ask again at the next update
@@ -923,7 +926,7 @@ public:
         mode_ = mode; link_ = link; demo_ = Motion{}; roam_ = Roam{}; canPlace_ = facing_ = false; chain_ = short_ = false; previous_ = -1000; lastReport_ = 0; ownTag_ = TagHost;
         ready_ = havePending_ = wasLinked_ = wasBattle_ = placed_ = wasAway_ = false; last_ = Pose{}; beatAt_ = stalledAt_ = 0;
         seq_ = refresh_ = verified_ = commands_ = misses_ = demoStart_ = 0; stop_ = done_ = false;
-        asleep_ = awake_ = false; haveClock_ = deafTold_ = false; clock_ = Clock{}; clockTried_ = clockReport_ = 0; hourStep_ = 0; haveFight_ = haveGroup_ = groups_ = posed_ = false; groupAt_ = groupSaid_ = 0; groupSeq_ = 0; for (int k = 0; k < 4; k++) { led_[k] = true; letGo(k); } fightKey_ = false; fightPeers_ = 0; fightAt_ = fightReport_ = toldAt_ = 0; stageSeen_ = 0;
+        asleep_ = awake_ = false; haveClock_ = deafTold_ = false; clock_ = Clock{}; clockTried_ = clockReport_ = clockHeld_ = 0; hourStep_ = 0; haveFight_ = haveGroup_ = groups_ = posed_ = false; groupAt_ = groupSaid_ = 0; groupSeq_ = 0; for (int k = 0; k < 4; k++) { led_[k] = true; letGo(k); } fightKey_ = false; fightPeers_ = 0; fightAt_ = fightReport_ = toldAt_ = 0; stageSeen_ = 0;
         fight_.reset(mode != Mode::Join); trial_ = 0; trialAt_ = trialNext_ = trialSeen_ = engageAt_ = battleAt_ = hurtAt_ = 0; hurt_ = teamSeen_ = mineSeen_ = mineHurt_ = 0; hurts_ = 0; forced_ = hurtTold_ = false; motion_ = hitMotion_ = 0; motions_ = 0; aim_ = 0; surveyNext_ = 0; surveySize_ = -1; surveyAt_ = 0; std::memset(surveyed_, 0, sizeof surveyed_); engages_ = calms_ = 0; calmAt_ = 0; wasBattling_ = begun_ = false; partner_ = FightMsg{}; told_[0] = 0;
         wait(State::Searching);
     }

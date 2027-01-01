@@ -88,7 +88,7 @@ The goal is a world that is fully synced to the host. The [to-do list](TODO.md) 
 | Fighting one enemy together | Works on two real PCs with one test enemy, comes with alpha 9 |
 | Sharing ordinary enemies | In development |
 | Joining from the main menu, in the host's world | In development, [pull request 15](https://github.com/Heartlessnobody/Lucis-Together/pull/15) |
-| Time of day | Works on one PC, waiting for its first test on two |
+| Time of day | Works on two real PCs, comes with the version after alpha 9 |
 | Reviving a downed player | Planned |
 | Starting, loading and watching cutscenes together | Planned |
 | Playing the story together | In development, [pull request 16](https://github.com/Heartlessnobody/Lucis-Together/pull/16) |
