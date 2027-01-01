@@ -138,6 +138,7 @@ public:
     enum class State { Following, CatchingUp, Apart, Blocked } follow = State::Following;
     bool fresh{};                              // someone just changed character: put the companion in place at once
     bool canPlace{};                           // the installed script has the place command
+    bool holds{}, farFight{};                  // holds: the script keeps hold of him in a battle. farFight: it does so now
     float reach = 1900;                        // tested to 1980: how far from the player the companion may go
     float limit = 1e9f; int64_t limitAt{};     // where the ground ran out. Forgotten after two minutes
     float kick = 0.25f;                        // upward command for a one-unit jump
@@ -156,12 +157,15 @@ public:
         track(q, now); other = q; valid = true; last = now;
         return resumed;
     }
-    float edge() const { return std::fmin(reach, limit); }
     // Returns false when the companion must be left to the game.
     bool move(const Pose& local, const Pose& replica, int seq, const float* prior, int64_t now, float out[3]) {
         away[0] = 0;
         fly(replica, now);
-        if (local.battle) return leave(local, replica, prior, now, out);
+        // In this game's own battle his AI fights beside the player, unless the friend is far off. Then the
+        // game would call him over from any distance, so keep hold of him. src/PartyLink.cs never does.
+        const float gapX = other.a[0] - local.a[0], gapZ = other.a[2] - local.a[2], gap = gapX * gapX + gapZ * gapZ;
+        farFight = local.battle && holds && valid && gap > (farFight ? 25.f * 25 : 40.f * 40);
+        if (local.battle && !farFight) return leave(local, replica, prior, now, out);
         if (holding(now) && paired) {
             gait = "Holding"; still = 0; lastYaw = NAN; leap = 0;
             return give(out, 0, Hold, 0);
@@ -172,8 +176,8 @@ public:
         float x = other.a[0] - replica.a[0], z = other.a[2] - replica.a[2];
         const float dx = other.a[0] - local.a[0], dz = other.a[2] - local.a[2];
         if (now - limitAt > 120000) limit = 1e9f;
-        const float most_ = edge(), end = follow == State::Apart ? most_ * 0.85f : most_;
-        if (dx * dx + dz * dz > end * end) {
+        const float edgeAt = std::fmin(reach, limit), edge = follow == State::Apart ? edgeAt * 0.85f : edgeAt;
+        if (dx * dx + dz * dz > edge * edge) {
             follow = State::Apart; retryAt = -1; tries = 0; directions(local, now);
             return leave(local, replica, prior, now, out);
         }

@@ -108,23 +108,27 @@ $inParty=@($members | ForEach-Object {New-ActorTest $_ $true})
 $isPlayer=@($members | ForEach-Object {New-ActorTest $_})
 $playerExists=New-ActorTest actor_ $true $pc
 
-# Outside battle, with character $k present, not controlled, and no change pending.
-function New-Guard($k,$skip) {
-  $battle=New-TestNode 'Black.Sequence.Actor.SequenceActionGetBattleMode' ($isolated+'<updateStatusFlag_ type="bool">True</updateStatusFlag_><changeActivate_ type="bool">True</changeActivate_>')
-  $fighting=New-Branch $battle bool_
+# Outside battle, with character $k present, not controlled, and no change pending. With $always, also in battle.
+function New-Guard($k,$skip,[switch]$always) {
   $present=New-Branch $inParty[$k] resultPin_
   $played=New-Branch $isPlayer[$k] resultPin_
   $status=New-TestNode $reqType $isolated
   $pending=New-Branch $status isRequestedPin_
-  Connect-Pins $battle out_ $fighting in_
-  Connect-Pins $fighting false_ $present in_
+  $enter=$present;$refuse=@($played,$pending)
+  if(!$always){
+    $enter=New-TestNode 'Black.Sequence.Actor.SequenceActionGetBattleMode' ($isolated+'<updateStatusFlag_ type="bool">True</updateStatusFlag_><changeActivate_ type="bool">True</changeActivate_>')
+    $fighting=New-Branch $enter bool_
+    Connect-Pins $enter out_ $fighting in_
+    Connect-Pins $fighting false_ $present in_
+    $refuse+=$fighting
+  }
   Connect-Pins $present true_ $played in_
   Connect-Pins $played false_ $pending in_
   if($skip){
-    foreach($guard in $fighting,$played,$pending){Connect-Pins $guard true_ $skip in_}
+    foreach($guard in $refuse){Connect-Pins $guard true_ $skip in_}
     Connect-Pins $present false_ $skip in_
   }
-  return @{enter=$battle;go=$pending}
+  return @{enter=$enter;go=$pending}
 }
 $once=New-ControlGate $false
 $wait=New-Delay 5
@@ -247,8 +251,9 @@ $echo=New-VectorSlot
 # Status vector, tag 6817421. X: feature bits. Y: party members present, one bit
 # each. Z: the controlled member's bit, plus 16 * (1 + the companion's number).
 # Feature bits: 1 = place command, 2 = character swap, 4 = shared fight, 8 = the companion's
-# rotation, tag 6917421, 128 = the party change, 4096 = all four members, see Members.ps1.
-$features=4287
+# rotation, tag 6917421, 128 = the party change, 4096 = all four members, see Members.ps1,
+# 8192 = the companion and the members stay held and take orders in battle too.
+$features=12479
 $status=New-VectorSlot
 $sum=New-VectorSlot
 $bits=@(foreach($k in 0..3){@{party=New-ConstVector 0 (1 -shl $k) 0;player=New-ConstVector 0 0 (1 -shl $k)}})
@@ -339,7 +344,10 @@ $entries=@(foreach($k in 0..3){
 })
 function New-Lane($k){
 $puppet=$members[$k]
-$aiWait=New-TestNode 'Black.Sequence.Action.Actor.AI.AIMode.SequenceActionExecAIModeWait' '<Isolated_ type="bool">False</Isolated_><bEndByDamage_ type="bool">True</bEndByDamage_><bEndByEncountGauge_ type="bool">True</bEndByEncountGauge_><bCancelByBattle_ type="bool">True</bCancelByBattle_><bReturnNormalModeWhenFinish_ type="bool">True</bReturnNormalModeWhenFinish_><bForceExec_ type="bool">True</bForceExec_><bWaitAction_ type="bool">False</bWaitAction_><bEnableNormalPosture_ type="bool">False</bEnableNormalPosture_><targetType_ value="1" type="enum">TURN_SELF_FRONT</targetType_><timeout_ type="float">42</timeout_><enableDistance_ type="float">0</enableDistance_><disableDistance_ type="float">0</disableDistance_><bOnceTurn_ type="bool">False</bOnceTurn_><bTurnOnly_ type="bool">False</bTurnOnly_><bKeepTargetAngle_ type="bool">False</bKeepTargetAngle_>'
+# In a battle the game calls the whole party to the player, from any distance. With the three flags off the
+# wait goes on through it, as in the game's own Titan battle (qt_ch02_0040). The DLL lets the companion go
+# by sending nothing. The loop then stops the wait, so its own limit is only a last resort.
+$aiWait=New-TestNode 'Black.Sequence.Action.Actor.AI.AIMode.SequenceActionExecAIModeWait' '<Isolated_ type="bool">False</Isolated_><bEndByDamage_ type="bool">False</bEndByDamage_><bEndByEncountGauge_ type="bool">False</bEndByEncountGauge_><bCancelByBattle_ type="bool">False</bCancelByBattle_><bReturnNormalModeWhenFinish_ type="bool">True</bReturnNormalModeWhenFinish_><bForceExec_ type="bool">True</bForceExec_><bWaitAction_ type="bool">False</bWaitAction_><bEnableNormalPosture_ type="bool">False</bEnableNormalPosture_><targetType_ value="1" type="enum">TURN_SELF_FRONT</targetType_><timeout_ type="float">600</timeout_><enableDistance_ type="float">0</enableDistance_><disableDistance_ type="float">0</disableDistance_><bOnceTurn_ type="bool">False</bOnceTurn_><bTurnOnly_ type="bool">False</bTurnOnly_><bKeepTargetAngle_ type="bool">False</bKeepTargetAngle_>'
 $position=New-ActorVector 'value="0" type="enum">POSITION' $party $puppet
 $companionRotation=New-ActorVector 'value="9" type="enum">ROTATION_DEGREE' $party $puppet
 $target=New-SumVector $position vector_ $delta out_
@@ -415,7 +423,7 @@ function New-Phase($phase) {
     }
   }
   Connect-Pins $active false_ $reject in_
-  $guard=New-Guard $k $reject
+  $guard=New-Guard $k $reject -always
   Connect-Pins $active true_ $guard.enter in_
   $safe=$guard.go
   $capture=New-VectorWrite $target outputPin_ $goal

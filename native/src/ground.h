@@ -24,6 +24,8 @@ class GroundTest {
         stage_ = Done; return false;
     }
 public:
+    static int count() { return count_; }
+    static const float* point(int i) { return points_[i]; }
     static bool load(const wchar_t* path) {
         count_ = 0;
         FILE* f = _wfopen(path, L"r"); if (!f) return false;

@@ -26,7 +26,7 @@ Last updated January 1, 2027, after the test of alpha 10 on two real PCs. More w
   - [~] Dialog windows, such as choices. Built and passed in tests, but none came up in the real game.
   - [ ] The battle report draws on top of the Esc menu when both are open. *Found in testing*
 - [x] **Distance.** The friend is followed up to 1,900 units away. Alpha 10 passed with two real PCs 500 units apart.
-- [~] **A friend pulled into a far fight.** When wild enemies attacked one player while the other was far away, both games pulled the friend's character over 200 units. It also happened twice for a moment on a long walk, with no fight. Fixed for the version after alpha 10 and passed in tests, but not yet tried on two PCs. *Found in testing*
+- [~] **A friend pulled into a far fight.** When wild enemies attacked one player while the other was far away, both games pulled the friend's character over 200 units. It also happened twice for a moment on a long walk, with no fight. A first fix put them back each time and failed on two PCs in alpha 11, because the game called them again at once. The second keeps hold of them during the battle, and passed only in the stand-in game so far. *Found in testing*
 
 ## Fights
 

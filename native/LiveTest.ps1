@@ -1,6 +1,6 @@
 # Installs or removes the native test DLL and reads its result. It never starts,
 # stops or controls the game, and never replaces a dinput8.dll it did not install.
-#   ./LiveTest.ps1 -GameDir <folder with ffxv_s.exe> -Mode probe     install (or demo, moves, roam, ground, swap, fight, clock, leave, smooth, all, short, lobby)
+#   ./LiveTest.ps1 -GameDir <folder with ffxv_s.exe> -Mode probe     install (or demo, moves, roam, ground, far, swap, fight, clock, leave, smooth, all, short, lobby)
 #   ./LiveTest.ps1 -GameDir <folder> -Wait 300                       wait for a result
 #   ./LiveTest.ps1 -GameDir <folder> -Remove                         undo
 # While it waits, it saves a picture of the game window at each SHOT mark in the log.
@@ -9,7 +9,7 @@
 # -Way uses only that way to change character.
 # -Trace logs every update, with the companion's facing if it can be read.
 # -Loopback adds 127.0.0.1 to the lobby, for a scripted player on the same PC.
-param([Parameter(Mandatory)][string]$GameDir,[ValidateSet('probe','demo','moves','roam','ground','swap','fight','clock','leave','smooth','all','short','lobby')][string]$Mode,[int]$Wait,[ValidateSet('Noctis','Gladiolus','Prompto','Ignis')][string]$Character,[switch]$Remove,[switch]$Loopback,[switch]$Trace,[ValidateSet('switch','full','direct','party')][string]$Way)
+param([Parameter(Mandatory)][string]$GameDir,[ValidateSet('probe','demo','moves','roam','ground','far','swap','fight','clock','leave','smooth','all','short','lobby')][string]$Mode,[int]$Wait,[ValidateSet('Noctis','Gladiolus','Prompto','Ignis')][string]$Character,[switch]$Remove,[switch]$Loopback,[switch]$Trace,[ValidateSet('switch','full','direct','party')][string]$Way)
 $ErrorActionPreference='Stop'
 $game=Join-Path $GameDir 'ffxv_s.exe'
 if(!(Test-Path -LiteralPath $game)){throw "ffxv_s.exe is not in $GameDir"}
@@ -24,7 +24,7 @@ if($Mode -or $Remove){
   }
   foreach($f in $ini,$log,(Join-Path $GameDir 'LucisTogether-previous.log'),(Join-Path $GameDir 'LucisTogether-invite.txt'),$points){if(Test-Path -LiteralPath $f){Remove-Item -LiteralPath $f}}
   if($Remove){'Removed the test DLL, its ini and its logs.';return}
-  if($Mode -eq 'ground'){Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'LucisTogether-points.txt') -Destination $points}
+  if($Mode -in 'ground','far'){Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'LucisTogether-points.txt') -Destination $points}
   Copy-Item -LiteralPath $source -Destination $dll
   Set-Content -LiteralPath $ini -Value "[LucisTogether]`r`nMode=$Mode$(if($Character){"`r`nCharacter=$Character"})$(if($Loopback){"`r`nSecondCopy=1"})$(if($Trace){"`r`nTrace=1"})$(if($Way){"`r`nWay=$Way"})" -Encoding Ascii
   "Installed in $Mode mode. Launch with the usual shortcut, load the spare save and stay in the game window."
@@ -67,7 +67,7 @@ if($Wait){
       $text=Get-Content -LiteralPath $log -Raw
       foreach($m in [regex]::Matches("$text",'FILM (\S+)')){$n=$m.Groups[1].Value;if(!$taken[$n]){$taken[$n]=1;Save-Film $n}}
       foreach($m in [regex]::Matches("$text",'SHOT (\S+)')){$n=$m.Groups[1].Value;if(!$taken[$n]){$taken[$n]=1;Save-Shot $n}}
-      $end=if($text -match 'mode all'){'ALL DONE|STOP:'}elseif($text -match 'mode short'){'SHORT DONE|STOP:'}else{'PROBE PASS|DEMO DONE|MOVES DONE|ROAM DONE|GROUND DONE|SWAPS DONE|FIGHT DONE|CLOCK DONE|LEAVE DONE|SMOOTH DONE|STOP:'}
+      $end=if($text -match 'mode all'){'ALL DONE|STOP:'}elseif($text -match 'mode short'){'SHORT DONE|STOP:'}else{'PROBE PASS|DEMO DONE|MOVES DONE|ROAM DONE|GROUND DONE|FAR DONE|SWAPS DONE|FIGHT DONE|CLOCK DONE|LEAVE DONE|SMOOTH DONE|STOP:'}
       if($text -match $end){($text -split "`r?`n"|Where-Object {$_ -notmatch '^\S+ ([DGRST]|FRAMES \S+ raw)[ :]'}) -join "`n";return}
     }
     Start-Sleep -Milliseconds 150

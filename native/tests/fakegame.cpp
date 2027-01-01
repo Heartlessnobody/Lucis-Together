@@ -123,7 +123,7 @@ struct Sky {
 // The party loop: place, facing and order of each member. Those without an order wander, as the game's AI
 // does, in a way of their own in each game.
 struct Party {
-    Side side; bool along = false; int phase = 0, orders = 0, mad = 0, seed = 0, free_[4]{9, 9, 9, 9}; bool fresh = true;
+    Side side; bool holds = false, along = false; int phase = 0, orders = 0, mad = 0, seed = 0, free_[4]{9, 9, 9, 9}; bool fresh = true;
     static constexpr float Tag[3] = {8011101, 8023101, 8035101}, Idle = -4567123;
     void open() { side.create(0, false, 12); }
     void tick(Actor* cast, int player, int lane, int party, bool fighting, bool host, bool changing, int n) {
@@ -131,7 +131,7 @@ struct Party {
             Actor& a = cast[k]; const Vec in = side.get(8 + k);
             if (!fresh && in.w != Tag[2] + 10 * k + (phase ^ 1)) violation("party tag", in);
             const bool ordered = !fresh && in.y != Idle; if (ordered) orders++;
-            const bool refused = k == player || k == lane || !(party >> k & 1) || fighting || changing;
+            const bool refused = k == player || k == lane || !(party >> k & 1) || (fighting && !holds) || changing;
             if (ordered && host) violation("party order on the host", in);
             if (ordered && refused && ++mad > 4) violation("party order refused too often", in); // one may cross a change
             if (ordered && in.y <= 1000000 && in.x * in.x + in.z * in.z > 0.8111f) violation("party step", in);
@@ -272,7 +272,8 @@ int main(int c, char** v) {
     bool joined = false; Side side; side.create(6517421, misalign, mod2 ? 7 : 5);
     Fight fight; if (const int hits = option(c, v, "--hits", 0)) fight.open(hits, option(c, v, "--health", 1000)); fight.regen = option(c, v, "--regen", 0); fight.stubborn = option(c, v, "--stubborn", 0); fight.shy = option(c, v, "--shy", 0); fight.drift = option(c, v, "--drift", 0); fight.seed = option(c, v, "--seed", 0); fight.ordinary = option(c, v, "--ordinary", 0);
     Sky sky; if (const int at = option(c, v, "--clock", 0)) sky.open(at); sky.deaf = option(c, v, "--deaf-clock", 0); sky.rest = option(c, v, "--rest", 0);
-    Party group; if (features & 4096) { group.seed = option(c, v, "--seed", 0); group.along = option(c, v, "--along", 0); group.open(); }
+    const bool holds = features & 8192; const int slow = option(c, v, "--slow", 0); ULONGLONG heldAt = 0; // slow: more milliseconds for each update, as on a slower PC
+    Party group; if (features & 4096) { group.seed = option(c, v, "--seed", 0); group.along = option(c, v, "--along", 0); group.holds = features & 8192; group.open(); }
     bool fresh = true; int phase = 0, ticks = 0, commands = 0, challenges = 0, placed = 0, switchAt = -1, reloadAt = reload * 10; const int leave = option(c, v, "--leave", 0) * 10; // load the save again this often, and walk out of the outpost
     float moveX = 0, moveY = 0, moveZ = 0, lastX = 0, lastZ = 0; double moved = 0; int gliding = 0;
     for (int n = 0; n < seconds * 10; n++) {
@@ -314,7 +315,7 @@ int main(int c, char** v) {
         if (code >= 0) {}
         else if (in.y == 999999) { if (joined) violation("late join", in); else switchAt = n + 20; }
         else if (in.y > 0 && mod2 && (lane == player || !(party >> lane & 1))) { if (++stale > 1) violation("kept moving the player or nobody", in); } // the script drops these
-        else if (in.y > 0 && !fighting) {
+        else if (in.y > 0 && (!fighting || holds)) {
             commands++;
             ignored = 0;
             const bool step = in.y >= 3 && in.y < 999997 && (in.x != 0 || in.z != 0);
@@ -325,11 +326,14 @@ int main(int c, char** v) {
             } else if (in.y == 999997) {}
             else if (in.y != 999998) { moveX = in.x; moveZ = in.z; push = in.y < 3; }
         } else if (in.y < 0 && in.y != -4567123) challenges++;
-        // Recorded on two PCs: in a battle the game calls a far companion at once and again later. Outside one, a
+        // Recorded on two PCs: in a battle the game calls a far companion at once and again later. The script of
+        // feature 8192 keeps hold of him there. A hold runs out by itself after 42 s, or 600 s. Outside a battle a
         // free companion is called within an update while he walks, and after about a second if he stands.
         if (calls) {
-            const bool held = in.y > 0 && !fighting; freed = held ? 0 : freed + 1;
-            if (hypot(own.x - puppet.x, own.z - puppet.z) > 25 && (fighting ? freed == 1 || freed % 20 == 0 : freed == 1 ? walked > 0 : freed > 10)) { puppet.x = own.x - 10; puppet.y = own.y; puppet.z = own.z; called++; say("CALLED %d\n", n); }
+            const ULONGLONG at = GetTickCount64(); bool held = in.y > 0 && (!fighting || holds);
+            if (!held || at - heldAt > (holds ? 600000u : 42000u)) { held = held && !heldAt; heldAt = held ? at : 0; }
+            freed = held ? 0 : freed + 1;
+            if (freed && hypot(own.x - puppet.x, own.z - puppet.z) > 25 && (fighting ? freed == 1 || freed % 20 == 0 : freed == 1 ? walked > 0 : freed > 10)) { puppet.x = own.x - 10; puppet.y = own.y; puppet.z = own.z; called++; say("CALLED %d\n", n); }
             walked = moveX != 0 || moveZ != 0 ? 9 : walked > 0 ? walked - 1 : 0; // the stop takes nine updates
         }
         // The party AI runs after the player once nothing holds the companion.
@@ -353,6 +357,7 @@ int main(int c, char** v) {
         FILETIME f; GetSystemTimeAsFileTime(&f);
         say("T %lld %d %.4f %.4f %.4f %.2f %.4f %.4f %.4f %.2f %d %d\n", ((int64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime) / 10000,
                joined, own.x, own.y, own.z, own.yaw, puppet.x, puppet.y, puppet.z, puppet.yaw, mod2 ? player : joined, mod2 ? lane : !joined);
+        if (slow) Sleep(slow);
         for (int frame = 0; frame < 6; frame++) { // ~60 fps
             Sleep(16); if (frame == 3 && fight.side.page) fight.tick(own, cast, mod2 ? player : joined, fighting);
             if (frame == 1 && sky.side.page) sky.tick();

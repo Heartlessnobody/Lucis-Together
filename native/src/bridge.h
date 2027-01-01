@@ -17,7 +17,7 @@ constexpr float TagReplica = 6317421, TagHost = 6517421, TagJoin = 6617421, TagE
                 TagInbox = 7543381, TagRotation = 8439513, TagStatus = 6817421, TagFacing = 6917421, Idle = -4567123, Combat = 10000,
                 TagFight = 7121521, TagEnemy = 7221637, TagSpot = 7321843, TagOrder = 7331957, TagTeam = 7441871, TagAim = 7551233, // src/Combat.ps1
                 TagClock = 7823117, TagClockOrder = 7923119; // src/Clock.ps1
-enum class Mode { Probe, Demo, Moves, Roam, Smooth, Clock, Fight, Swap, Leave, Ground, Host, Join }; // from Fight on, characters can change
+enum class Mode { Probe, Demo, Moves, Roam, Smooth, Clock, Fight, Swap, Leave, Ground, Far, Host, Join }; // from Fight on, characters can change
 // The party loop: place, facing and order of each member k, plus 10 * k. Every one also takes the phase.
 constexpr float TagPlace = 8011101, TagHeading = 8023101, TagTell = 8035101;
 inline bool groupTag(float t) { return t >= TagPlace && t < TagTell + 40; }
@@ -42,6 +42,7 @@ inline void log(const char* format, ...) {
 #include "roam.h"
 #include "smooth.h"
 #include "ground.h"
+#include "far.h"
 namespace lt {
 struct Slot {
     uint8_t* at; float tag; Vec v; int phase, flips; bool battle;
@@ -74,8 +75,8 @@ class Bridge {
     SRWLOCK busy_ = SRWLOCK_INIT; // held by whoever uses the link: an update or the keeper
     float ownTag_ = TagHost;
     bool ready_, havePending_, canPlace_, facing_, chain_, short_, events_, parties_, join_; int heldFor_; float held_[6], stood_[3]; float pending_[3];
-    Roam roam_; GroundTest ground_;
-    int seq_, refresh_, verified_, commands_, misses_, demoStart_;
+    Roam roam_; GroundTest ground_; FarTest far_;
+    int seq_, verified_, commands_, misses_, demoStart_;
     int64_t previous_, lastReport_; bool wasLinked_, wasBattle_;
     Pose last_; int64_t beatAt_, stalledAt_; bool placed_, wasAway_; // last_: what the friend was told last. placed_: the friend has sent a real position
     float anchor_[3], target_[3]; bool trace_; Smooth smooth_;
@@ -165,7 +166,7 @@ class Bridge {
                 facing_ = f && (features & 8); if (facing_) face_ = *f;
                 pos_ = *p; rot_ = *r; own_ = *o; echo_ = *e; inbox_ = *c; ownTag_ = own_.tag;
                 events_ = features & 32; parties_ = features & 128; canPlace_ = features & 1; demo_.canPlace = canPlace_; if (link_) link_->motion.canPlace = canPlace_;
-                groups_ = features & 4096;
+                groups_ = features & 4096; holds_ = features & 8192; demo_.holds = holds_; if (link_) link_->motion.holds = holds_;
                 log("Script features: %d", features);
                 if (way == Roster::Party && !(features & 128)) { log("This mod has no party change. Using the usual ways"); way = -1; roster.only(-1); }
                 return true;
@@ -196,7 +197,7 @@ class Bridge {
     // ---- the party members nobody plays. The script runs them in a loop of its own, and the host's
     // game decides where they stand. The guest's copies follow by the same rules as the companion.
     Slot mate_[4], heading_[4], tell_[4]; bool groups_, haveGroup_; int groupPhase_, groupSeq_; int64_t groupAt_, groupSeen_, groupSaid_;
-    Motion walk_[4]; bool led_[4]; int ledFor_[4]; float gave_[4][3]; bool given_[4]; float off_[4];
+    Motion walk_[4]; bool led_[4]; struct Span { int64_t since, idle; } ledAt_[4]; float gave_[4][3]; bool given_[4]; float off_[4];
     void bindGroup() {
         const Slot* found[12]{};
         for (int i = 0; i < slotCount_; i++) {
@@ -210,10 +211,22 @@ class Bridge {
         for (int k = 0; k < 4; k++) { mate_[k] = *found[k]; heading_[k] = *found[4 + k]; tell_[k] = *found[8 + k]; }
         haveGroup_ = true; groupPhase_ = -1; groupSeen_ = now(); log("Party members ready");
     }
-    void letGo(int k) { if (led_[k]) { walk_[k] = Motion{}; led_[k] = given_[k] = false; ledFor_[k] = 0; } }
-    // The moment the AI is free, the game pulls a walking companion who is far from the player back to them,
-    // and leaves one who stands still. Seen on two PCs: 388 and 227 units. So far away, let him stop first.
+    void letGo(int k) { if (led_[k]) { walk_[k] = Motion{}; led_[k] = given_[k] = false; ledAt_[k] = {}; } }
     bool farFrom(const Pose& p) const { return std::hypot(p.a[0] - me_.a[0], p.a[2] - me_.a[2]) > 20; }
+    // The script's hold on a companion's AI ends by itself: after 42 s, or 600 s in the newer script. Leaving out
+    // one order renews it. In that moment the AI is free, and the game pulls a companion who is far from the
+    // player and walking back to them, by 388 units on two PCs. One who stands still stays. So renew while he
+    // stands, and stop a far one first. Counted in time: 380 updates took 44 s on the slower PC, too late.
+    // `since` is when the hold began and `idle` when he came to a stand, or 0. Returns true when this order should be left out.
+    bool renew(Span& h, int64_t t, bool far_, const char* gait, float d[3]) const {
+        if (!h.since) h.since = t;
+        if (std::strcmp(gait, "Idle")) h.idle = 0; else if (!h.idle) h.idle = t;
+        const int64_t held = t - h.since, span = holds_ ? 600000 : 42000;
+        if (held > span - 3000 || (held > span * 2 / 3 && !me_.battle && h.idle && t - h.idle > 1500)) { h = {}; return true; }
+        if (held > span - 4500 && far_ && d[1] < PlaceLow) { d[0] = d[2] = 0; d[1] = Hold; }
+        return false;
+    }
+    Span hold_; bool holds_; // hold_: for the main companion. holds_: the script keeps its hold in a battle
     void groupPoll() {
         const int64_t t = now();
         if (!groups_ || !link_) return;
@@ -238,16 +251,14 @@ class Bridge {
         for (int k = 0; k < 4; k++) {
             // Never the player, and never the friend's character: that one is the companion of the main loop.
             if (!steady || !here(k) || !(g.here >> k & 1) || k == roster.me() || k == roster.lane() || k == roster.standIn()) { letGo(k); continue; }
-            if (!led_[k]) { if (!news) continue; led_[k] = true; walk_[k].canPlace = true; walk_[k].jumps = link_->motion.jumps; walk_[k].turns = link_->motion.turns; walk_[k].newCompanion(); }
+            if (!led_[k]) { if (!news) continue; led_[k] = true; walk_[k].canPlace = true; walk_[k].holds = holds_; walk_[k].jumps = link_->motion.jumps; walk_[k].turns = link_->motion.turns; walk_[k].newCompanion(); }
             if (news) walk_[k].receive(Pose{g.ms, g.seq, g.battle, {g.at[k][0], g.at[k][1], g.at[k][2], 0, g.at[k][3], 0}}, t, !walk_[k].valid);
             const Pose stands{t, groupSeq_, false, {mate_[k].v.x, mate_[k].v.y, mate_[k].v.z, 0, 0, 0}};
             off_[k] = std::hypot(stands.a[0] - g.at[k][0], stands.a[2] - g.at[k][2]);
             float d[3]; const bool go = walk_[k].move(me_, stands, groupSeq_, given_[k] ? gave_[k] : nullptr, t, d);
             given_[k] = false;
-            if (!go || now() - t > 75) { ledFor_[k] = 0; continue; }
-            // Leave one out now and then to renew the script's 42 s hold on the AI.
-            if (ledFor_[k] >= 370 && farFrom(stands) && d[1] < PlaceLow) { d[0] = d[2] = 0; d[1] = Hold; }
-            if (++ledFor_[k] >= 380 || (ledFor_[k] >= 250 && !std::strcmp(walk_[k].gait, "Idle"))) { ledFor_[k] = 0; continue; }
+            if (!go || now() - t > 75) { ledAt_[k] = {}; continue; }
+            if (renew(ledAt_[k], t, farFrom(stands), walk_[k].gait, d)) continue;
             if (put(tell_[k], phase, d[0], d[1], d[2])) { given_[k] = true; std::memcpy(gave_[k], d, 12); }
         }
         if (t - groupSaid_ >= 2000) { groupSaid_ = t; for (int k = 0; k < 4; k++) if (led_[k]) log("Party: %s %.2f off, %s", Roster::name(k), double(off_[k]), walk_[k].gait); }
@@ -255,7 +266,7 @@ class Bridge {
 
     // ---- the shared fight. The script runs it in a loop of its own.
     Slot foe_[6]; bool haveFight_, extras_; int fightPhase_, fightPeers_; int64_t fightAt_, fightSeen_;
-    Fight fight_; Battle alone_; std::atomic<bool> fightKey_; Pose me_, replica_; bool posed_;
+    Fight fight_; std::atomic<bool> fightKey_; Pose me_, replica_; bool posed_;
     int64_t engageAt_; int engages_; bool wasBattling_, begun_; float areaSeen_[2]; int calms_; int64_t calmAt_;
     float hurt_, teamSeen_, mineSeen_, mineHurt_; int hurts_; int64_t battleAt_, hurtAt_; bool forced_, hurtTold_; float motion_, hitMotion_; int motions_; uint8_t aim_; // what the enemy did to this game's party
     int trial_, trialNear_; int64_t trialAt_, trialNext_, trialSeen_, trialGap_; FightMsg partner_; float trialFrom_, pullFrom_[3], pullTo_[3]; bool trialOk_;
@@ -300,6 +311,11 @@ class Bridge {
         if (!posed_) return;
         FightOrder o; bool go;
         if (mode_ == Mode::Fight) go = trial(v, t, o);
+        else if (mode_ == Mode::Far) { // an enemy beside the player while the check wants a battle
+            if (far_.over() && !v.present() && !me_.battle) return;
+            if (far_.wantsFight() != fight_.active() && t - trialAt_ > 3000) { trialAt_ = t; fight_.start(me_, nullptr); }
+            go = fight_.tick(v, nullptr, -1, nullptr, t, o);
+        }
         else {
             if (mode_ != Mode::Host && mode_ != Mode::Join) return;
             const bool live = link_->connected();
@@ -313,10 +329,7 @@ class Bridge {
             }
             // Outside battle the companion keeps copying the friend, so only pull it during one.
             // Only the friend's own character is ever moved, never one the game's AI plays for nobody.
-            go = fight_.tick(v, live && roster.steady() && me_.battle ? &replica_ : nullptr, roster.lane(), mate, t, o);
-            if (!go && !fight_.active() && live && roster.steady() && roster.lane() != roster.me() && alone_.tick(me_, replica_, *mate, roster.lane(), link_->motion.edge(), t, o)) {
-                go = true; if (alone_.moves <= 40) log("Battle here: %s goes back to your friend, from %.0f,%.0f to %.0f,%.0f", Roster::name(roster.lane()), replica_.a[0], replica_.a[2], mate->a[0], mate->a[2]);
-            }
+            go = fight_.tick(v, live && roster.steady() && me_.battle && !link_->motion.farFight ? &replica_ : nullptr, roster.lane(), mate, t, o);
             link_->sendFight(fight_.message());
             if (fight_.message().stage != stageSeen_ || fight_.active()) { stageSeen_ = fight_.message().stage; tell(fight_.text()); }
         }
@@ -606,7 +619,7 @@ class Bridge {
         previous_ = started;
         if (havePending_) {
             const bool ok = echoed();
-            if (ok) { verified_++; if (pending_[1] > 0 && !Roster::control(pending_[1])) { commands_++; refresh_++; } } else misses_++;
+            if (ok) { verified_++; if (pending_[1] > 0 && !Roster::control(pending_[1])) { commands_++; } } else misses_++;
             if (ok && verified_ == 1) log("ROUND TRIP OK: the game's script echoed a value written by this DLL");
             if (!ok) log("Missing echo for %g, got %g", pending_[1], echo_.v.y);
             ready_ = ok;
@@ -649,6 +662,7 @@ class Bridge {
         else if (mode_ == Mode::Swap) go = swapTest(me, replica, prior, d);
         else if (mode_ == Mode::Leave) go = false;
         else if (mode_ == Mode::Ground) go = ground_.tick(demo_, me, replica, seq_, prior, d, misses_, modded_) && roster.steady();
+        else if (mode_ == Mode::Far) go = far_.tick(demo_, me, replica, seq_, prior, d, modded_) && roster.steady();
         else if (mode_ == Mode::Smooth) { go = smooth_.run(me, replica, prior, seq_, d); if (smooth_.over()) advance(); }
         else {
             const int mine = character(roster.refreshing() ? roster.want() : roster.me()), wants = character(roster.want());
@@ -668,11 +682,9 @@ class Bridge {
         if (order != 0) { go = true; d[0] = d[2] = 0; d[1] = order; }
         havePending_ = false;
         if (!go || now() - started > 75) { ready_ = false; return; }
-        // Skip one command to renew the script's 42 s AI hold. The party AI has the
-        // companion for a moment then, so wait for it to stand still if possible.
         const char* gait = mode_ == Mode::Smooth ? smooth_.gait() : link_ ? link_->motion.gait : demo_.gait;
-        if (refresh_ >= 370 && order == 0 && farFrom(replica) && d[1] < PlaceLow) { d[0] = d[2] = 0; d[1] = Hold; }
-        if (ready_ && (refresh_ >= 380 || (refresh_ >= 250 && !std::strcmp(gait, "Idle")))) { ready_ = false; refresh_ = 0; return; }
+        if (order != 0 || !ready_) hold_ = {}; // both let him go
+        else if (renew(hold_, started, farFrom(replica), gait, d)) { ready_ = false; return; }
         if (ready_) {
             if (send(phase, d[0], d[1], d[2]) && order != 0) {
                 roster.sent(order, started);
@@ -933,11 +945,11 @@ public:
         trace_ = trace || mode == Mode::Moves; step_ = -1; stepAt_ = 0; want_ = NAN; topUp_ = 0; turnsOk_ = jumpsOk_ = true;
         swapStep_ = swapAt_ = gone_ = swaps_ = pairs_ = spots_ = tried_ = toward_ = 0; swapShot_ = -1; modded_ = events_ = parties_ = join_ = false; heldFor_ = 0; leave_.begin();
         if (mode >= Mode::Fight) { roster.begin(mode != Mode::Join, prefer); roster.only(way); }
-        mode_ = mode; link_ = link; demo_ = Motion{}; roam_ = Roam{}; ground_ = GroundTest{}; canPlace_ = facing_ = false; chain_ = short_ = false; previous_ = -1000; lastReport_ = 0; ownTag_ = TagHost;
+        mode_ = mode; link_ = link; demo_ = Motion{}; roam_ = Roam{}; ground_ = GroundTest{}; far_ = FarTest{}; canPlace_ = facing_ = false; chain_ = short_ = false; previous_ = -1000; lastReport_ = 0; ownTag_ = TagHost;
         ready_ = havePending_ = wasLinked_ = wasBattle_ = placed_ = wasAway_ = false; last_ = Pose{}; beatAt_ = stalledAt_ = 0;
-        seq_ = refresh_ = verified_ = commands_ = misses_ = demoStart_ = 0; stop_ = done_ = false;
+        seq_ = verified_ = commands_ = misses_ = demoStart_ = 0; stop_ = done_ = false;
         asleep_ = awake_ = false; haveClock_ = deafTold_ = false; clock_ = Clock{}; clockTried_ = clockReport_ = clockHeld_ = 0; hourStep_ = 0; haveFight_ = haveGroup_ = groups_ = posed_ = false; groupAt_ = groupSaid_ = 0; groupSeq_ = 0; for (int k = 0; k < 4; k++) { led_[k] = true; letGo(k); } fightKey_ = false; fightPeers_ = 0; fightAt_ = fightReport_ = toldAt_ = 0; stageSeen_ = 0;
-        fight_.reset(mode != Mode::Join); alone_ = Battle{}; trial_ = 0; trialAt_ = trialNext_ = trialSeen_ = engageAt_ = battleAt_ = hurtAt_ = 0; hurt_ = teamSeen_ = mineSeen_ = mineHurt_ = 0; hurts_ = 0; forced_ = hurtTold_ = false; motion_ = hitMotion_ = 0; motions_ = 0; aim_ = 0; surveyNext_ = 0; surveySize_ = -1; surveyAt_ = 0; std::memset(surveyed_, 0, sizeof surveyed_); engages_ = calms_ = 0; calmAt_ = 0; wasBattling_ = begun_ = false; partner_ = FightMsg{}; told_[0] = 0;
+        fight_.reset(mode != Mode::Join); trial_ = 0; trialAt_ = trialNext_ = trialSeen_ = engageAt_ = battleAt_ = hurtAt_ = 0; hurt_ = teamSeen_ = mineSeen_ = mineHurt_ = 0; hurts_ = 0; forced_ = hurtTold_ = false; motion_ = hitMotion_ = 0; motions_ = 0; aim_ = 0; surveyNext_ = 0; surveySize_ = -1; surveyAt_ = 0; std::memset(surveyed_, 0, sizeof surveyed_); engages_ = calms_ = 0; calmAt_ = 0; wasBattling_ = begun_ = false; partner_ = FightMsg{}; told_[0] = 0;
         wait(State::Searching);
     }
     // The fight key or button. Starts a shared fight, or calls off the current one.

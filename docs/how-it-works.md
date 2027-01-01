@@ -108,8 +108,8 @@ Rules that keep the link safe:
 - **Jumps:** a quick rise is read as a jump and copied as one push, sized for the height it is heading for.
 - **Lost messages:** the companion stands still after 0.4 seconds without news, and goes back to the game's AI after 1.2 seconds.
 - **Distance:** the companion walks or is placed where the friend is, as far out as this PC's game has ground loaded, up to 1,900 units. Beyond that, it goes back to the game's AI until the players meet again.
-- **Battle:** while your friend fights and you don't, their character keeps following them. While you fight, the game's AI has the companion. If it takes them more than 10 units from your friend, they are placed back. When the players are over 40 units apart, that happens within about 0.3 seconds.
-- **Renewing the hold:** the script's hold on the AI ends after 42 seconds, so the DLL renews it by leaving out one order. The game uses that moment to pull a walking companion back to a far player, so far away he stops for about a second first.
+- **Battle:** while your friend fights and you don't, their character keeps following them. While you fight, the game calls your whole party to you from any distance. So when your friend is over 40 units away, the script keeps hold of their character through the battle, and they keep following your friend. Once your friend is within 25 units, the game's AI has the character and fights beside you.
+- **Renewing the hold:** the script's hold on the AI ends after 600 seconds (42 in older scripts), so the DLL renews it earlier by leaving out one order. The game uses that moment to pull a walking companion back to a far player. So the DLL waits until he has stood still for 1.5 seconds, and if he never does, it stops him for that long first.
 
 The same movement rules exist twice, in `src/PartyLink.cs` and in `native/src/link.h` with `trail.h`. A test checks that both make the same decisions.
 
