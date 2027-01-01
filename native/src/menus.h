@@ -25,7 +25,7 @@ private:
     static constexpr size_t Manager = 0x45E0090, Tip = 0x1E8, TipMethod = 0x12B89C0, Handle = 0x220, Holds = 0x258;
     // In the image's data section, which the scan leaves out. See Bridge.
     alignas(16) uint8_t buffer_[Chunk + 16]; Spot spots_[MaxSpots]; int count_;
-    std::atomic<bool> stop_, session_, asked_; std::atomic<int> open_, top_; bool halted_, heard_; bool dialogOpen_; int handle_; const char* opened_; int64_t openedAt_, ranAt_;
+    std::atomic<bool> stop_, session_, asked_; std::atomic<int> open_, top_; bool halted_, dialogOpen_; int handle_; const char* opened_; int64_t openedAt_, ranAt_, tipAt_; bool pressed_;
     static int64_t now() { return int64_t(GetTickCount64()); }
 
     static float tagOf(const Vec& v) {
@@ -82,13 +82,28 @@ private:
         return false;
     }
     void openedNow(const char* what, int64_t t) { if (t - ranAt_ <= 400) { opened_ = what; openedAt_ = t; } } // if the world did not run until now, something else holds the pause
+    // For the log: how long a tip stays, and why a press might not close it. The game takes E or a left click. It reads the keys once a
+    // frame, and only for the window that has the focus: the tip's number (two ints) must match the manager's. Masked is not 0 while a
+    // script blocks the key. Only these keys are looked at, and only while a tip is open.
+    void watchTip(int64_t t) {
+        static constexpr size_t Focus = 0xCC, Masked = 0x46063F1;
+        const bool down = (GetAsyncKeyState('E') | GetAsyncKeyState(VK_LBUTTON)) < 0; if (down == pressed_) return;
+        pressed_ = down; if (!down || t - tipAt_ < 500) return;
+        uint8_t *m = nullptr, *tip = nullptr, masked = 0; int mine[2]{}, focus[2]{};
+        if (read(image() + Manager, m) && m && read(m + Tip, tip) && tip && read(tip + Handle, mine) && read(m + Focus, focus) && read(image() + Masked, masked))
+            log("Tip: key pressed after %.1f s, focus %s, masked %d", double(t - tipAt_) / 1000, mine[0] == focus[0] && mine[1] == focus[1] ? "yes" : "no", masked);
+    }
     // Lets the world go on behind a tip or dialog that has just stopped it. Only the byte is cleared, once for each opening. The game's count
     // of pauses stays as it is, so the program's own step at closing still fits. Until then a further pause doesn't stop the game.
     // One that opened before the session is let go when the session starts.
     void runOn() {
         uint8_t* const o = settings(); uint8_t wanted = 0; if (!o || !read(o + Wanted, wanted)) { opened_ = nullptr; return; }
         const int64_t t = now(); if (!wanted) ranAt_ = t;
-        if (const int h = openTip(); h != handle_) { handle_ = h; if (h != -1) openedNow("Tip", t); else if (opened_ && *opened_ == 'T') opened_ = nullptr; }
+        if (const int h = openTip(); h != handle_) {
+            if (handle_ == -1) { tipAt_ = t; pressed_ = true; } else if (h == -1) log("Tip: closed after %.1f s", double(t - tipAt_) / 1000);
+            handle_ = h; if (h != -1) openedNow("Tip", t); else if (opened_ && *opened_ == 'T') opened_ = nullptr;
+        }
+        if (handle_ != -1) watchTip(t);
         if (!dialogOpen_ && opened_ && *opened_ == 'D') opened_ = nullptr;
         if (!opened_) return;
         if (wanted != 1) { if (t - openedAt_ > 150) opened_ = nullptr; } // one that doesn't pause
@@ -116,7 +131,7 @@ private:
     bool alive() const { for (int i = 0; i < count_; i++) if (spots_[i].flips > 1) return true; return false; }
 public:
     void run() {
-        int64_t next = now() + 8000, gap = 10000; int scans = 0; bool known = false;
+        handle_ = -1; int64_t next = now() + 8000, gap = 10000; int scans = 0; bool known = false;
         while (!stop_) {
             Sleep(session_ ? 20 : 50);
             if (asked_.exchange(false) && !alive()) { next = now(); gap = 10000; scans = 0; }

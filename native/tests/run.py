@@ -412,7 +412,7 @@ def lobby(new=()): # new: mod 2.0, and the characters are picked by clicking
         for g, who in (h, 'host'), (j, 'guest'):
             stops = [(a, n) for a, n in re.findall(r"(TIP|DIALOG) open[^\n]*\n(?:(?!WORLD|TIP|DIALOG)[^\n]*\n)*WORLD stops\n((?:(?!TIP|DIALOG)[^\n]*\n)*)", g.text)]
             ran = {k: sum(a == k and 'WORLD runs' in n for a, n in stops) for k in ('TIP', 'DIALOG')}
-            check(ran['TIP'] >= 2 and ran['DIALOG'] >= 2 and len(stops) > sum(ran.values()) and ran['TIP'] == g.log.count('Tip: ') and ran['DIALOG'] == g.log.count('Dialog: '), "tips and dialogs: %s's game runs on behind them, only in the session: %s of %d" % (who, ran, len(stops)))
+            check(ran['TIP'] >= 2 and ran['DIALOG'] >= 2 and len(stops) > sum(ran.values()) and ran['TIP'] == g.log.count('Tip: the game') and ran['DIALOG'] == g.log.count('Dialog: ') and 'Tip: closed after 1.5 s' in g.log, "tips and dialogs: %s's game runs on behind them, only in the session: %s of %d" % (who, ran, len(stops)))
             check(set(re.findall(r'TIPS (.*)', g.text)) == {'count=0 wanted=0'}, "tips and dialogs: %s's game never stays paused" % who)
     finally:
         for s in screens: s.terminate()
