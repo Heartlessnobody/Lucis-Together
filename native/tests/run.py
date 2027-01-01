@@ -46,7 +46,7 @@ def traces():
             elif rng.random() < .02: quiet = rng.choice([4, 8, 15])   # outages around the 400 and 1200 ms limits
             got = 0 if quiet or rng.random() < loss else 1
             if rng.random() < .004: got = 2                             # socket error
-            if case % 10 == 9 and i > 55: ox = px + 900                 # inside the reach, but not yet rejoined
+            if case % 10 == 9 and i > 55: ox = px + 1700                 # inside the reach, but not yet rejoined
             if case % 10 == 8 and i == 5: rx += 30                       # left far behind
             if case % 20 in (7, 13): ox = px + 150                      # far enough out for the ground to end
             frozen = case % 5 == 3 and 10 < i < 60                      # stuck behind something
@@ -135,6 +135,13 @@ def singles():
         'locked': Game('locked', 'Mode=probe\nLOCK', '--seconds', 18), 'locked2': Game('locked2', 'Mode=probe\nLOCK', '--seconds', 18),
         'moves': Game('moves', 'Mode=moves', '--seconds', 72, '--walk', 0, '--mod2', 1),
         'strong': Game('strong', 'Mode=moves', '--seconds', 72, '--walk', 0, '--lift', 270),
+        'fight': Game('fight', 'Mode=fight\nFightDelay=9', '--seconds', 80, '--battle', 4, '--ordinary', 3, '--health', 1500, '--walk', 0, '--hits', 2, '--mod2', 1),
+        'plainfight': Game('plainfight', 'Mode=fight\nFightDelay=9', '--seconds', 80, '--battle', 4, '--health', 1500, '--walk', 0, '--hits', 2, '--mod2', 1, '--lite', 1),
+        'tipfight': Game('tipfight', 'Mode=fight\nFightDelay=5', '--seconds', 85, '--health', 1500, '--walk', 0, '--hits', 2, '--mod2', 1, '--stall', 20, '--for', 9),
+        'calm': Game('calm', 'Mode=fight\nFightDelay=5', '--seconds', 120, '--walk', 0, '--hits', 2, '--health', 4000, '--mod2', 1, '--shy', 2),
+        'recovers': Game('recovers', 'Mode=fight\nFightDelay=5', '--seconds', 100, '--shy', 1, '--walk', 0, '--hits', 7, '--regen', 5, '--stubborn', 1, '--mod2', 1),
+        'fightas': Game('fightas', 'Mode=fight\nFightDelay=5\nCharacter=Gladiolus', '--seconds', 80, '--walk', 0, '--hits', 2, '--health', 1500, '--mod2', 1),
+        'nofight': Game('nofight', 'Mode=fight\nFightDelay=5', '--seconds', 14, '--walk', 0),
         'roam': Game('roam', 'Mode=roam', '--seconds', 200, '--walk', 0, '--wall', 160, '--loaded', 210, '--mod2', 1),
         'swap': Game('swap', 'Mode=swap', '--seconds', 125, '--walk', 0, '--mod2', 1),
         'request': Game('request', 'Mode=swap', '--seconds', 160, '--walk', 0, '--mod2', 1, '--parties', 0, '--direct', 0),
@@ -161,6 +168,16 @@ def singles():
     check('MOVES DONE: turns PASS, jumps PASS' in m.log and ', 0 missed' in m.log and m.log.count('SHOT') == 18, 'moves: jumps reach the right height with the recorded FFXV response')
     peaks = [float(x) for x in re.findall(r'JUMP (?:jump|run)\S+ peak=(\S+)', g['strong'].log)]
     check(peaks[0] > 1.8 and all(.8 < p < 1.35 for p in peaks[2:]), 'moves: a stronger push than recorded is learned within two jumps: ' + ' '.join(map(str, peaks)))
+    f = g['fight']; trials = re.findall(r'TRIAL (\S+) (\w+): (.*)', f.log); print('     ' + '\n     '.join(' '.join(t) for t in trials))
+    check([t[0] for t in trials] == ['create', 'friend-damage', 'own-damage', 'battle', 'companion', 'attack', 'steer', 'aim', 'last-hit', 'end', 'second'] and 'FIGHT DONE: PASS' in f.log and f.log.count('SHOT') == 7 and re.search('the party was hurt [1-9] more times', f.log) and 'by itself' in f.log, 'fight: the one-PC check passes against the stand-in')
+    check('Ordinary enemy 3: character 5002, health 302' in f.log and 'Ordinary enemies listed: 3' in f.log, 'fight: the enemies of an ordinary battle are listed first')
+    check('FIGHT created=2 killed=1' in f.text and 'alive=0' in f.text and not f.end['violations'], 'fight: two enemies created, one beaten, one removed')
+    x = g['plainfight']; check([t[0] for t in re.findall(r'TRIAL (\S+) (\w+): (.*)', x.log)] == ['create', 'friend-damage', 'own-damage', 'battle', 'companion', 'steer', 'last-hit', 'end', 'second'] and 'FIGHT DONE: PASS' in x.log and 'without party health and targets' in x.log and not x.end['violations'], 'fight: the plain script, which has fewer vectors, passes too')
+    x = g['tipfight']; check('The script goes on' in x.log and x.log.count('Live script found') == 1 and 'FIGHT DONE: PASS' in x.log and not x.end['violations'], 'fight: a tip that stops the script for 9 s does not need a new search')
+    x = g['calm']; check('TRIAL attack FAIL: it never hurt anyone in the party' in x.log and 'Fight order 12' in x.log and 'FIGHT DONE: FAIL' in x.log and x.log.count(' FAIL: ') == 1, 'fight: an enemy that never attacks fails the check, and only that step')
+    x = g['recovers']; check('FIGHT DONE: PASS' in x.log and 'only after we chose its target' in x.log and 'killed=1' in x.text and not x.end['violations'], 'fight: an enemy that keeps recovering health still falls to the friend\'s last hit')
+    x = g['fightas']; check('Trial: playing Gladiolus, companion Noctis' in x.log and 'FIGHT DONE: PASS' in x.log and not x.end['violations'], 'fight: the same check passes while playing Gladiolus')
+    check('Shared fight ready' not in g['nofight'].log and not g['nofight'].end['violations'], 'fight: a mod without the fight is left alone')
     r = g['roam']; done = (re.search('ROAM DONE.*', r.log) or ['missing'])[0]; print('     ' + done)
     check('place PASS' in done and 'meeting again PASS' in done and 'PLACED' in r.log and 'DIRECT 200 units: ok' in r.log and 'FALLING' in r.log and ', 0 missed' in done, 'roam: walked out past a wall, was placed at every mark and came back')
     x = g['swap']; print('     ' + '\n     '.join(re.findall('SWAPS? .*', x.log)))
@@ -208,6 +225,23 @@ def basics():
     check(len(lj) == 2 and 'Friend is back' in lj[1] and 'Peer quiet' not in j.log and 'Peer quiet' not in h.log.split('Searching again')[0],
           'a menu that stops the script keeps the connection and tells the friend')
     check(back.count('peer=live') > 1 and not h.end['violations'], 'the host carries on after the menu')
+    check('The script goes on' in back and back.count('Live script found') == 0, 'the host finds the same script again without a new search')
+    h, j = pair('blip', ['--walk', 0, '--stall', 25, '--blip', 700], ['--walk', 0], 34) # a short hitch, as seen on two real PCs
+    check('Friend is in a menu' not in j.log and 'Searching again' not in h.log and 'Peer live, reconnects=0' in j.log and 'reconnects=1' not in j.log and not h.end['violations'], 'a hitch of 0.7 s is not called a menu and keeps the connection')
+def party(): # the two nobody plays stand in the same places in both games, also through character changes
+    more = [*new, '--features', 191 + 4096, '--walk', 0]
+    h = Game('party-host', 'Mode=host\nInvite=' + INVITE, '--seconds', 62, *more, '--menu-at', 42, '--menu-to', 2); j = Game('party-join', 'Mode=join\nInvite=' + INVITE, '--seconds', 62, '--seed', 2, *more, '--menu-at', 30, '--menu-to', 3)
+    h.done(); j.done(); places = [[[float(x) for x in l.split()[1:]] for l in g.text.splitlines() if l.startswith('PARTY ')] for g in (h, j)]; end = places[1][-1][0]; cast = [[(r[0], int(r[10])) for r in g.rows] for g in (h, j)]
+    for name, a, b in (('at first', end - 40000, end - 34000), ('after the joiner changed', end - 24000, end - 21500), ('after the host changed', end - 12000, end - 3000)):
+        gaps = [max(math.dist(p[1 + 2 * k:3 + 2 * k], q[1 + 2 * k:3 + 2 * k]) for k in range(4)) for p in places[1] if a < p[0] < b for q in [min(places[0], key=lambda q: abs(q[0] - p[0]))]]
+        mid = sorted(gaps)[len(gaps) // 2] if gaps else 99; check(mid < 1.2, 'party %s: all four within %.2f units of each other in the middle, %.2f at most' % (name, mid, max(gaps or [99])))
+    jumps = [max(math.dist(p[1 + 2 * k:3 + 2 * k], q[1 + 2 * k:3 + 2 * k]) for p, q in zip(r, r[1:]) if p[0] > end - 36000 for k in range(4)) for r in places]
+    check(max(jumps) < 1.5, 'party: nobody jumps on either screen when a player changes character: largest step %.2f and %.2f units' % tuple(jumps))
+    check('Party members ready' in h.log and 'PARTYSUM orders=0' in h.text and not h.end['violations'] and not j.end['violations'], "party: only the guest's game gets orders, never for a played character")
+def rejoin(): # the friend leaves and joins the same session again
+    h = Game('rejoin-host', 'Mode=host\nInvite=' + INVITE, '--seconds', 58, '--walk', 0, *new)
+    for n in (1, 2): j = Game('rejoin-join%d' % n, 'Mode=join\nInvite=' + INVITE, '--seconds', 24, '--seed', 2, *new).done()
+    h.done(); check(h.log.count('Peer live') >= 2 and 'Peer live' in j.log and not h.end['violations'], 'a friend who left joins again with the same invite'); follows(j, h, 'after joining again', 12000)
 def apart():
     h, j = pair('apart', ['--trek', 130, '--walk', 0, *new], ['--walk', 0, *new], 96)
     end = math.hypot(j.rows[-1][6] - h.rows[-1][2], j.rows[-1][8] - h.rows[-1][4]); follow = max(r[6] for r in j.rows) - 102
@@ -247,10 +281,11 @@ def interop():
         check(x.end['moved'] > 1 and int(re.search(r'received=(\d+)', t)[1]) > 60, 'DLL as %s with the overlay C# code as %s: %s' % (mine, role, t))
     # The script used for live checks, hosting for a DLL that joins.
     c = subprocess.Popen(['mono', tmp + '/Peer.exe', 'live', 'host', INVITE], stdout=subprocess.PIPE, text=True)
-    x = Game('live-script', 'Mode=join\nInvite=' + INVITE, '--seconds', 58, '--walk', 0).done(); t = c.communicate(timeout=60)[0]
+    x = Game('live-script', 'Mode=join\nInvite=' + INVITE, '--seconds', 58, '--walk', 0, '--jump', 20, '--again', 6).done(); t = c.communicate(timeout=60)[0]
     peak = max(r[7] for r in x.rows); held = [round(r[9]) % 360 for r in x.rows]; yaws = {a for a, b in zip(held, held[8:]) if a == b} # headings kept for 0.8 s
     check('PEER DONE' in t and peak > 73.9 and len({0, 90, 180, 270} & {round(y / 10) * 10 % 360 for y in yaws}) >= 3, 'live check script: jump +%.2f, headings %s' % (peak - 73, sorted(yaws)))
-LINKED = {'basics': basics, 'apart': apart, 'walls': walls, 'chosen': chosen, 'changed': changed, 'interop': interop}
+    rises = [float(r) for r in re.findall('SEEN the player rise ([0-9.]+)', t)]; check(len(rises) >= 4 and all(.8 < r < 1.5 for r in rises), 'live check script: it reports the player\'s own jumps: %s' % rises)
+LINKED = {'basics': basics, 'apart': apart, 'walls': walls, 'chosen': chosen, 'changed': changed, 'interop': interop, 'rejoin': rejoin, 'party': party}
 def linked():
     """Two linked games at a time. They all use UDP port 41771, so each group gets its own network namespace and Wine server."""
     ps = []
@@ -281,10 +316,12 @@ def lobby(new=()): # new: mod 2.0, and the characters are picked by clicking
         # A Wine prefix has one desktop, so each screen needs its own.
         for d in (A[1:], B[1:]): subprocess.run(['cp', '-a', os.environ['HOME'] + '/.wine', tmp + '/wine' + d], check=True)
         time.sleep(1); screens += [subprocess.Popen(['openbox', '--sm-disable'], env=dict(env, DISPLAY=d), stderr=subprocess.DEVNULL) for d in (A, B)] # focus needs a window manager
-        h, j = (Game(('picker-' if new else 'lobby-') + n, 'Menus=1', '--seconds', 52, '--window', 720, '--seed', s, '--walk', 0, '--menus', 0, *new, display=d) for n, d, s in (('host', A, 0), ('join', B, 2)))
+        h, j = (Game(('picker-' if new else 'lobby-') + n, 'Menus=1', '--seconds', 85 if new else 52, '--window', 720, '--seed', s, '--walk', 0, '--menus', 0, *new, display=d) for n, d, s in (('host', A, 0), ('join', B, 2)))
         time.sleep(6)
         for d in (A, B): x(d, 'mousemove', 60, 650, 'click', 1) # the virtual desktop does not focus a new window by itself
-        check(until(h, 'LOBBY open') and until(j, 'LOBBY open'), 'lobby opens by itself once the game has focus'); time.sleep(.5); shot(A, 'lobby-start')
+        check(until(h, 'BAR shown') and until(j, 'BAR shown') and 'LOBBY open' not in h.sofar() + j.sofar(), 'a hint names the key once the game has focus, and the lobby stays closed'); shot(A, 'hint')
+        for d in (A, B): x(d, 'key', OPEN)
+        check(until(h, 'LOBBY open', 5) and until(j, 'LOBBY open', 5) and until(h, 'BAR hidden', 5), OPEN + ' opens the lobby and the hint goes'); time.sleep(.5); shot(A, 'lobby-start')
         click(B, 200, 187); time.sleep(.3); shot(B, 'lobby-no-invite'); x(B, 'key', 'Escape')
         check('Joining' not in open(j.dir + '/LucisTogether.log').read(), 'join without an invite is refused')
         click(A, 200, 250); x(A, 'type', 'Nyx'); click(B, 200, 250); x(B, 'type', 'Crowe'); time.sleep(.3)
@@ -297,8 +334,23 @@ def lobby(new=()): # new: mod 2.0, and the characters are picked by clicking
             click(A, 1138, 540); check(until(h, 'PLAYING 2', 15), 'picker: host clicks Prompto and becomes him'); time.sleep(2.5); shot(A, 'swapped')
             click(A, 740, 540); time.sleep(1); check(h.sofar().count('PLAYING') == 1, "picker: the friend's character cannot be taken")
             shot(B, 'joiner'); click(B, 541, 540); check(until(j, 'PLAYING 0', 15), 'picker: joiner takes Noctis once he is free'); time.sleep(3); shot(B, 'joiner-swapped')
+            x(B, 'key', OPEN); x(A, 'key', OPEN); time.sleep(1)                # a guest's F9 asks the host
+            x(B, 'key', 'F9'); check(until(h, 'ENEMY created') and until(j, 'ENEMY created'), "F9 on the guest's side starts the fight in both games")
+            time.sleep(1.5); shot(A, 'panel-fight')
+            check(until(h, 'ENEMY killed', 30) and until(j, 'ENEMY killed', 5), 'the shared enemy falls in both games')
             h.done(); j.done(); a, b = (tuple(int(v) for v in g.rows[-1][10:12]) for g in (h, j))
-            check(a == (2, 0) and b == (0, 2) and not h.end['violations'] and not j.end['violations'], 'picker: both games agree on who plays whom: %s %s' % (a, b)); return
+            check(a == (2, 0) and b == (0, 2) and not h.end['violations'] and not j.end['violations'], 'picker: both games agree on who plays whom: %s %s' % (a, b))
+            spots = [re.search(r'ENEMY created (\S+ \S+ \S+),', g.text) for g in (h, j)]
+            dealt = [int(m[1]) if (m := re.search(r'FIGHT created=1 killed=1 .*local=(\d+)', g.text)) else -1 for g in (h, j)]
+            check(spots[0] and spots[1] and spots[0][1] == spots[1][1], 'the enemy stands at the same place in both games')
+            foes = [[[float(v) for v in l.split()[1:]] for l in g.text.splitlines() if l.startswith('FOE ')] for g in (h, j)]; pairs = []
+            for r in foes[0]:
+                q = min(foes[1], key=lambda x: abs(x[0] - r[0]))
+                if abs(q[0] - r[0]) < 80 and r[0] - foes[0][0][0] > 2500: pairs.append((math.hypot(r[1] - q[1], r[2] - q[2]), r[3] == q[3]))
+            gap = sorted(p[0] for p in pairs); near, most, same = gap[len(gap) // 2], gap[-1], sum(p[1] for p in pairs) / len(pairs)
+            check(len(pairs) > 40 and near < 1.2 and most < 4 and same > .75, 'both copies of the enemy stay together: %.2f units apart in the middle, %.2f at most, same target %d%% of the time' % (near, most, same * 100))
+            check(min(dealt) > 200 and max(dealt) < 800 and 1000 <= sum(dealt) < 1100, 'both players shared the damage: %d and %d of 1000' % tuple(dealt))
+            return
         x(B, 'key', OPEN); time.sleep(.6); shot(B, 'panel-linked'); x(B, 'key', OPEN); time.sleep(.6)
         check(j.sofar().count('LOBBY open') == 2, OPEN + ' opens and closes the lobby')
         click(A, 200, 218); time.sleep(.5); shot(A, 'lobby-leave'); check('Disconnected' not in open(h.dir + '/LucisTogether.log').read(), 'leaving asks for a second press')
@@ -306,6 +358,7 @@ def lobby(new=()): # new: mod 2.0, and the characters are picked by clicking
         saved = open(h.dir + '/LucisTogether.ini', 'rb').read(); check(b'Name=Nyx' in saved.replace(b'\0', b''), 'name is remembered')
         h.done(); j.done(); lh, lj = h.log, j.log
         check('Disconnected' in lh and 'Movement' not in lh and h.end['commands'] > 20 and j.end['commands'] > 20 and 'Peer live' in lj, 'linked through the lobby, then disconnected cleanly')
+        check('Friend left' in lj and 'Peer quiet' not in lj and 'Status: 18' in lj, 'the joiner reads that the friend left, not that contact was lost')
         check(code not in lh + lj and code.split('-')[2] not in lh + lj, 'invite never logged')
         check(not h.end['violations'] and not j.end['violations'], 'lobby games: no write outside the inbox and the session flag')
         flags = [re.findall(r'COOP%d (\d)' % i, g.text) for g in (h, j) for i in (0, 1)]
@@ -328,7 +381,7 @@ def menus():
         subprocess.run(['cp', '-a', os.environ['HOME'] + '/.wine', tmp + '/wine75'], check=True)
         time.sleep(1); screens.append(subprocess.Popen(['openbox', '--sm-disable'], env=dict(env, DISPLAY=d), stderr=subprocess.DEVNULL))
         g = Game('menus', 'Menus=1', '--seconds', 40, '--window', 720, '--walk', 0, '--menus', 18, '--steal', 31, display=d)
-        time.sleep(6); x('mousemove', 60, 650, 'click', 1); check(until('LOBBY open'), 'menus: lobby opens'); x('key', OPEN); check(until('LOBBY closed'), 'menus: lobby closed')
+        time.sleep(6); x('mousemove', 60, 650, 'click', 1); check(until('BAR shown'), 'menus: the hint shows'); x('key', '--delay', 150, OPEN, 'Down'); check(until('LOBBY open', 1, 5) and 'GAMEKEY 40' not in g.sofar(), 'menus: a key right after ' + OPEN + ' goes to the lobby'); time.sleep(.5); x('key', OPEN); check(until('LOBBY closed'), 'menus: lobby closed')
         check(until('ENTRY shown'), 'menus: entry shows in the main menu'); shown = g.sofar(); check(shown.index('MENU open 1') < shown.index('ENTRY shown'), 'menus: not before the menu opens')
         subprocess.run(['import', '-display', d, '-window', 'root', out + '/entry-main.png'], check=False)
         check(until('ENTRY hidden', 1, 6) and until('ENTRY shown', 2, 6), 'menus: hidden on a sub page, back on the first page'); check(until('ENTRY hidden', 2, 6), 'menus: hidden when the menu closes')
@@ -343,7 +396,7 @@ def menus():
         for s in screens: s.terminate()
         shutil.rmtree(tmp + '/wine75', ignore_errors=True)
 
-MOD2 = ('--mod2', 1)
+MOD2 = ('--mod2', 1, '--hits', 4, '--drift', 1)
 parts = {'unit': unit, 'ground': ground, 'singles': singles, 'short': short, 'linked': linked, 'lobby': lobby, 'picker': lambda: lobby(MOD2), 'menus': menus, **LINKED}
 if sys.argv[1:]: # only these parts
     if 'WINEPREFIX' in os.environ: loopback()

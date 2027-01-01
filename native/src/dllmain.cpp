@@ -67,7 +67,7 @@ DWORD WINAPI work(void*) {
     besidePath(L"LucisTogether.log", path); besidePath(L"LucisTogether-previous.log", old);
     MoveFileExW(path, old, MOVEFILE_REPLACE_EXISTING);
     logFile = _wfopen(path, L"w");
-    log("Lucis Together native 2.0-alpha6, protocol LT19, mode %s", mode);
+    log("Lucis Together native 2.0-alpha9, protocol LT19, mode %s", mode);
     const char* problem = "";
     char who[16]; iniText(ini, L"Character", who, sizeof who);
     for (int c = 0; c < 4; c++) if (!_stricmp(who, Roster::name(c))) prefer = c;
@@ -96,10 +96,11 @@ DWORD WINAPI work(void*) {
     if (!_stricmp(mode, "all")) { bridge.startAll(); bridge.run(); return 0; }
     if (!_stricmp(mode, "short")) { bridge.startShort(); bridge.run(); return 0; }
     if (!_stricmp(mode, "ground")) { besidePath(L"LucisTogether-points.txt", path); if (!GroundTest::load(path)) { log("STOP: LucisTogether-points.txt is missing or has no points"); return 0; } }
-    const struct { const char* name; Mode mode; } alone[] = {{"probe", Mode::Probe}, {"demo", Mode::Demo}, {"moves", Mode::Moves}, {"roam", Mode::Roam}, {"swap", Mode::Swap}, {"smooth", Mode::Smooth}, {"leave", Mode::Leave}, {"ground", Mode::Ground}};
+    bridge.prefer = prefer; bridge.fightDelay = int(GetPrivateProfileIntW(L"LucisTogether", L"FightDelay", 0, ini));
+    const struct { const char* name; Mode mode; } alone[] = {{"probe", Mode::Probe}, {"demo", Mode::Demo}, {"moves", Mode::Moves}, {"roam", Mode::Roam}, {"swap", Mode::Swap}, {"fight", Mode::Fight}, {"smooth", Mode::Smooth}, {"leave", Mode::Leave}, {"ground", Mode::Ground}};
     for (const auto& a : alone) if (!_stricmp(mode, a.name)) { bridge.start(a.mode, nullptr, trace); bridge.run(); return 0; }
     const bool join = !_stricmp(mode, "join");
-    if (!join && _stricmp(mode, "host")) { log("STOP: Mode must be lobby, probe, demo, moves, roam, ground, swap, leave, smooth, all, short, host, join or off"); return 0; }
+    if (!join && _stricmp(mode, "host")) { log("STOP: Mode must be lobby, probe, demo, moves, roam, ground, swap, fight, leave, smooth, all, short, host, join or off"); return 0; }
     uint32_t ip = 0; uint8_t key[16];
     if (!decodeInvite(invite, ip, key)) {
         in_addr a{};
@@ -136,6 +137,7 @@ extern "C" HRESULT WINAPI DirectInput8Create(HINSTANCE instance, DWORD version, 
     return realCreate ? realCreate(instance, version, id, out, outer) : E_FAIL;
 }
 
+void lt::pressFight() { if (session) bridge.fightPressed(); }
 // Both run on the lobby's thread.
 bool lt::beginSession(bool join, const char* invite, const char* name, char* error, int size) {
     uint32_t ip; uint8_t key[16];
@@ -158,7 +160,7 @@ void lt::endSession() {
     bridge.stop(); lt::roster.end();
     WaitForSingleObject(session, INFINITE);                     // every bridge loop checks stop within a scan
     CloseHandle(session); session = nullptr;
-    link_.close(); log("Disconnected");
+    link_.bye(); link_.close(); log("Disconnected");
 }
 
 BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {

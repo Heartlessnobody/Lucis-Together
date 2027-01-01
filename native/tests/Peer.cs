@@ -30,6 +30,7 @@ static class Peer {
         var part=invite.Trim().Split('-');
         using(var link=new PartyLink(join,part[1],part[2])){
             var t=Stopwatch.StartNew();long linked=-1;float[] home=null;string step="";
+            float ground=0,top=0,lastX=0,lastZ=0;int seen=0,rises=0; // jumps of the player in the game
             var own=new Pose();
             while(t.ElapsedMilliseconds<300000 && (linked<0 || t.ElapsedMilliseconds-linked<48000)){
                 // Start two units beside wherever the other player stands.
@@ -46,6 +47,14 @@ static class Peer {
                     else now="stand";
                     if(now!=step){step=now;Console.WriteLine(DateTime.Now.ToString("HH:mm:ss.fff")+" "+now);}
                     own.a=new float[]{home[0]+x,home[1]+y,home[2],0,yaw,0};
+                }
+                if(link.connected && link.count!=seen){
+                    var o=link.other.a;bool still=seen>0 && Math.Abs(o[0]-lastX)+Math.Abs(o[2]-lastZ)<0.1;seen=link.count;lastX=o[0];lastZ=o[2];
+                    if(still && o[1]-ground>0.1){rises++;top=Math.Max(top,o[1]-ground);}
+                    else {
+                        if(still && rises>0)Console.WriteLine(DateTime.Now.ToString("HH:mm:ss.fff")+" SEEN the player rise "+top.ToString("F2")+" units and land, "+rises+" updates in the air");
+                        ground=o[1];top=0;rises=0;
+                    }
                 }
                 own.ms=t.ElapsedMilliseconds;link.Exchange(own);Thread.Sleep(100);
             }

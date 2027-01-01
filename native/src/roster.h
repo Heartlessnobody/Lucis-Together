@@ -36,7 +36,7 @@ private:
     }
     mutable SRWLOCK lock_ = SRWLOCK_INIT;
     struct Guard { SRWLOCK* l; explicit Guard(SRWLOCK& x) : l(&x) { AcquireSRWLockExclusive(l); } ~Guard() { ReleaseSRWLockExclusive(l); } };
-    bool active_{}, modded_{}, host_{}, battle_{}, heard_{}, linked_{};
+    bool active_{}, modded_{}, host_{}, battle_{}, heard_{}, linked_{}, met_{}; // met_: linked at least once this session
     int me_ = Unknown, want_ = Unknown, previous_ = Unknown, lane_ = Unknown, prefer_ = Unknown;
     unsigned party_{};
     int friend_ = Unknown, friendWant_ = Unknown;
@@ -79,7 +79,7 @@ private:
 public:
     void begin(bool host, int prefer = Unknown) {
         Guard g(lock_);
-        active_ = true; host_ = host; prefer_ = prefer; modded_ = battle_ = heard_ = linked_ = moved_ = events_ = parties_ = lacking_ = false; got_ = via_ = Unknown; again_ = 0; age_ = undone_ = 0; way_ = Direct; only_ = -1; calm_ = true; calmAt_ = 0;
+        active_ = true; host_ = host; prefer_ = prefer; modded_ = battle_ = heard_ = linked_ = met_ = moved_ = events_ = parties_ = lacking_ = false; got_ = via_ = Unknown; again_ = 0; age_ = undone_ = 0; way_ = Direct; only_ = -1; calm_ = true; calmAt_ = 0;
         me_ = want_ = previous_ = lane_ = friend_ = friendWant_ = Unknown; party_ = 0;
         linkedAt_ = asked_ = laneAt_ = rest_ = noteAt_ = 0; tries_ = 0; note_[0] = 0;
     }
@@ -106,7 +106,9 @@ public:
             if (me == want_) { via_ = Unknown; moved_ = false; }
             asked_ = 0; age_ = 0; return changed;
         }
-        if (before >= 0 && events_ && way_ != Direct) { calmAt_ = now + 2000; calm_ = false; } // the old character is still becoming a companion
+        // The old character is still becoming a companion. The party change is over by now. Left alone
+        // after it, the game's AI walks the friend's character away.
+        if (before >= 0 && events_ && way_ != Direct) { calmAt_ = now + (way_ == Party && moved_ ? 300 : 2000); calm_ = false; }
         if (before < 0) {                                  // first report of this session
             if (want_ < 0) aim(me);
             if (prefer_ >= 0 && in(prefer_)) aim(prefer_);
@@ -128,7 +130,7 @@ public:
     bool peer(bool linked, bool heard, int plays, int wants, int64_t now) {
         Guard g(lock_);
         if (linked && !linked_) linkedAt_ = now;
-        linked_ = linked;
+        linked_ = linked; met_ |= linked;
         const int before = stand();
         if (heard && plays >= 0) { heard_ = true; friend_ = plays; friendWant_ = wants >= 0 ? wants : plays; }
         settle(now);
@@ -185,7 +187,8 @@ public:
     int want() const { Guard g(lock_); return want_; }
     int lane() const { Guard g(lock_); return lane_; }
     int standIn() const { Guard g(lock_); return stand(); }
-    int theirs(int64_t now) const { Guard g(lock_); return !linked_ ? int(Unknown) : heard_ ? friend_ : silent(now) ? assumed() : int(Unknown); }
+    // Who the friend plays, for the menu. Kept while the signal is gone, because they still play him.
+    int theirs() const { Guard g(lock_); return !active_ || !met_ ? int(Unknown) : stand(); }
     // Why the companion waits, or the latest news, for the status panel.
     bool explain(char* out, int size, int64_t now) const {
         Guard g(lock_);
@@ -206,5 +209,5 @@ inline int character(int c) { return c == 2 ? 3 : c == 3 ? 2 : c; }
 inline bool canPick(int c, char* why, int size) { return roster.can(character(c), why, size, int64_t(GetTickCount64())); }
 inline void pickCharacter(int c) { roster.pick(character(c), int64_t(GetTickCount64())); }
 inline int myCharacter() { return character(roster.me()); }
-inline int friendCharacter() { return character(roster.theirs(int64_t(GetTickCount64()))); }
+inline int friendCharacter() { return character(roster.theirs()); }
 } // namespace lt

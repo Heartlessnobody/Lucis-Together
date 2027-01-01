@@ -18,11 +18,12 @@ namespace lt {
 // Supplied by dllmain.cpp.
 bool beginSession(bool join, const char* invite, const char* name, char* error, int size);
 void endSession();
+void pressFight();   // starts the shared fight with the friend, or calls it off
 
 class Lobby {
     // Positions are those of FFXV's menus on a 1280x720 screen. Everything scales with the game's height.
     static constexpr float RowX = 64, RowY = 142, RowW = 402, RowH = 27.5f, RowStep = 31.3f, PlateY = 540;
-    enum { InviteId = 10, NameId = 12, Tick = 1, PadTick = 2, Hotkey = 1, Tray = WM_APP + 1, Draw = WM_APP + 2, MenuOpen = 20, MenuEnd = 21 };
+    enum { InviteId = 10, NameId = 12, Tick = 1, PadTick = 2, Hotkey = 1, FightKey = 2, Tray = WM_APP + 1, Draw = WM_APP + 2, MenuOpen = 20, MenuEnd = 21 };
     enum Target { None = -1, HostB, JoinB, InviteE, NameE, NetB, BackB, CopyB, EndB, Pick0, Pick3 = Pick0 + 3, NetPrev, NetNext, Yes, No, Count };
     struct Address { std::string ip; std::wstring name; };
     HINSTANCE module_{}; HWND window_{}, panel_{}, entry_{}, invite_{}, name_{}, game_{};
@@ -30,7 +31,7 @@ class Lobby {
     std::vector<Address> addresses_; int address_{};
     const wchar_t* ini_ = L""; std::string saved_;
     char blocked_[128]{}, box_[160]{}; bool asking_{};         // box_: text of the open dialog. asking_: it offers to leave
-    View view_{}; int64_t since_{}, unsteady_{}, copiedAt_ = -9999, startedAt_{};
+    View view_{}; int64_t since_{}, unsteady_{}, copiedAt_ = -9999, startedAt_{}, openedAt_{}, hintAt_{}; int taken_{};
     std::string drawn_, shown_, lined_;                                // what the panel and the menu last showed
     float scale_ = 1, wide_ = 1280; bool open_{}, started_{}, join_{}, gladio_{}, hotkey_{}, loopback_{}, seen_{}, dirty_{};
     int focus_ = HostB; NOTIFYICONDATAW tray_{}; UINT taskbar_{};
@@ -122,7 +123,7 @@ class Lobby {
         const int mine = myCharacter(); char role[48]; snprintf(role, sizeof role, "Playing as %s", mine >= 0 ? characterName(mine) : "one of the party");
         const struct { const char* text; bool done, wrong; } steps[] = {
             {"Save loaded with the mod", script, s == State::NoScript}, {role, script && mine >= 0 && s != State::Switching && s != State::EndBattle, false},
-            {"Friend connected", view_.live, s == State::Lost}, {"Moving together", s == State::Linked || s == State::CatchingUp, false}};
+            {"Friend connected", view_.live, s == State::Lost || s == State::Left}, {"Moving together", s == State::Linked || s == State::CatchingUp, false}};
         ui_.panel(RowX, y, RowW, 134, "Connection"); bool current = true; y += 46;
         for (const auto& p : steps) {
             const ui::ARGB c = p.done ? ui::Teal : p.wrong ? ui::Red : current ? ui::Amber : ui::Off;
@@ -176,6 +177,7 @@ class Lobby {
         }
         float x = wide_ - 64; const bool p = pad_.present(); ui_.keycap(x, 690, p ? "B" : menuKeyName(), writing() ? "Done" : "Close", p); ui_.keycap(x, 690, p ? "A" : "Enter", "Select", p);
         if (focus_ == NetB && !dialog()) ui_.keycap(x, 690, "< >", "Change", false);
+        if (started_ && view_.live && menuKey != 9 && !dialog()) ui_.keycap(x, 690, "F9", "Shared fight, once this menu is closed", false);
         if (dialog()) paintDialog();
     }
     void draw() {
@@ -204,6 +206,17 @@ class Lobby {
             ui_.text(who, x + 9, y + 10, 100, ui::Menu, 13, ui::White); ui_.text(view_.live && view_.placed ? away : "--", x + 90, y + 10, bar - 98, ui::Menu, 14, ui::White, ui::Right);
             ui_.fill(ui_.box(x + 9, y + 19, bar - 17, 2.6f), 0xA0101830); ui_.fill(ui_.box(x + 9, y + 19, (bar - 17) * float(n) / 4, 2.6f), n > 2 ? ui::White : n ? ui::Amber : ui::Red);
             ui_.dial(x - 19, y + 12.5f, 14, view_.live && view_.placed, view_.bearing, view_.metres, c == ui::White ? ui::Teal : c);
+        })) drawn_ = key;
+    }
+
+    // After the start: which key opens the menu.
+    void paintHint() {
+        RECT r; POINT o{0, 0}; if (!GetClientRect(game_, &r) || r.bottom < 1) return;
+        ClientToScreen(game_, &o); const float s = float(r.bottom) / 720, W = 260, H = 34;
+        char key[120]; snprintf(key, sizeof key, "hint|%ld,%ld,%ld,%ld", o.x, o.y, r.right, r.bottom);
+        if (drawn_ == key) return;
+        if (strip_.show(panel_, {o.x + r.right - int((W + 20) * s), o.y + int(24 * s)}, int(W * s), int(H * s), [&](Gdiplus::Graphics& g) {
+            ui_.begin(g, s); ui_.shade(ui_.box(0, 4, W, 26), 0x00202E5C, 0xD0202E5C, true); float x = W - 8; ui_.keycap(x, 17, menuKeyName(), "Play together", false);
         })) drawn_ = key;
     }
 
@@ -380,15 +393,27 @@ class Lobby {
         if (open) {
             if (!started_) listAdapters();
             box_[0] = 0; asking_ = false; focus_ = started_ ? (join_ || view_.live ? int(BackB) : int(CopyB)) : usable(HostB) ? int(HostB) : int(JoinB); if (blocked_[0]) focus_ = BackB;
-            shown_.clear(); draw(); SetWindowPos(window_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW); ClipCursor(nullptr);
+            hintAt_ = 0; taken_ = 0; openedAt_ = now(); SetWindowPos(window_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW); ClipCursor(nullptr);
             // Allowed only while this process owns the foreground, which the key, the controller and the tray all ensure.
             SetForegroundWindow(window_); SetFocus(window_); SetTimer(window_, PadTick, 33, nullptr);
+            const int64_t had = now(); shown_.clear(); draw(); // after taking the keyboard: keys pressed meanwhile wait here instead of reaching the game
+            log("Menu open: keyboard after %d ms, drawn after %d ms", int(had - openedAt_), int(now() - openedAt_));
         } else { KillTimer(window_, PadTick); ShowWindow(window_, SW_HIDE); page_.free(); if (game_) SetForegroundWindow(game_); }
+    }
+    // A click on the game's title bar, a switch back from another app or the game itself gives the game the keyboard. Take it back.
+    void hold() {
+        if (!open_ || !game_ || IsIconic(game_) || GetForegroundWindow() != game_ || GetAsyncKeyState(VK_LBUTTON) & 0x8000) return;
+        SetForegroundWindow(window_); SetFocus(window_);
+        if (++taken_ <= 3) log("Menu took the keyboard back after %d ms", int(now() - openedAt_));
     }
     void follow() { // take over the bridge's news
         View v = status.get(); if (!started_) return;
-        // The script renews itself every half minute, which looks like a short pause.
-        if (v.state == State::Checking && view_.state == State::Linked) { if (!unsteady_) unsteady_ = now(); if (now() - unsteady_ < 1000) v.state = State::Linked; }
+        // The script renews itself every half minute, which looks like a short pause. And a friend who
+        // sprints gets a few units ahead for up to 2 s, because the companion starts to run a little later.
+        if ((v.state == State::Checking || v.state == State::CatchingUp) && view_.state == State::Linked) {
+            if (!unsteady_) unsteady_ = now();
+            if (now() - unsteady_ < (v.state == State::Checking ? 1000 : 2500)) v.state = State::Linked;
+        }
         else unsteady_ = 0;
         if (v.state != view_.state) { since_ = now(); log("Status: %d", int(v.state)); }
         if (v.live && !view_.live && focus_ == CopyB) focus_ = BackB; // the invite has done its job
@@ -410,21 +435,20 @@ class Lobby {
         key(focused);
         if (status.get().gladio && !gladio_) { gladio_ = true; redraw(); } // the script cannot switch back until a restart
         follow();
-        if (!seen_ && focused) { seen_ = true; show(true); }     // first launch: offer the choice once
+        if (!seen_ && focused) { seen_ = true; if (blocked_[0]) show(true); else hintAt_ = now(); } // the title screen needs the keyboard itself, so only name the key
         if (focused && !open_) controller();                     // while open, its own timer reads faster
-        const bool lobby = open_ && focused && !minimized, clear = !open_ && focused && !minimized, panel = started_ && clear && !menus.open() && !(view_.state == State::Stopped && view_.live && waited() < 60), entry = clear && menus.top() && !blocked_[0];
-        // A click on the game's title bar or a switch back from another app gives the game the keyboard. Take it back.
-        if (lobby && front == game_ && !(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) { SetForegroundWindow(window_); SetFocus(window_); }
+        const bool lobby = open_ && focused && !minimized, clear = !open_ && focused && !minimized, panel = started_ && clear && !menus.open() && !(view_.state == State::Stopped && view_.live && waited() < 60), entry = clear && menus.top() && !blocked_[0], hint = !started_ && clear && !entry && hintAt_ && now() - hintAt_ < 45000;
         if (lobby) redraw();
         if (lobby != (IsWindowVisible(window_) != 0)) ShowWindow(window_, lobby ? SW_SHOWNOACTIVATE : SW_HIDE);
-        if (panel) { paintPanel(); SetWindowPos(panel_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE); }
-        if (panel != (IsWindowVisible(panel_) != 0)) ShowWindow(panel_, panel ? SW_SHOWNOACTIVATE : SW_HIDE);
+        if (panel || hint) { if (hint) paintHint(); else paintPanel(); SetWindowPos(panel_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE); }
+        if ((panel || hint) != (IsWindowVisible(panel_) != 0)) ShowWindow(panel_, panel || hint ? SW_SHOWNOACTIVATE : SW_HIDE);
         if (entry) { paintEntry(menus.top()); SetWindowPos(entry_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE); }
         if (entry != (IsWindowVisible(entry_) != 0)) ShowWindow(entry_, entry ? SW_SHOWNOACTIVATE : SW_HIDE);
     }
-    void key(bool on) { // the key belongs to us only while the game is in front
+    void key(bool on) { // these keys belong to us only while the game is in front
         if (on == hotkey_) return;
-        if (on) hotkey_ = RegisterHotKey(window_, Hotkey, MOD_NOREPEAT, UINT(VK_F1 + menuKey - 1)) != 0; else { UnregisterHotKey(window_, Hotkey); hotkey_ = false; }
+        if (on) { hotkey_ = RegisterHotKey(window_, Hotkey, MOD_NOREPEAT, UINT(VK_F1 + menuKey - 1)) != 0; if (hotkey_ && menuKey != 9) RegisterHotKey(window_, FightKey, MOD_NOREPEAT, VK_F9); }
+        else { UnregisterHotKey(window_, Hotkey); UnregisterHotKey(window_, FightKey); hotkey_ = false; }
     }
     void addTray() {
         tray_ = {}; tray_.cbSize = sizeof tray_; tray_.hWnd = window_; tray_.uID = 1; tray_.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
@@ -445,8 +469,8 @@ class Lobby {
         if (m == taskbar_ && taskbar_ && game_) { addTray(); return 0; }
         switch (m) {
         case Draw: draw(); return 0;
-        case WM_TIMER: if (a == PadTick) { if (hotkey_) controller(); } else tick(); return 0; // hotkey_: the game or this menu is in front
-        case WM_HOTKEY: show(!open_); return 0;
+        case WM_TIMER: if (a == PadTick) { hold(); if (hotkey_) controller(); } else tick(); return 0; // hotkey_: the game or this menu is in front
+        case WM_HOTKEY: if (a == Hotkey) show(!open_); else if (started_ && !open_) pressFight(); return 0;
         case WM_MOUSEMOVE: { const int h = hit(GET_X_LPARAM(b), GET_Y_LPARAM(b)); if (h != None && h != focus_ && !writing()) { focus_ = h; redraw(); } return 0; }
         case WM_LBUTTONDOWN: SetFocus(window_); redraw(); return 0;
         case WM_LBUTTONUP: press(hit(GET_X_LPARAM(b), GET_Y_LPARAM(b))); return 0;

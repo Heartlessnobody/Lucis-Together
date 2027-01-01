@@ -197,7 +197,7 @@ sealed class PartyLink : IDisposable {
     public enum State{Following,CatchingUp,Apart,Blocked}
     public State follow=State.Following;
     public bool canPlace;          // the installed script has the place command
-    public float reach=1000;       // how far from the player the companion may go
+    public float reach=1900;       // tested to 1980: how far from the player the companion may go
     float limit=1e9f;              // where the ground ran out. Forgotten after two minutes
     long limitAt;
     long checkAt=-1, nearAt=-1, placedAt=-1, retryAt=-1, strayAt=-1;

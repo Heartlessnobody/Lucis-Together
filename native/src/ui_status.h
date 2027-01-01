@@ -10,12 +10,13 @@
 namespace lt {
 inline volatile bool stickHeld, heldKey; // the left stick is pushed; HeldKey=1 in the settings
 enum class State { Off, Searching, NoScript, Stopped, EndBattle, Switching, Waiting, Lost, Checking,
-                   Apart, CatchingUp, Blocked, MyBattle, FriendBattle, FriendAway, Holding, Linked, Count };
+                   Apart, CatchingUp, Blocked, MyBattle, FriendBattle, FriendAway, Holding, Linked, Fight, Left, Count };
 enum class Tone { Calm, Good, Busy, Problem };
 
 struct View {
     State state = State::Off;
     bool join = false, gladio = false; // gladio: the script has made the switch and cannot go back until a restart
+    bool fighting = false;             // the shared enemy stands in both games. note has the score
     bool live = false;                 // packets are arriving, so the numbers below are fresh
     bool placed = true;                // the friend has sent a real position
     float metres = 0, climb = 0;       // ground distance and height to the friend. One game unit is one metre: gravity is 9.8
@@ -52,7 +53,7 @@ inline void distanceText(const View& v, char* out, size_t size) {
 
 inline Tone tone(State s) {
     switch (s) {
-    case State::Linked: return Tone::Good;
+    case State::Linked: case State::Fight: return Tone::Good;
     case State::NoScript: case State::Lost: return Tone::Problem;
     case State::Holding: case State::Blocked: case State::Searching: case State::Stopped: case State::Switching: case State::EndBattle: return Tone::Busy;
     default: return Tone::Calm;
@@ -69,6 +70,7 @@ inline void headline(const View& v, char* out, size_t size) {
     case State::Switching: snprintf(out, size, v.note[0] ? "Changing character" : "Becoming Gladiolus"); break;
     case State::Waiting: snprintf(out, size, v.join ? "Contacting the host" : "Waiting for your friend"); break;
     case State::Lost: snprintf(out, size, "Lost contact with %s", v.friendName[0] ? who : "your friend"); break;
+    case State::Left: snprintf(out, size, "%s left", who); break;
     case State::Checking: snprintf(out, size, "%s is here", who); break;
     case State::Apart: snprintf(out, size, "Exploring apart"); break;
     case State::CatchingUp: snprintf(out, size, "Catching up with %s", v.friendName[0] ? who : "your friend"); break;
@@ -78,6 +80,7 @@ inline void headline(const View& v, char* out, size_t size) {
     case State::FriendAway: snprintf(out, size, "%s is in a menu", who); break;
     case State::Holding: snprintf(out, size, "Weak connection"); break;
     case State::Linked: snprintf(out, size, "Together with %s", v.friendName[0] ? who : "your friend"); break;
+    case State::Fight: snprintf(out, size, v.fighting ? "Fighting together" : "Shared fight"); break;
     default: snprintf(out, size, "Play together");
     }
 }
@@ -97,6 +100,7 @@ inline const char* advice(const View& v, int waited) {
         return waited < 60 ? "Send them the invite. They copy it and choose Join." :
             "Still nobody. Allow FFXV in Windows Firewall and check that you share a network.";
     case State::Lost: return waited < 20 ? "Trying again by itself. You can keep playing." : "Still trying. Check that your friend's game and network are running.";
+    case State::Left: return v.join ? "To play again, leave this session and join with a new invite." : "They can join again with the same invite.";
     case State::Checking: return "Lining up your characters.";
     case State::Apart: return v.metres > 3000 ? "Very far apart. Check that you both loaded a save in the same place." : "Your companion rejoins your friend when you meet.";
     case State::CatchingUp: return "Your companion is on the way to your friend.";
@@ -104,6 +108,7 @@ inline const char* advice(const View& v, int waited) {
     case State::MyBattle: case State::FriendBattle: return "Moving together continues after the fight.";
     case State::FriendAway: return "Or their game is loading. You stay connected.";
     case State::Holding: return "Your companion waits until the connection is steady.";
+    case State::Fight: return "You share one enemy. Hits from both of you count.";
     case State::Linked: return "You see each other move. Have fun out there.";
     default: return "One of you hosts and the other joins with an invite.";
     }
