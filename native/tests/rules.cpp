@@ -1,5 +1,6 @@
 // Unit checks, plus a movement trace that is compared with src/PartyLink.cs.
 #include "fight.h"
+#include "clock.h"
 #include "memory.h"
 #include "roster.h"
 #include "ui_pad.h"
@@ -257,6 +258,34 @@ static int names() {
     CHECK(guest.other.character == 0 && guest.other.wants == 2 && host.other.character == 1 && host.other.wants == 255);
     host.close(); guest.close(); thief.close(); return 0;
 }
+// A guest's clock against a host's, with late messages, stops of either game and jumps by the host.
+static int clocks() {
+    int seed = 5; const auto dice = [&](int n) { seed = int((uint32_t(seed) * 1103515245u + 12345u) & 0x7fffffff); return (seed >> 8) % n; };
+    CHECK(Clock::ahead(1, 23) == 2 && Clock::ahead(23, 1) == -2 && Clock::ahead(5, 5) == 0);
+    for (int game = 0; game < 500; game++) {
+        Clock k; ClockOrder o; double host = 3 + dice(2400) / 2400., mine = 3 + dice(2400) / 2400., speed = 32; int64_t now = 1000000; int sets = 0, late = 0, hold = 0;
+        ClockMsg old[4]{}; for (auto& m : old) m = {float((host - std::floor(host)) * 24), 3};
+        const int lag = dice(4);
+        for (int i = 0; i < 1500; i++) {
+            now += 100; if (hold) hold--; else host += 3.2 / 86400;
+            if (i == 500 && game % 3 == 0) hold = 100;                 // the host loads for 10 s
+            if (i == 700 && game % 3 == 1) host = std::floor(host) + 1.25; // the host camps
+            mine += speed * .1 / 86400;
+            old[i % 4] = {float((host - std::floor(host)) * 24), float(std::floor(host))};
+            const ClockView v{float((mine - std::floor(mine)) * 24), float(std::floor(mine))}; const double was = mine;
+            if (!k.tick(v, &old[(i + 4 - lag) % 4], now, o)) continue;
+            CHECK(o.number >= 1 && o.number <= 4 && (o.number > 2 || (o.value >= 0 && o.value < 1)));
+            if (o.number < 3) { mine = std::floor(mine) + o.value; if (o.number == 2 && was > mine) mine += 1; sets++; late = i; CHECK(o.number == 1 || mine > was); }
+            else speed = o.number == 3 ? o.value : 32;
+        }
+        double d = mine - host; d -= std::round(d);
+        CHECK(std::fabs(d) * 86400 < 90 && sets <= 1 + (game % 3 == 1) && late < 710 && !k.changed() && speed == 32);
+        k.tick({5, 3}, &old[0], now, o); int frees = 0; bool ends = false;  // then the link is lost
+        for (int i = 0; i < 100; i++) { now += 100; if (k.tick({5, 3}, nullptr, now, o)) { CHECK(o.number == 4); frees++; } ends = !k.changed(); }
+        CHECK(ends && frees <= 3);
+    }
+    return 0;
+}
 int main(int c, char** v) {
     if (c > 1) return trace(!strcmp(v[1], "place"));
     AddVectoredExceptionHandler(1, onFault);
@@ -280,7 +309,7 @@ int main(int c, char** v) {
     CHECK(!decodeInvite("LT8-10.0.0.1-AAAAAAAAAAAAAAAAAAAAAA==", ip, back));
     CHECK(!decodeInvite("LT9-10.0.0.1-AAAA", ip, back));
     CHECK(wrap(181) == -179 && wrap(-181) == 179);
-    if (fights() || rosterRules() || placedAfterChange() || words() || names()) return 1;
-    puts("PASS character rules, 3000 random sessions settle, atomic inbox write, fault recovery, invites, wording, names, controller, 400 shared fights with loss, delay and healing");
+    if (clocks() || fights() || rosterRules() || placedAfterChange() || words() || names()) return 1;
+    puts("PASS clock rules, character rules, 3000 random sessions settle, atomic inbox write, fault recovery, invites, wording, names, controller, 400 shared fights with loss, delay and healing");
     return 0;
 }

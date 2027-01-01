@@ -10,7 +10,7 @@ Last updated January 1, 2027, after the test of alpha 9 on two real PCs. More wi
 
 ## Next
 
-**Time of day sync.** Work on it has started. See [The world](#the-world).
+**Time of day sync.** It works on two real PCs and comes with the version after alpha 9. See [The world](#the-world).
 
 ## Fix in what already works
 
@@ -44,8 +44,8 @@ Last updated January 1, 2027, after the test of alpha 9 on two real PCs. More wi
 
 ## The world
 
-- [~] **Time of day.** Both PCs follow the host's clock. Each game runs its own now, and the main menu and tips stop it. From the same save, loaded about 10 minutes apart, one game read 23:00 and the other 19:00, so the two players met different enemies. *Found in testing*
-- [ ] **Weather.** *Suggested*
+- [~] **Time of day.** The friend's clock is set to the host's when they link, then corrected when it drifts, for example after loading or a rest. Works on two real PCs, and comes with the version after alpha 9. A rest or a loading screen on the host is not tried there yet. Without it each game runs its own clock, and the main menu and tips stop it. From the same save, loaded about 10 minutes apart, one game read 23:00 and the other 19:00, so the two players met different enemies. *Found in testing*
+- [ ] **Weather.** The game's scripts can read the weather and override it. Whether it follows the clock is not known yet. *Suggested*
 - [ ] **Resting.** Camps and hotels move time forward and give out experience, so both players need to rest together. *Suggested*
 - [x] **Party members nobody plays.** Each game ran them by itself, so they stood in different places on each PC, and a character jumped on the other screen when a player switched to them. From alpha 9 on, the host's game decides where they stand outside battle. Passed on two real PCs. While the host runs they can trail by 2 to 3 units. *Found in testing*
 - [ ] **People, traffic and animals.** *Suggested*

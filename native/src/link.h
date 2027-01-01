@@ -290,6 +290,8 @@ struct FightMsg {
     uint8_t target;                    // the party member it goes for, 1 to 4, or 0
 };
 
+// The host's clock, see clock.h. Only the host sends it, in a signed message of its own.
+struct ClockMsg { float hour, day; };
 // Where the host's four party members stand, by the game's player numbers. The guest's game
 // keeps the ones nobody plays at the same places. Players without this reject and ignore it.
 struct GroupMsg { int32_t seq; int64_t ms; uint8_t here; bool battle; float at[4][4]; }; // here: one bit for each who is present. at: x, y, z, facing
@@ -311,6 +313,8 @@ class Link {
     static constexpr int Size = 114, Signed = 82;
     static constexpr uint32_t FightMagic = 0x3243544c; // LTC2
     static constexpr int FightSize = 124, FightSigned = 92;
+    static constexpr uint32_t ClockMagic = 0x3157544c; // LTW1
+    static constexpr int ClockSize = 84, ClockSigned = 52;
     static constexpr uint32_t GroupMagic = 0x3150544c; // LTP1
     static constexpr int GroupSize = 148, GroupSigned = 116;
     static constexpr u_short Port = 41771;
@@ -319,7 +323,7 @@ class Link {
     bool haveEndpoint_{}, client_{};
     BCRYPT_ALG_HANDLE alg_{};
     uint8_t key_[16]{}, nonce_[16]{}, remote_[16]{};
-    int32_t received_{}, sent_{}, infoReceived_{}, fightReceived_{}, fightSent_{}, groupReceived_{}, groupSent_{}; uint8_t said_[2]{255, 255};
+    int32_t received_{}, sent_{}, infoReceived_{}, fightReceived_{}, fightSent_{}, groupReceived_{}, groupSent_{}, clockReceived_{}, clockSent_{}; uint8_t said_[2]{255, 255};
     int64_t stamp_[16]{};
     // How many updates old an acknowledgement may be. Must stay below 16.
     static constexpr int Window = 12;
@@ -382,7 +386,7 @@ class Link {
         if (!std::memcmp(b + 30, zero, 16)) return false;
         if (std::memcmp(b + 30, remote_, 16)) {
             if (connected()) return false;
-            std::memcpy(remote_, b + 30, 16); received_ = infoReceived_ = fightReceived_ = groupReceived_ = 0; groupNew = false; friendKnown = false; other = Info{}; fight = {}; fightNew = false; peers++; motion.drop();
+            std::memcpy(remote_, b + 30, 16); received_ = infoReceived_ = fightReceived_ = groupReceived_ = clockReceived_ = 0; clockAt = 0; groupNew = false; friendKnown = false; other = Info{}; fight = {}; fightNew = false; peers++; motion.drop();
         }
         if (q.seq <= received_) return false;
         received_ = q.seq;
@@ -411,6 +415,16 @@ class Link {
         fightReceived_ = seq; fight = m; fightNew = true;
         return true;
     }
+    bool acceptClock(const uint8_t* b) {
+        uint8_t mac[32];
+        if (!sign(b, mac, ClockSigned)) return false;
+        int bad = 0; for (int i = 0; i < 32; i++) bad |= mac[i] ^ b[ClockSigned + i];
+        if (bad || b[4] || !client_ || !connected() || std::memcmp(b + 8, nonce_, 16) || std::memcmp(b + 24, remote_, 16)) return false;
+        int32_t seq; ClockMsg m; std::memcpy(&seq, b + 40, 4); std::memcpy(&m.hour, b + 44, 4); std::memcpy(&m.day, b + 48, 4);
+        if (seq <= clockReceived_ || !(m.hour >= 0 && m.hour < 24 && m.day >= 0 && m.day < 1e6f)) return false;
+        clockReceived_ = seq; clock = m; clockAt = now();
+        return true;
+    }
     bool acceptGroup(const uint8_t* b) {
         uint8_t mac[32];
         if (!sign(b, mac, GroupSigned)) return false;
@@ -424,6 +438,7 @@ class Link {
         return true;
     }
 public:
+    ClockMsg clock{}; int64_t clockAt{};       // the host's clock and when it came, 0 for never
     GroupMsg group{}; bool groupNew{};         // the host's latest party places, taken by the bridge
     FightMsg fight{}; bool fightNew{};         // the friend's latest fight state, taken by the bridge
     Motion motion;
@@ -486,6 +501,13 @@ public:
         if (client_) send(socket_, reinterpret_cast<char*>(b), FightSize, 0);   // a lost one is replaced by the next
         else sendto(socket_, reinterpret_cast<char*>(b), FightSize, 0, reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);
     }
+    void sendClock(const ClockMsg& m) {
+        if (client_ || !haveEndpoint_ || !connected()) return;
+        uint8_t b[ClockSize]{}; const int32_t seq = ++clockSent_;
+        std::memcpy(b, &ClockMagic, 4); std::memcpy(b + 8, remote_, 16); std::memcpy(b + 24, nonce_, 16);
+        std::memcpy(b + 40, &seq, 4); std::memcpy(b + 44, &m.hour, 4); std::memcpy(b + 48, &m.day, 4);
+        if (sign(b, b + ClockSigned, ClockSigned)) sendto(socket_, reinterpret_cast<char*>(b), ClockSize, 0, reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);
+    }
     void exchange(Pose own) {
         uint8_t b[256];
         own.seq = ++sent_; stamp_[sent_ % 16] = now();
@@ -515,6 +537,7 @@ public:
             if (!privateAddress(from.sin_addr.s_addr) || (!client_ && connected() && !same)) { rejected++; continue; }
             uint32_t kind = 0; if (n >= 4) std::memcpy(&kind, b, 4);
             if (n == FightSize && kind == FightMagic) { if (!same || !acceptFight(b)) rejected++; continue; }
+            if (n == ClockSize && kind == ClockMagic) { if (!same || !acceptClock(b)) rejected++; continue; }
             if (n == GroupSize && kind == GroupMagic) { if (!same || !acceptGroup(b)) rejected++; continue; }
             if (n == InfoSize) { if (!acceptInfo(b)) rejected++; continue; }
             const int32_t before = received_; uint8_t peer[16]; std::memcpy(peer, remote_, 16);

@@ -96,6 +96,30 @@ struct Fight {
     }
 };
 
+// The clock loop of src/Clock.ps1. As in the real game it only runs while the script does.
+struct Sky {
+    Side side; int phase = 0, n = 0, rest = 0; bool fresh = true, deaf = false; double day = 0, speed = 32;
+    static constexpr float Clock = 7823117, Order = 7923119, Idle = -4567123;
+    void open(int hhmm) { day = 3 + (hhmm / 100 + hhmm % 100 / 60.) / 24; side.create(0, false, 2); }
+    void tick() {
+        day += speed * .1 / 86400;
+        const Vec in = side.get(1);
+        if (!fresh && in.w != Order + (phase ^ 1)) violation("clock tag", in);
+        if (!fresh && in.y != Idle) {
+            const int what = int(in.y); const double whole = floor(day), now = day - whole;
+            if (what < 1 || what > 4 || in.y != float(what) || (what < 3 && !(in.x >= 0 && in.x < 1))) violation("clock order", in);
+            if (what < 3 && !deaf) day = whole + in.x + (what == 2 && now > in.x);
+            if (what == 3) speed = in.x;
+            if (what == 4) speed = 32;
+            printf("CLOCKORDER %d %.5f\n", what, in.x);
+        }
+        if (rest && n == rest * 10) { day = ceil(day) + .25; puts("RESTED"); } // the player camps until 6:00
+        side.put(0, {float((day - floor(day)) * 24), float(floor(day)), 0, Clock + phase}); side.put(1, {0, Idle, 0, Order + phase});
+        phase ^= 1; fresh = false;
+        if (n++ % 5 == 0) { FILETIME f; GetSystemTimeAsFileTime(&f); printf("SKY %lld %.5f %.0f\n", ((int64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime) / 10000, day, speed); }
+    }
+};
+
 // The party loop: place, facing and order of each member. Those without an order wander, as the game's AI
 // does, in a way of their own in each game.
 struct Party {
@@ -246,6 +270,7 @@ int main(int c, char** v) {
     Actor &noctis = cast[0], &gladio = cast[1];
     bool joined = false; Side side; side.create(6517421, misalign, mod2 ? 7 : 5);
     Fight fight; if (const int hits = option(c, v, "--hits", 0)) fight.open(hits, option(c, v, "--health", 1000)); fight.regen = option(c, v, "--regen", 0); fight.stubborn = option(c, v, "--stubborn", 0); fight.shy = option(c, v, "--shy", 0); fight.drift = option(c, v, "--drift", 0); fight.seed = option(c, v, "--seed", 0); fight.ordinary = option(c, v, "--ordinary", 0);
+    Sky sky; if (const int at = option(c, v, "--clock", 0)) sky.open(at); sky.deaf = option(c, v, "--deaf-clock", 0); sky.rest = option(c, v, "--rest", 0);
     Party group; if (features & 4096) { group.seed = option(c, v, "--seed", 0); group.along = option(c, v, "--along", 0); group.open(); }
     bool fresh = true; int phase = 0, ticks = 0, commands = 0, challenges = 0, placed = 0, switchAt = -1, reloadAt = reload * 10; const int leave = option(c, v, "--leave", 0) * 10; // load the save again this often, and walk out of the outpost
     float moveX = 0, moveY = 0, moveZ = 0, lastX = 0, lastZ = 0; double moved = 0; int gliding = 0;
@@ -261,7 +286,7 @@ int main(int c, char** v) {
         if (undo == 1 && player == 1) { undo = n + 6; side.check(); side.destroy(); printf("TIPS\n"); Sleep(4000); side.create(6517421, misalign, 7); fresh = true; }
         else if (undo > 1 && n >= undo) { undo = 0; player = 0; printf("PUT BACK\n"); }
         if (n == backAt) { player = backTo; printf("PUT BACK\n"); }
-        if (n && n == option(c, v, "--stall", 0) * 10) { printf("STALL\n"); Sleep(DWORD(option(c, v, "--blip", option(c, v, "--for", 6) * 1000))); printf("GO\n"); } // a menu stops the script
+        if (n && (n == option(c, v, "--stall", 0) * 10 || n == option(c, v, "--restall", 0) * 10)) { printf("STALL\n"); Sleep(DWORD(option(c, v, "--blip", option(c, v, "--for", 6) * 1000))); printf("GO\n"); } // a menu stops the script
         const bool fighting = fight.battle || (battle && n >= battle * 10 && n < battle * 10 + 20);
         const Vec in = side.get(4);
         if (!fresh && (in.w != 7543381.f + (phase ^ 1) || !((mod2 && in.y > 1000000 && in.y <= 1040000) || in.x * in.x + in.z * in.z <= 0.8111f))) violation("inbox", in);
@@ -322,6 +347,7 @@ int main(int c, char** v) {
                joined, own.x, own.y, own.z, own.yaw, puppet.x, puppet.y, puppet.z, puppet.yaw, mod2 ? player : joined, mod2 ? lane : !joined);
         for (int frame = 0; frame < 6; frame++) { // ~60 fps
             Sleep(16); if (frame == 3 && fight.side.page) fight.tick(own, cast, mod2 ? player : joined, fighting);
+            if (frame == 1 && sky.side.page) sky.tick();
             if (frame == 1 && group.side.page) group.tick(cast, player, lane, party, fighting, seed == 0, changeAt >= 0, n);
             if (!wall || puppet.x + moveX / 6 < wall || puppet.x >= wall) puppet.x += moveX / 6;
             puppet.y += moveY / 6; puppet.z += moveZ / 6;
@@ -338,6 +364,7 @@ int main(int c, char** v) {
         phase ^= 1; if (lane != nextLane) gliding = 0; lane = nextLane;
         if (changeAt >= 0 && n >= changeAt) { player = changeTo; changeAt = -1; printf("PLAYING %d\n", player); }
     }
+    if (sky.side.page) sky.side.check();
     side.check(); if (fight.side.page) { fight.side.check(); printf("FIGHT created=%d killed=%d orders=%d local=%.0f alive=%d\n", fight.created, fight.killed, fight.orders, fight.local, fight.alive); }
     if (group.side.page) { group.side.check(); printf("PARTYSUM orders=%d refused=%d\n", group.orders, group.mad); }
     for (auto& t : templates) t.check();
