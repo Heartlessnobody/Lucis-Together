@@ -67,7 +67,7 @@ DWORD WINAPI work(void*) {
     besidePath(L"LucisTogether.log", path); besidePath(L"LucisTogether-previous.log", old);
     MoveFileExW(path, old, MOVEFILE_REPLACE_EXISTING);
     logFile = _wfopen(path, L"w");
-    log("Lucis Together native 2.0-alpha10, protocol LT19, mode %s", mode);
+    log("Lucis Together native 2.0-alpha11, protocol LT19, mode %s", mode);
     const char* problem = "";
     char who[16]; iniText(ini, L"Character", who, sizeof who);
     for (int c = 0; c < 4; c++) if (!_stricmp(who, Roster::name(c))) prefer = c;
