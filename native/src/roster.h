@@ -17,7 +17,7 @@ public:
     enum { Noctis, Gladio, Prompto, Ignis, Unknown = -1 };
     static constexpr float Ask = 999900, Force = 999905, Lane = 999910, Event = 999915, Both = 999920, Group = 999930; // inbox commands, plus a player number
     static const char* name(int c) { static const char* n[] = {"Noctis", "Gladiolus", "Prompto", "Ignis"}; return c >= 0 && c < 4 ? n[c] : "nobody"; }
-    static bool control(float y) { return (y >= Ask && y < 999925) || (y >= Group && y < Group + 4); }
+    static bool control(float y) { return y >= Ask && y < 999960; }
     enum Way { Switch, Request, Direct, Full, Party };
 private:
     static constexpr int Tries = 4;
@@ -91,14 +91,14 @@ public:
     // The 1.9.1 script: fixed characters.
     void fixed(int me) { Guard g(lock_); modded_ = false; me_ = want_ = me; party_ = 3; }
     // What the 2.0 script reported. Returns true when the companion changed.
-    bool script(int me, int lane, unsigned party, bool battle, int64_t now) {
-        Guard g(lock_);
+    bool script(int me, int lane, unsigned party, bool battle, int64_t now, unsigned list = 0) { // list: the game's party, 0 if the script does not say. party: who stands here
+        Guard g(lock_); const bool whole = party == 15 && (!list || list == 15); // the party change makes everyone a member, which is wrong where the story sent someone away
         modded_ = true; party_ = party; battle_ = battle; calm_ = now >= calmAt_;
         const bool changed = lane != lane_; lane_ = lane;
         if (++age_ >= 50 && me_ == want_ && via_ < 0) undone_ = 0; // he stayed. Counted in updates: a pause may last minutes
         if (want_ != me_ && !asked_ && only_ < 0 && parties_) { // choose before asking: the change itself may take people away for a moment
-            if (way_ == Party && party_ != 15) { way_ = Direct; lacking_ = true; }
-            else if (lacking_ && party_ == 15) { way_ = Party; lacking_ = false; }
+            if (way_ == Party && !whole) { way_ = Direct; lacking_ = true; }
+            else if (lacking_ && whole) { way_ = Party; lacking_ = false; }
         }
         if (me < 0 || me == me_) return changed;
         const int before = me_; me_ = me;
@@ -155,6 +155,8 @@ public:
         if (via_ < 0) return false;
         again_ = now + 20000; asked_ = 0; tries_ = 0; moved_ = false; return true;
     }
+    // The game loaded the world again, which gives the player Noctis. Take the wanted character once more.
+    void again(int c, int64_t now) { Guard g(lock_); if (in(c) && c != me_ && !taken(c, now)) { undone_ = 0; via_ = Unknown; aim(c); } }
     bool refreshing() const { Guard g(lock_); return via_ >= 0; }
     void sent(float y, int64_t now) {
         Guard g(lock_);

@@ -38,6 +38,24 @@ The mod reports the party, the player and the companion in a status vector (tag 
 
 Feature bit 4096 says that the script reports where all four party members stand, and takes orders for the two nobody plays (`src/Members.ps1`, which lists the tags and orders). It is a loop of its own, so its phase need not match the main one. The host's game should get no such orders: its AI decides, and the friend's game follows. Leave a member's order idle for one update and the game's AI has that member again, where it stands. The AI hold lasts about 42 s, as for the companion, so skip one order now and then. Checked in `tests/GraphSim.py` only, not yet in the game.
 
+## Playing in the host's story
+
+Three live runs on one PC, with the player's own newest save in place of the host's. With alpha 8 FFXV loaded it from the co-op folder, saved a new one there and loaded that too. None of the player's 32 own files changed. Not run yet: two PCs, and a save from another Steam account. It also works between two copies of the stand-in game, see `story` in `tests/run.py`.
+
+- A player who joins at the main menu asks for the host's story. The host is asked first, and nothing is sent before the host chooses **Send a copy**.
+- The host's newest save file is copied over the session's connection. Each packet is signed with the invite's key, and the whole file is checked by its SHA-256. It is not encrypted, so use a home network or a VPN such as Tailscale, which encrypts.
+- The joiner then agrees to a restart. The DLL writes a one-time request in `%USERPROFILE%\LucisTogether`, asks FFXV to close as its window's X would, and starts Flagrum as usual once it has ended. If FFXV is still open after 12 seconds, the DLL ends it, but only when its save files have been still for 3 seconds. FFXV imports `DINPUT8.dll`, so the new process runs this DLL before the game's own code. It deletes the request and sets `USERPROFILE` to that folder, in this process only. FFXV looks for its saves below it and finds only the host's. The player's settings and keys are copied there once. No function is hooked, no code is changed, and Flagrum keeps its own settings.
+- The save goes into the slot folder it came from on the host's PC (the offer carries the number), and the joiner's own `universal_data.save` is copied beside it. In the first live run the save lay in `slot0` although it came from `slot2`, and there was no `universal_data.save`. FFXV listed it in row 3 and then said "Could not load saved game". Co-op saves from an earlier time move to `earlier-co-op-saves`.
+- The request is void after one start or five minutes. Any other start opens the player's own saves.
+- Before the game's code runs, the DLL opens every file FFXV keeps for the player: saves, system data, settings, photos, and the copies in Steam's `userdata\<user>\637650\remote`. It opens them so that Windows refuses any change to them, by any program, until FFXV ends. If one can't be held, nothing is redirected and FFXV starts as usual.
+- Those files are compared by SHA-256 with a list made just before the restart, and are backed up in the `LucisTogether` folder before each restart. System data and the photo list may differ, because FFXV can write them as it closes. A difference in a save is reported as a fault. A new file beside them can't be prevented, but is reported.
+- Steam Cloud must be off for FFXV on the joiner's PC. The DLL reads that setting through Steam's public interface, refuses while it is on, and never changes it. Not known yet: whether FFXV still reads Steam's copies with Steam Cloud off. If it does, the player's own saves could show in the Load list. They can't be changed even then.
+- **Newest save** in the menu asks the host again later, without another restart. The joiner then loads the newest one in the list.
+- The save file itself is never opened or decoded. Whether FFXV accepts one from another Steam account is not proven here. Players report that a [Microsoft Store save loads on Steam](https://steamcommunity.com/app/637650/discussions/0/2837788120353863549/). If it is refused, this does not work around it.
+- Steam achievements earned while playing the host's story count for the joiner. They are not part of a save.
+
+`Mode=story` tests this on one PC with the player's own newest save. It also tries command 999928 (feature bit 16384), which asks FFXV for an ordinary save at that moment, set up as when the player goes to the training arena. The aim is that the host can share the game as it is, not as it was last saved. It has not run in the real game, so nothing else uses it yet: a save there goes to the co-op folder only.
+
 ## Inside the game's own menus (needs the co-op menu mod)
 
 A second Flagrum mod changes the scripts of the main menu, map, quest list, map photos and Esc menu. With it:
@@ -137,9 +155,40 @@ An earlier version stopped at 100 units because Gladio fell through the ground a
 
 If the ground ends sooner somewhere, the companion falls or cannot be placed. After three failed placements the DLL gives him back to the game, stays 10% inside that distance, and tries farther out again after two minutes. `Mode=ground` needs `LucisTogether-points.txt` beside the DLL: `x y z` of each point and the height eight units further along x, nearest first.
 
-**Battles far apart.** A game in battle calls its whole party to the player, from any distance, and calls again within an update or two of every order that puts the companion back. So the script has to hold him. Its wait node for the companion's AI ended on damage, on the encounter gauge and on battle. With those three flags off, it goes on through a battle, as in the game's own Titan battle. Feature bit 8192 says that the script does this and takes orders in battle too. The DLL uses it only while the friend is over 40 units away, until they are within 25, and otherwise sends nothing, which lets the companion fight beside the player.
+**Battles far apart.** A game in battle calls its whole party to the player, from any distance, and calls again within an update or two of every order that puts the companion back. So the script has to hold him. Its wait node for the companion's AI ended on damage, on the encounter gauge and on battle. With those three flags off, it goes on through a battle, as in the game's own Titan battle. Feature bit 32768 says that the script does this and takes orders in battle too. The DLL uses it only while the friend is over 40 units away, until they are within 25, and otherwise sends nothing, which lets the companion fight beside the player.
 
 `Mode=far` checks this on one PC, in about three minutes. It uses the same points file, near Hammerhead. A made-up friend walks to and fro 120 to 400 units away, for a minute without a battle and then through 45 seconds of battle with the shared fight's enemy. It ends with `FAR DONE: PASS`, or with `FAIL` and how long the companion was away from the friend.
+
+## Joining from the main menu
+
+The joining player can choose **Join a friend** at the game's main menu, before any save is loaded. Both games then already see each other. After the joining player loads any save made in the open world (Leide, Duscae or Cleigne), they are taken to the host and become Gladiolus there. Later the co-op menu offers **Go to your friend** whenever the two are more than 100 units apart.
+
+- **How.** Inbox commands above 1040000 carry an absolute position. The script blocks saving, goes dark and runs `SequenceActionSetAreaReStart`, set up as in FFXV's own "return to the dungeon entrance". FFXV loads the area anew around the player and holds them until there is ground. The player is put 0.25 units too high, so the DLL knows that there is ground when they drop. Only then is the trip done, and command 999927 shows the game again. The DLL waits up to four minutes. In live runs, trips of 1622 and 7952 units had ground after 24 and 37 seconds. One of about 11085 units never finished, in three runs out of three: FFXV loaded its scripts anew and the loading screen stayed for up to nine minutes.
+- **Far away.** So a trip is never longer than 8000 units if it can be helped. For a friend farther away the DLL first takes the player to one of eight places on the way, to which FFXV itself returns the party, and goes on from there about a minute and a half later. This has passed only the tests here. That the distance is the cause is a guess that fits every run so far. If FFXV is still loading after five minutes, the log says so.
+- **Second way.** If that fails, a position between 1060000 and 1080000 has the script move the player itself, as FFXV does on the way back to a distant Regalia: `SequenceActionActorSetTransform`, then `SequenceActionWaitTerrainLoading`. It then looks for ground every 3 seconds, with the player's gravity off until the end. In a live run without that, the player fell through the world at a dungeon's entrance, before and after the wait. The script shows the game again after 90 seconds in any case.
+- **Story progress stays with each player.** The joining player sees the host's place with their own quests, story characters and time of day. FFXV has no way to load another player's story state.
+- **Saves.** Before the trip the script blocks saving with the game's own `SequenceActionForbidAutoSave`, and the DLL repeats that after the trip (999925 blocks, 999926 allows). Saving is allowed again only if the player never left. In the real game **Save in the pause menu can still be chosen after a trip** (whether it then saves was not tried), so the block is only sure to be meant for FFXV's own autosaves. The mod tells the player not to save. Only the co-op folder keeps a player's own saves safe. The player should restart FFXV before playing alone. Loading a save makes FFXV write autosaves by itself, before the trip, as always. A backup is still needed.
+- **Displays.** FFXV's event mode hides the health display and the main menu. It is on in cutscenes, and FFXV's own script turns it on when an area is loaded anew. In two live runs of alpha 12 it stayed on after the first trip, though that began ten seconds after the save was there, and never after a later trip. Why is not known. So the script reports the mode (feature bit 8192, and 1024 while it is off), and if it is still on 2.5 seconds after a trip, command 999929 ends it. One try was enough both times, with a wait of 12 seconds then. The shorter wait has not run in FFXV yet. Trips also wait for a running scene, for three minutes at most.
+- **Refused.** The trip waits while either player is in battle or the character is changing. It is not made if either is outside the main map, such as Altissia or a story chapter's own area. The script says which with feature bit 256, and a third small signed message (`LTW1`, 74 bytes, about once a second) tells the friend. Alpha 5 ignores that message. An alpha 5 host cannot say it, so then only the position is checked.
+- A save is still needed. FFXV's title screen loads saves through its own list, and no script was found that loads one without it.
+
+This follows the game's own scripts and passes the tests here, and trips of up to 7952 units work in the real game, as do a longer way with a stop and a change of character afterwards. `Mode=go` checks it on one PC. Not run yet: two PCs.
+
+## Keeping both players in the story
+
+The story often sends companions away, for example in a solo chapter. `KeepParty=1` in both players' ini files brings the missing one back. It is **off by default**. In the first live test the game's party changed each time and the health panel followed, but the mod could not tell, because it only looked at who was standing there. In the second one people whose bodies were gone came back with bodies and clothes, but about 150 units away, and walked for over a minute. The script now places them beside you. In the third test they stood 1.6 to 2.8 units away, Gladiolus followed the mod, and he could be played. In the fifth one he was tied as in chapter 13 and untied again, and a whole session in a staged solo chapter worked with the scripted player, hosting and joining. **A session between two PCs, and a real solo chapter, have not been tried yet.**
+
+- **The party and the bodies.** FFXV keeps them apart. Taking Gladiolus out of the party removes him from the health panel at once and leaves him standing where he was. The story's scripts take the body away themselves. So the script reports both, from the game's own party check (`SequenceActionCheckParty`) and from who has a body. Somebody counts as back only when he has both.
+- **How the game does it.** Its scripts set the party with `SequenceActionChangeParty`. No area setting that forbids companions was found in them, but code inside the game could still refuse.
+- **How the mod does it.** Commands 999940 plus one bit per member (1 Noctis, 2 Gladiolus, 4 Prompto, 8 Ignis) run the same action with the settings the game uses when it returns the party to Gralea. Noctis is always in, and the script refuses to remove the character being played. It does nothing in battle or during a character change. Feature bit 512 says the script has these commands. The even numbers, one lower, also release a party override, as most of the story's own uses do. The DLL tries them when the first way did not bring somebody back. Commands 999957 to 999959 take away the body of Gladiolus, Prompto or Ignis, and only if he is not in the party.
+- **Chapter 13.** Its script doesn't take the bodies away. It moves the companions to a spot, forbids them to catch up, binds them and attaches them there. So after somebody who stood outside the party is back in it, the DLL sends 999933 plus his number. The script then undoes all of that with the same three actions, in the order the chapter uses when they return, and places him beside you. Until then nobody can play him. When you leave the session, 999937 (everybody) or 999938 (only Prompto) asks the chapter's own script to tie them again. Elsewhere nothing listens to that. This was read from the game's script and has **not run in chapter 13 yet**.
+- **Where they appear.** Whoever had no body, or was tied, is placed beside you with the game's own placement, up to three seconds after the change. A joining player takes their character only after that.
+- **When.** Only while your friend is connected, never while FFXV is in its event mode, such as a cutscene, and after someone has been missing for 5 seconds. Only the two players' characters are added. If the game removes them again, the DLL tries three times and then says that the story keeps them out.
+- **Afterwards.** Leaving the session puts the story's party back, and takes away the body of anyone the mod brought to a place where he had none. If the story has set the party itself since, that stays. Closing the game, or leaving while a menu or battle is open, does not put it back.
+- **Saves.** An autosave made while the party is changed may hold the changed party. This is not known yet, so use spare saves.
+- Each PC changes only its own party. The story itself is not shared by this.
+
+`Mode=party` checks it on one PC.
 
 ## Settings
 
@@ -147,9 +196,9 @@ Normal play needs no settings. For tests, put `LucisTogether.ini` beside the DLL
 
 ```ini
 [LucisTogether]
-Mode=lobby            ; lobby (default), probe, demo, moves, roam, ground, far, swap, fight, clock, leave, smooth, all, short, host, join or off
+Mode=lobby            ; lobby (default), probe, demo, moves, roam, ground, far, swap, fight, world, clock, leave, go, story, party, smooth, all, short, host, join or off
 Address=192.168.1.20  ; host mode only: this PC's private address
-Invite=               ; join mode: the host's LT9 code
+Invite=               ; join mode: the host's LTX code
 SecondCopy=0          ; 1 allows two games on one PC and offers 127.0.0.1
 Name=                 ; the name your friend sees, saved by the lobby
 Character=            ; mod 2.0: start as noctis, gladio, ignis or prompto
@@ -158,6 +207,8 @@ Menus=1               ; 0 ignores the co-op menu mod
 Key=F10               ; the key that opens the co-op menu, F1 to F12. The game's defaults leave F2, F3 and F9 to F12 free, and Steam uses F12
 Jumps=1               ; 0 stops the companion from copying jumps
 Turns=1               ; 0 stops the companion from copying turns on the spot
+TestSolo=0            ; tests only: 1 sends everybody but Noctis away when a session starts, as a solo chapter does. Autosaves are off from then on
+KeepParty=0           ; 1 brings both players' characters back when the story sends them away. Not proven yet
 Way=                  ; tests only: change character only by switch, full, direct or party
 Trace=0               ; 1 logs every update, with the way the companion faces if the mod is 2.0
 ```
@@ -170,6 +221,8 @@ Trace=0               ; 1 logs every update, with the way the companion faces if
 - `roam` leads Gladio away from Noctis, up to 800 units, and logs what the game does with him. It needs the 2.0 mod, takes up to five minutes, and needs no second player.
 - `swap` needs mod 2.0. It plays each party member in turn and walks the other three a few steps with each. No network or second player.
 - `leave` checks that a changed character still answers the keys outside an outpost. Each time you load a save, it becomes Gladiolus in the next way: the game's switch, the full change, and the direct change. Hold W and walk out. It logs where he stops or that he got 120 units away. With the 1.9.1 mod it checks that mod's join instead.
+- `go` checks the trip to a friend with one PC. Load a save in the open world. It goes to three places that FFXV itself returns players to: one, one in another area, and one back in Leide. Then it becomes Gladiolus. For each trip it logs how long the loading took and how far from the target the player arrived. It ends at `GO DONE`.
+- `party` needs a mod with the party commands, and no second player. With a full party it takes Gladiolus out, then his body, brings him back and walks him a few steps. Then it takes out all three, brings back only Gladiolus, walks him, plays him for a few seconds, and brings back the rest. Where the story has fewer, it brings everyone in, walks and plays Gladiolus, and puts the story's party back. Autosaves are off meanwhile. It ends at `PARTY DONE`, and `LiveTest.ps1` says whether a save file changed. Don't save during it.
 - `short` is the last check before a release, in one load. It changes to Ignis, back to Noctis and then to Gladiolus, with Noctis following and turning on the spot. Then the tester holds W and walks out of the outpost as Gladiolus. If the game puts Noctis back, the log says so, and whether the mod got Gladiolus back and by which way. It ends at `SHORT DONE`.
 - `all` runs `swap`, `smooth`, `moves` and `roam` one after the other, so one launch of the game answers everything.
 - `smooth` walks Gladio at four speeds behind a made-up second player with uneven arrivals. It logs how even each leg was, and how his position moved between frames. It needs no network and no second player.
@@ -184,7 +237,7 @@ Trace=0               ; 1 logs every update, with the way the companion faces if
 
 `./build.sh` needs mingw-w64. `python3 tests/run.py` needs wine, mono, mcs, Xvfb, openbox, xdotool and ImageMagick. The tests run the DLL in a stand-in `ffxv_s.exe` that follows the graph's data protocol. It has no AI, collision, animation or engine timing.
 
-The lobby test uses a real mouse and keyboard path on two virtual screens. `python3 tests/run.py lobby` runs the unit checks and that test only, and `menus` does the same for the entry in the game's menus. The other parts are `unit`, `singles`, `short`, `clock`, `linked` and `picker`. Run them one at a time, because they share a network port. `preview.exe` draws every lobby and panel state, and GitHub keeps the pictures it makes on Windows. GitHub builds the DLL on every push, scans it with Defender and runs the probe on Windows.
+The lobby test uses a real mouse and keyboard path on two virtual screens. `python3 tests/run.py lobby` runs the unit checks and that test only, and `menus` does the same for the entry in the game's menus. The other parts are `unit`, `singles`, `short`, `clock`, `linked`, `story` and `picker`, and `travel`, `detour` and `refused` for the trips to a friend. Run them one at a time, because they share a network port. `preview.exe` draws every lobby and panel state, and GitHub keeps the pictures it makes on Windows. GitHub builds the DLL on every push, scans it with Defender and runs the probe on Windows.
 
 `../tests/GraphSim.py graph.xml` runs the nodes of the built mod script outside the game, for every pair of player and companion. It shows the wiring is right, not how FFXV reacts.
 

@@ -14,7 +14,7 @@ wchar_t folder[MAX_PATH];
 lt::Bridge bridge;   // static on purpose, see Bridge
 lt::Link link_;
 lt::Lobby lobby;
-bool allowed, jumps = true, turns = true, trace; // trace: write every update to the log
+bool allowed, jumps = true, turns = true, trace, keepParty, solo; // solo: send the others away first, for tests.  trace: write every update to the log
 int only = -1; // Way= in the ini, for tests
 int prefer = lt::Roster::Unknown; // Character= in the ini: whom to play when a session starts
 HANDLE session;      // the bridge thread while a session runs
@@ -51,11 +51,47 @@ bool supportedGame() {
 }
 
 void startLink(bool join) {
-    bridge.prefer = prefer; bridge.way = only; link_.motion.jumps = jumps; link_.motion.turns = turns;
+    bridge.prefer = prefer; bridge.way = only; bridge.keepParty = keepParty; bridge.solo = solo; link_.motion.jumps = jumps; link_.motion.turns = turns;
     bridge.start(join ? lt::Mode::Join : lt::Mode::Host, &link_, trace);
 }
 DWORD WINAPI bridgeThread(void*) { bridge.run(); return 0; }
 DWORD WINAPI menuThread(void*) { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); lt::menus.run(); return 0; }
+
+// Mode=story, one PC: the player's own newest save stands in for the host's. Shows whether FFXV really
+// keeps to the co-op folder, and leaves the player's own saves alone.
+void storyTest(int what) {
+    using namespace lt;
+    if (const char* t = story.trouble()) { log("STOP: %s", t); return; }
+    if (!story.on()) {
+        // One restart for each install, whatever happens. LiveTest.ps1 removes this file.
+        wchar_t once[MAX_PATH]; besidePath(L"LucisTogether-story-once.txt", once); const HANDLE h = CreateFileW(once, GENERIC_WRITE, 0, nullptr, CREATE_NEW, 0, nullptr);
+        if (h == INVALID_HANDLE_VALUE) { log("STOP: FFXV was restarted once already, and this start is an ordinary one. Install the check again to repeat it"); return; }
+        CloseHandle(h);
+        for (int i = 0; i < 120 && Story::cloud() < 0; i++) Sleep(1000);
+        Sleep(20000);                                      // let the main menu come up
+        std::vector<uint8_t> save; int age = 0, slot = 0; const char* no = Story::refusal();
+        if (!no && !story.newest(&save, age, slot)) no = "No save was found on this PC.";
+        if (!no && !story.backup()) no = "The backup failed.";
+        if (!no) no = story.install(save, slot, what);
+        if (!no) no = story.restart("");
+        if (!no) story.end();
+        log("STOP: %s", no); return;
+    }
+    log("STORY: playing from the co-op folder, try %d. Choose Load: %s", what, what == Story::Whole ? "copies of all your own saves should be there. Load the newest" : "only one save should be there. Load it");
+    if (Story::cloud() == 1) { log("STOP: Steam Cloud is on"); return; }
+    bridge.start(Mode::Probe, nullptr, trace); if (HANDLE t = CreateThread(nullptr, 0, bridgeThread, nullptr, 0, nullptr)) CloseHandle(t);
+    uint64_t since = 0; bool told = false;
+    for (int i = 0; ; i++) {
+        Sleep(1000); const bool bad = story.changed(int64_t(GetTickCount64()));
+        if (i % 10 == 9) log("STORY: %d files in the co-op folder were written since the start", story.touched());
+        if (bad) { log("STORY DONE: FAIL, your own files changed"); return; }
+        // A save that only loads writes nothing, so the verdict waits for the tester to save.
+        const bool loaded = bridge.passed() && story.same() >= 0, wrote = story.touched() > 0;
+        if (loaded && !since) { since = GetTickCount64(); if (!wrote) { bridge.save(); log("STORY: the save loaded. The mod now asks FFXV to save by itself. Wait"); } }
+        if (loaded && !wrote && !told && GetTickCount64() - since > 60000) { told = true; log("STORY: FFXV did not save by itself. Save the game in an empty row, which writes to the co-op folder only"); }
+        if (loaded && (wrote || GetTickCount64() - since > 600000)) { Sleep(15000); const bool late = story.changed(int64_t(GetTickCount64())); log("STORY DONE: %s, a save loaded (%s) and FFXV wrote %d files in the co-op folder. %d own files, here and in Steam's copy, were locked. Own saves by content against just before the restart: %s", late ? "FAIL" : !story.touched() ? "UNCLEAR" : "PASS", told ? "saved by hand" : "saved by the mod", story.touched(), story.held(), late ? "CHANGED" : "no difference. No file added"); return; }
+    }
+}
 
 DWORD WINAPI work(void*) {
     using namespace lt;
@@ -68,13 +104,16 @@ DWORD WINAPI work(void*) {
     besidePath(L"LucisTogether.log", path); besidePath(L"LucisTogether-previous.log", old);
     MoveFileExW(path, old, MOVEFILE_REPLACE_EXISTING);
     logFile = _wfopen(path, L"w");
-    log("Lucis Together native 2.0-alpha11, protocol LT19, mode %s", mode);
+    log("Lucis Together native 2.0-experimental1, protocol LT19, mode %s", mode);
+    if (story.on()) { log("STORY: %d own files are locked", story.held()); if (HANDLE t = CreateThread(nullptr, 0, [](void*) -> DWORD { story.compare(); return 0; }, nullptr, 0, nullptr)) CloseHandle(t); }
     const char* problem = "";
     char who[16]; iniText(ini, L"Character", who, sizeof who);
     for (int c = 0; c < 4; c++) if (!_stricmp(who, Roster::name(c))) prefer = c;
     iniText(ini, L"Way", who, sizeof who); only = bridge.way = Roster::wayNamed(who); if (only >= 0) log("Way=%s: characters change only that way", who);
     jumps = GetPrivateProfileIntW(L"LucisTogether", L"Jumps", 1, ini) != 0; turns = GetPrivateProfileIntW(L"LucisTogether", L"Turns", 1, ini) != 0;
     trace = GetPrivateProfileIntW(L"LucisTogether", L"Trace", 0, ini) != 0;
+    solo = GetPrivateProfileIntW(L"LucisTogether", L"TestSolo", 0, ini) != 0;
+    keepParty = GetPrivateProfileIntW(L"LucisTogether", L"KeepParty", 0, ini) != 0; // not proven in the real game yet
     heldKey = GetPrivateProfileIntW(L"LucisTogether", L"HeldKey", 0, ini) != 0; // tests: a direction is held all the time
     char opener[8]; iniText(ini, L"Key", opener, sizeof opener); if ((opener[0] | 32) == 'f' && atoi(opener + 1) >= 1 && atoi(opener + 1) <= 12) menuKey = atoi(opener + 1);
     const bool second = GetPrivateProfileIntW(L"LucisTogether", L"SecondCopy", 0, ini) != 0;
@@ -82,7 +121,7 @@ DWORD WINAPI work(void*) {
     // The desktop overlay takes the same lock, so only one of them can drive the script.
     else if (!second) {
         const HANDLE lock = CreateMutexW(nullptr, FALSE, L"Local\\LucisTogetherPose09");
-        const DWORD got = lock ? WaitForSingleObject(lock, 0) : WAIT_FAILED;
+        const DWORD got = lock ? WaitForSingleObject(lock, story.on() ? 15000 : 0) : WAIT_FAILED;
         if (got != WAIT_OBJECT_0 && got != WAIT_ABANDONED) problem = "The old overlay is running. Close it and restart FFXV.";
     }
     const bool window = !_stricmp(mode, "lobby");
@@ -94,28 +133,32 @@ DWORD WINAPI work(void*) {
         lobby.run(self, problem, second, ini); return 0;
     }
 
+    if (!_stricmp(mode, "story")) { char w[8]; iniText(ini, L"Try", w, sizeof w); const int n = atoi(w); storyTest(n >= Story::Shared && n <= Story::Bare ? n : int(Story::Shared)); return 0; }
     if (!_stricmp(mode, "all")) { bridge.startAll(); bridge.run(); return 0; }
     if (!_stricmp(mode, "short")) { bridge.startShort(); bridge.run(); return 0; }
     if (!_stricmp(mode, "ground") || !_stricmp(mode, "far")) { besidePath(L"LucisTogether-points.txt", path); if (!GroundTest::load(path)) { log("STOP: LucisTogether-points.txt is missing or has no points"); return 0; } }
     bridge.prefer = prefer; bridge.fightDelay = int(GetPrivateProfileIntW(L"LucisTogether", L"FightDelay", 0, ini));
-    const struct { const char* name; Mode mode; } alone[] = {{"probe", Mode::Probe}, {"demo", Mode::Demo}, {"moves", Mode::Moves}, {"roam", Mode::Roam}, {"swap", Mode::Swap}, {"fight", Mode::Fight}, {"world", Mode::World}, {"clock", Mode::Clock}, {"smooth", Mode::Smooth}, {"leave", Mode::Leave}, {"ground", Mode::Ground}, {"far", Mode::Far}};
+    const struct { const char* name; Mode mode; } alone[] = {{"probe", Mode::Probe}, {"demo", Mode::Demo}, {"moves", Mode::Moves}, {"roam", Mode::Roam}, {"swap", Mode::Swap}, {"fight", Mode::Fight}, {"world", Mode::World}, {"clock", Mode::Clock}, {"smooth", Mode::Smooth}, {"leave", Mode::Leave}, {"go", Mode::Go}, {"ground", Mode::Ground}, {"far", Mode::Far}, {"party", Mode::Party}};
     for (const auto& a : alone) if (!_stricmp(mode, a.name)) { bridge.start(a.mode, nullptr, trace); bridge.run(); return 0; }
     const bool join = !_stricmp(mode, "join");
-    if (!join && _stricmp(mode, "host")) { log("STOP: Mode must be lobby, probe, demo, moves, roam, ground, far, swap, fight, world, clock, leave, smooth, all, short, host, join or off"); return 0; }
+    if (!join && _stricmp(mode, "host")) { log("STOP: Mode must be lobby, probe, demo, moves, roam, ground, far, swap, fight, world, clock, leave, go, story, party, smooth, all, short, host, join or off"); return 0; }
     uint32_t ip = 0; uint8_t key[16];
     if (!decodeInvite(invite, ip, key)) {
         in_addr a{};
-        if (join || invite[0]) { log("STOP: Invite is not a valid LT9 code"); return 0; }
+        if (join || invite[0]) { log("STOP: Invite is not a valid LTX code"); return 0; }
         if (inet_pton(AF_INET, address, &a) != 1 || !privateAddress(a.s_addr) ||
             BCryptGenRandom(nullptr, key, 16, BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0) { log("STOP: set Address to this PC's private IPv4 address"); return 0; }
         ip = a.s_addr;
         char text[25]; encodeKey(key, text);
         besidePath(L"LucisTogether-invite.txt", path);
-        if (FILE* f = _wfopen(path, L"w")) { fprintf(f, "LT9-%s-%s\n", address, text); fclose(f); }
+        if (FILE* f = _wfopen(path, L"w")) { fprintf(f, "LTX-%s-%s\n", address, text); fclose(f); }
         log("Invite saved to LucisTogether-invite.txt");       // never log the key
     }
     if (!link_.open(join, ip, key)) { log("STOP: could not open the network socket (%d)", WSAGetLastError()); return 0; }
     startLink(join);
+    if (const int after = GetPrivateProfileIntW(L"LucisTogether", L"EndAfter", 0, ini)) { // tests: leave the session this many seconds after a save has loaded, as the menu does
+        session = CreateThread(nullptr, 0, bridgeThread, nullptr, 0, nullptr); while (roster.me() < 0) Sleep(200); Sleep(DWORD(after) * 1000); endSession(); return 0;
+    }
     bridge.run();
     return 0;
 }
@@ -159,24 +202,29 @@ bool lt::beginSession(bool join, const char* invite, const char* name, char* err
         snprintf(error, size_t(size), e == WSAEADDRINUSE || e == WSAEACCES ? "Another host is already running on this PC. Close it first." : "Windows would not open the network (%d). Try another network.", e);
         return false;
     }
-    cleanName(name, 48, link_.me.name);
+    share.reset(); cleanName(name, 48, link_.me.name);
     log(join ? "Joining" : "Hosting");
+    bridge.title = lt::menus.open() != lt::Menus::Esc;
     startLink(join);
     session = CreateThread(nullptr, 0, bridgeThread, nullptr, 0, nullptr);
     if (session) return true;
     link_.close(); snprintf(error, size_t(size), "Could not start the session.");
     return false;
 }
+void lt::goToFriend() { if (session) bridge.go(); }
 void lt::endSession() {
     if (!session || debugging) return;
-    if (bridge.owes()) { bridge.part(); lt::roster.end(); debugging = true; link_.bye(); link_.close(); log("Disconnected"); return; }
+    const bool owes = bridge.owes();                            // copies of the host's enemies are still here, and go after the party
+    if (bridge.leave(owes)) for (int i = 0; i < 80 && bridge.leaving(); i++) Sleep(50); // puts the story's party back, unless a menu or battle is in the way
+    if (owes) { bridge.part(); lt::roster.end(); debugging = true; link_.bye(); link_.close(); share.reset(); log("Disconnected"); return; }
     bridge.stop(); lt::roster.end();
     WaitForSingleObject(session, INFINITE);                     // every bridge loop checks stop within a scan
     CloseHandle(session); session = nullptr;
-    link_.bye(); link_.close(); log("Disconnected");
+    link_.bye(); link_.close(); share.reset(); log("Disconnected");
 }
 
 BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
+    if (reason == DLL_PROCESS_DETACH) lt::story.leaving();
     if (reason != DLL_PROCESS_ATTACH) return TRUE;
     self = module; DisableThreadLibraryCalls(module);
     wchar_t exe[MAX_PATH]{};
@@ -184,6 +232,7 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
     const wchar_t* name = wcsrchr(exe, L'\\');
     if (!GetModuleFileNameW(self, folder, MAX_PATH) || !name || _wcsicmp(name + 1, L"ffxv_s.exe")) return TRUE;
     if (wchar_t* slash = wcsrchr(folder, L'\\')) slash[1] = 0;
+    lt::story.begin();                                         // before the game asks where its saves are
     if (HANDLE t = CreateThread(nullptr, 0, work, nullptr, 0, nullptr)) CloseHandle(t);
     return TRUE;
 }

@@ -111,15 +111,15 @@ $wSlots=@(foreach($k in 0..($wCount-1)){
   Connect-Pins $spot.do get_ $push position_
   Connect-Pins $turn vector_ $push rotation_
   Connect-Pins $stay false_ $push in_
-  $gone=New-FloatTest $act.parts y_ (New-Constant 2) out_ $equal
-  Connect-Pins $can true_ $gone in_
+  $wGone=New-FloatTest $act.parts y_ (New-Constant 2) out_ $equal
+  Connect-Pins $can true_ $wGone in_
   $remove=New-TestNode 'Black.Sequence.Action.Actor.SequenceActionActorDelete' ($isolated+'<fadeTime_ type="float">0</fadeTime_><interpMode_ value="2" type="enum">IM_SPLINE</interpMode_>')
   Connect-Pins $who get_ $remove actor_
-  Connect-Pins $gone true_ $remove in_
+  Connect-Pins $wGone true_ $remove in_
   # Remote damage, as command 2 of Combat.ps1.
   $some=New-FloatTest $act.parts y_ $wOne out_ $equal
   $quiet=New-FloatTest $act.parts y_ (New-Constant 3) out_ $equal
-  Connect-Pins $gone false_ $quiet in_
+  Connect-Pins $wGone false_ $quiet in_
   Connect-Pins $quiet false_ $some in_
   $fall=New-TestNode 'Black.Sequence.Action.Actor.Status.SequenceActionActorSetDeath' ($isolated+'<bGetExp_ type="bool">False</bGetExp_>')
   Connect-Pins $who get_ $fall inActor_

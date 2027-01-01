@@ -10,7 +10,7 @@
 namespace lt {
 inline volatile bool stickHeld, heldKey; // the left stick is pushed; HeldKey=1 in the settings
 enum class State { Off, Searching, NoScript, Stopped, EndBattle, Switching, Waiting, Lost, Checking,
-                   Apart, CatchingUp, Blocked, MyBattle, FriendBattle, FriendAway, Holding, Linked, Fight, Left, Count };
+                   Apart, CatchingUp, Blocked, MyBattle, FriendBattle, FriendAway, Holding, Linked, Fight, Left, Title, Travelling, Count };
 enum class Tone { Calm, Good, Busy, Problem };
 
 struct View {
@@ -22,6 +22,9 @@ struct View {
     float metres = 0, climb = 0;       // ground distance and height to the friend. One game unit is one metre: gravity is 9.8
     float bearing = 0;                 // degrees clockwise from the way this player's character faces
     int ack = -1, friendCharacter = -1;
+    bool canGo = false;                // this player can be taken to the friend now
+    bool moved = false;                // this player was taken to the friend, so the game does not save
+    bool fresh = false;                // joined, and a first look has shown that no save is loaded
     char friendName[48] = "";
     char note[96] = "";                // news about who plays whom. Shown in place of the advice
 };
@@ -53,9 +56,9 @@ inline void distanceText(const View& v, char* out, size_t size) {
 
 inline Tone tone(State s) {
     switch (s) {
-    case State::Linked: case State::Fight: return Tone::Good;
+    case State::Linked: case State::Title: case State::Fight: return Tone::Good;
     case State::NoScript: case State::Lost: return Tone::Problem;
-    case State::Holding: case State::Blocked: case State::Searching: case State::Stopped: case State::Switching: case State::EndBattle: return Tone::Busy;
+    case State::Travelling: case State::Holding: case State::Blocked: case State::Searching: case State::Stopped: case State::Switching: case State::EndBattle: return Tone::Busy;
     default: return Tone::Calm;
     }
 }
@@ -79,6 +82,8 @@ inline void headline(const View& v, char* out, size_t size) {
     case State::FriendBattle: snprintf(out, size, "%s is in battle", who); break;
     case State::FriendAway: snprintf(out, size, "%s is in a menu", who); break;
     case State::Holding: snprintf(out, size, "Weak connection"); break;
+    case State::Title: snprintf(out, size, v.join ? "%s is ready for you" : "%s is waiting for you", who); break;
+    case State::Travelling: snprintf(out, size, "Going to %s", v.friendName[0] ? who : "your friend"); break;
     case State::Linked: snprintf(out, size, "Together with %s", v.friendName[0] ? who : "your friend"); break;
     case State::Fight: snprintf(out, size, v.fighting ? "Fighting together" : "Shared fight"); break;
     default: snprintf(out, size, "Play together");
@@ -102,12 +107,16 @@ inline const char* advice(const View& v, int waited) {
     case State::Lost: return waited < 20 ? "Trying again by itself. You can keep playing." : "Still trying. Check that your friend's game and network are running.";
     case State::Left: return v.join ? "To play again, leave this session and join with a new invite." : "They can join again with the same invite.";
     case State::Checking: return "Lining up your characters.";
-    case State::Apart: return v.metres > 3000 ? "Very far apart. Check that you both loaded a save in the same place." : "Your companion rejoins your friend when you meet.";
+    case State::Apart: return v.canGo ? "Choose Go to your friend in the co-op menu, or meet on the way." : v.metres > 3000 ? "Very far apart. Check that you both loaded a save in the same place." : "Your companion rejoins your friend when you meet.";
     case State::CatchingUp: return "Your companion is on the way to your friend.";
     case State::Blocked: return "Something is in the way. Trying again soon.";
     case State::MyBattle: case State::FriendBattle: return "Moving together continues after the fight.";
     case State::FriendAway: return "Or their game is loading. You stay connected.";
     case State::Holding: return "Your companion waits until the connection is steady.";
+    case State::Title:
+        if (waited >= 90) return "Save loaded, but nothing happens? Turn on Lucis Together in Flagrum and restart FFXV.";
+        return v.join ? "Load any save made in the open world. You are then taken to your friend." : "Load the save that you want to play together.";
+    case State::Travelling: return "The land around your friend is loading. This can take a minute.";
     case State::Fight: return "You share one enemy. Hits from both of you count.";
     case State::Linked: return "You see each other move. Have fun out there.";
     default: return "One of you hosts and the other joins with an invite.";

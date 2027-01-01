@@ -6,6 +6,7 @@ using namespace lt;
 bool lt::beginSession(bool, const char*, const char*, char*, int) { return true; }
 void lt::endSession() {}
 void lt::startDebug() {}
+void lt::goToFriend() {}
 void lt::pressFight() {}
 static Lobby lobby; static HWND game; static Gdiplus::Bitmap* back; static std::wstring out;
 static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
@@ -43,7 +44,7 @@ int wmain(int c, wchar_t** v) {
     shot(L"0-hint"); toggle(); pump(300);
     if (!IsWindowVisible(window())) { puts("lobby did not open"); return 1; }
     SetWindowTextW(GetDlgItem(window(), 12), L"Josh"); shot(L"1-start");
-    SetWindowTextW(GetDlgItem(window(), 10), L"LT9-192.168"); click(200, 187); shot(L"2-bad-invite"); click(640, 402);
+    SetWindowTextW(GetDlgItem(window(), 10), L"LTX-192.168"); click(200, 187); shot(L"2-bad-invite"); click(640, 402);
     View a; a.state = State::Waiting; status.set(a); click(200, 156); shot(L"3-host-waiting");
     a.live = true; a.state = State::Linked; a.metres = 6; a.bearing = -50; a.ack = 215; a.friendCharacter = 1; strcpy(a.friendName, "Sam"); status.set(a); shot(L"4-host-together");
     a.state = State::Apart; a.metres = 134; a.bearing = 65; a.climb = 9; status.set(a); shot(L"5-lobby-apart");
@@ -56,5 +57,12 @@ int wmain(int c, wchar_t** v) {
     a.state = State::NoScript; status.set(a); toggle(); shot(L"11-no-mod");
     toggle(); a.state = State::Off; status.set(a); menus.pretend(Menus::Main); shot(L"12-main-menu-entry");
     a.state = State::Linked; a.live = true; status.set(a); SetCursorPos(h * 200 / 720, h * 346 / 720); menus.pretend(Menus::Esc); shot(L"13-esc-menu-entry");
+    // The second player: at the main menu, then far away, then on the way.
+    menus.pretend(Menus::Nothing); toggle(); pump(300); click(200, 218); click(550, 402); SetWindowTextW(GetDlgItem(window(), 10), L"LTX-192.168.1.20-AAECAwQFBgcICQoLDA0ODw=="); click(200, 187);
+    View j; j.join = true; j.state = State::Title; j.fresh = true; j.live = true; j.placed = false; j.ack = 215; strcpy(j.friendName, "Josh"); status.set(j); pump(400); click(640, 402); shot(L"15-join-main-menu"); // the click closes a notice: there is no Steam here
+    { std::vector<uint8_t> save(20000); uint8_t p[Share::Piece]{}; Note n; n.kind = Note::Offer; n.id = 5; n.size = 20000; sha256(save.data(), save.size(), n.bits); share.ask(5); share.heard(true, n); for (uint32_t i = 0; i < 20; i++) share.arrived(5, i, p); }
+    shot(L"18-story-ready"); click(730, 402); share.reset();
+    j.state = State::Apart; j.placed = j.canGo = true; j.metres = 5200; j.bearing = 40; j.friendCharacter = 0; status.set(j); pump(300); SetCursorPos(h * 200 / 720, h * 187 / 720); shot(L"16-go-to-friend");
+    j.state = State::Travelling; j.canGo = false; status.set(j); shot(L"17-going");
     return 0;
 }

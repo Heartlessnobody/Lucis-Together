@@ -8,6 +8,10 @@ one of the two PCs does not work properly with this one.
 WHAT WORKS
   You see each other walk, run, stop, turn and jump.
   You can switch character in the co-op menu, outside battle.
+  The friend can join from the main menu and play in the host's story,
+  from a copy of the host's save. The friend's own saves stay closed.
+  After loading it, they are taken to the host. The screen is dark while the
+  land there loads.
   You can walk far apart. Where your game has no ground loaded that far
   out, the character that stands in for your friend goes back to being a
   normal party member until you meet again.
@@ -17,6 +21,10 @@ WHAT WORKS
   Menus, the map and tips do not pause the game during a session, so
   enemies can still hit you while you are in one.
 WHAT DOES NOT
+  Quests do not stay in step while you play. The friend starts from a copy
+  of the host's save. When the stories drift apart, the friend asks for the
+  newest save and loads it.
+  The friend cannot be taken into story areas such as Altissia.
   Other enemies, quests, items and saves are not shared.
   Party members nobody plays act on their own on each PC, so they can
   stand in different places on your two screens.
@@ -27,8 +35,10 @@ WHAT DOES NOT
 YOU BOTH NEED
   - Final Fantasy XV Windows Edition on Steam, up to date
   - Flagrum 1.6.5, the FFXV mod manager
-  - A spare save at Hammerhead that starts as Noctis, on foot, outside
-    combat, with all four characters in the party.
+  - HOST: a spare save that starts as Noctis, on foot, outside combat, with
+    all four characters in the party, best near Hammerhead.
+  - FRIEND: Steam Cloud turned off for FFXV. In Steam, right-click the game >
+    Properties > General. You can turn it on again when you stop testing.
   - Windowed or borderless display mode. Fullscreen hides the menu.
 
 
@@ -86,17 +96,29 @@ YOU BOTH NEED
      Load the spare save. F10 opens and closes the CO-OP menu.
      A notice "(Debug) Lucis Together 2.0 - Press F10 for the lobby"
      appears after loading. Close it and carry on.
-  b. BOTH: stand at the same spot on both PCs. Tell each other which
-     landmark you are at. On a new save a quest screen opens after about
-     ten seconds. Close it. Outside Hammerhead, enemies attack about 100
-     metres past the guard rail.
+  b. HOST: load your save. Walk out of Hammerhead and across the road.
+     Stay near the road. Enemies attack about 100 metres past the guard
+     rail. After about ten seconds a quest screen opens. Close it, and
+     stand still.
+     FRIEND: stay at the game's main menu. Do not load a save yet.
   c. HOST: press F10. You can enter a name for your friend to see. On the
      Network row, use the arrows to pick yours. At home, pick your Wi-Fi
      or Ethernet. Otherwise pick the one that names ZeroTier or Tailscale.
      Check it, because the first one may be wrong. Choose Host a session,
      then Copy invite. Send the code to your friend privately.
   d. FRIEND: copy the code, press F10 and choose Join a friend.
-     Then choose Resume. Your game switches to Gladio by itself.
+     HOST: press F10 when you see that your friend asks to play in your
+     story, and choose Send a copy. It sends your newest save, so save first.
+     FRIEND: after a few seconds, choose Restart. FFXV closes, opens again
+     and joins by itself. At the main menu choose Load and pick the only
+     save there. It is the host's. The screen may go dark while you are taken
+     to the host, and your game switches to Gladio by itself. Stay out of
+     battle until then. Your own saves are locked until FFXV closes.
+     If the list shows more than one save, stop and tell Josh.
+     To catch up with the host's story later, choose Newest save in the
+     co-op menu, go to the main menu and load the newest save.
+     If you had a save loaded already and are far from the host, press F10
+     and choose Go to your friend.
   e. Walk close to each other. The bar above your party's health at the
      bottom right shows your friend's name and distance. For a moment it
      should say "Together with" and their name on both PCs. A line of text
@@ -114,6 +136,10 @@ YOU BOTH NEED
 
 5. STOP AND REMOVE
 
+  FRIEND: always close the game before you play alone. The next normal
+  start opens your own saves. Leave Steam Cloud off until you have checked
+  that they are all there. The co-op copy and backups of your saves
+  are in the LucisTogether folder inside your Windows user folder.
   Close the game WITHOUT saving, and restore your backup if you want to
   undo any autosave. To remove everything, delete dinput8.dll
   and the LucisTogether files from the game folder, and disable the mod
@@ -151,8 +177,8 @@ IF SOMETHING GOES WRONG
       and allow FFXV (ffxv_s.exe). With ZeroTier or Tailscale, tick Public
       as well as Private if Private alone does not help.
   "Exploring apart"
-      Your friend is farther away than your game loads the ground. Walk
-      towards each other. The
+      Your friend is farther away than your game loads the ground. The
+      friend can press F10 and choose Go to your friend, or walk towards each other. The
       bar shows the distance and direction. Up on its dial is the way your character faces.
   Jumps or turns look wrong
       Make a text file named LucisTogether.ini next to dinput8.dll with:
