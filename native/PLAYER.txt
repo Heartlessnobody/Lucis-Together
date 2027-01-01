@@ -8,12 +8,14 @@ one of the two PCs does not work properly with this one.
 WHAT WORKS
   You see each other walk, run, stop, turn and jump.
   You can switch character in the co-op menu, outside battle.
-  You can walk up to about 100 metres apart. Farther than that, the
-  character that stands in for your friend goes back to being a normal
-  party member until you meet again.
+  You can walk far apart. Where your game has no ground loaded that far
+  out, the character that stands in for your friend goes back to being a
+  normal party member until you meet again.
   Press F9 when you stand near each other to fight one enemy together.
   It appears in both games and shares its health and position. F9 again
   calls it off. This part is new and barely tested.
+  Menus, the map and tips do not pause the game during a session, so
+  enemies can still hit you while you are in one.
 WHAT DOES NOT
   Other enemies, quests, items and saves are not shared.
   Party members nobody plays act on their own on each PC, so they can
@@ -149,7 +151,8 @@ IF SOMETHING GOES WRONG
       and allow FFXV (ffxv_s.exe). With ZeroTier or Tailscale, tick Public
       as well as Private if Private alone does not help.
   "Exploring apart"
-      You are more than 100 metres apart. Walk towards each other. The
+      Your friend is farther away than your game loads the ground. Walk
+      towards each other. The
       bar shows the distance and direction. Up on its dial is the way your character faces.
   Jumps or turns look wrong
       Make a text file named LucisTogether.ini next to dinput8.dll with:

@@ -2,7 +2,7 @@
 
 **The end goal: the world is fully synced to the host.** Both players see the same enemies, fights, time of day and story, and the host's game decides.
 
-Last updated January 1, 2027, during the first tests on two real PCs with alpha 7. More will be added as the tests go on.
+Last updated January 1, 2027, after the test of alpha 10 on two real PCs. More will be added as the tests go on.
 
 - `[ ]` not started, `[~]` in progress, `[x]` done
 - *Found in testing*: seen in the real game
@@ -10,20 +10,23 @@ Last updated January 1, 2027, during the first tests on two real PCs with alpha 
 
 ## Next
 
-**Time of day sync.** Work on it has started. See [The world](#the-world).
+**A friend pulled into a far fight.** See [Fix in what already works](#fix-in-what-already-works).
 
 ## Fix in what already works
 
-- [~] **Position after a character switch.** For up to about 3 seconds, the other player stood 3 to 16 units off. Alpha 9 takes hold of the character after 0.3 seconds instead of 2 and puts them in place at once. Not yet checked in the game. *Found in testing*
+- [x] **Position after a character switch.** For up to about 3 seconds, the other player stood 3 to 16 units off. Alpha 9 takes hold of the character after 0.3 seconds instead of 2 and puts them in place at once. Passed on two real PCs. *Found in testing*
 - [ ] **Weapon display.** Gladiolus's still says "Daggers" after switching back from Ignis. *Found in testing*
 - [ ] **Health panel.** It still showed Noctis as leader for a player who was Prompto. *Found in testing*
 - [ ] **Gladiolus can't jump.** *Found in testing*
 - [~] **Short dropouts while running.** When the friend sprinted, the menu left "Together" several times for up to 2 seconds. The link was fine: the character starts to run a little late and catches up. Alpha 9 says so only if it lasts. A friend who sprints can still be a few units ahead of the character you see. *Found in testing*
 - [ ] **The friend's real health.** The bar shows only a name and a distance. *Found in testing*
-- [~] **Leaving a session.** Alpha 9 tells the other player "Your friend left", where they read "Lost contact" before. Not yet checked in the game. Closing the whole game still reads as lost contact. *Found in testing*
+- [x] **Leaving a session.** Alpha 9 tells the other player "Your friend left", where they read "Lost contact" before. Passed on two real PCs. Closing the whole game still reads as lost contact. *Found in testing*
 - [ ] **Inviting again.** The host had to leave and host again to get a new invite. A friend who left can use the old one while the host stays in the session. *Found in testing*
-- [~] **Tips and menus.** A tip box or the main menu pauses that PC, and its movement stops until it is closed. A tip during a fight stopped one PC for up to 80 seconds. A menu mod that avoids the pause has not been tested in its latest version. Alpha 9 carries on right after a pause, where alpha 7 could need up to 15 more seconds. *Found in testing*
-- [~] **Distance.** Players can go about 100 units apart. [Pull request 4](https://github.com/Heartlessnobody/Lucis-Together/pull/4) raises that to 1,000, untested in the game.
+- [x] **Tips and menus.** The main menu, map, Esc menu, quest list and tip boxes no longer pause the game during a session. All passed in the real game on one PC, and menus and tips on two.
+  - [~] Dialog windows, such as choices. Built and passed in tests, but none came up in the real game.
+  - [ ] The battle report draws on top of the Esc menu when both are open. *Found in testing*
+- [x] **Distance.** The friend is followed up to 1,900 units away. Alpha 10 passed with two real PCs 500 units apart.
+- [ ] **A friend pulled into a far fight.** When wild enemies attack one player while the other is far away, that game pulls the friend's character into the fight, over 200 units in the test. It goes back a few seconds after the fight. *Found in testing*
 
 ## Fights
 
@@ -42,10 +45,10 @@ Last updated January 1, 2027, during the first tests on two real PCs with alpha 
 
 ## The world
 
-- [~] **Time of day.** Both PCs follow the host's clock. Each game runs its own now, and the main menu and tips stop it. From the same save, loaded about 10 minutes apart, one game read 23:00 and the other 19:00, so the two players met different enemies. *Found in testing*
-- [ ] **Weather.** *Suggested*
+- [~] **Time of day.** The friend's clock is set to the host's when they link, then corrected when it drifts, for example after loading or a rest. Works on two real PCs in alpha 10. In the test the clocks drifted about 40 game seconds apart during the shared fight and stayed so. The next version closes gaps from 20 game seconds on, not yet tried in the game. A rest or a loading screen on the host is not tried there yet. Without it each game runs its own clock, and the main menu and tips stop it. From the same save, loaded about 10 minutes apart, one game read 23:00 and the other 19:00, so the two players met different enemies. *Found in testing*
+- [ ] **Weather.** The game's scripts can read the weather and override it. Whether it follows the clock is not known yet. *Suggested*
 - [ ] **Resting.** Camps and hotels move time forward and give out experience, so both players need to rest together. *Suggested*
-- [~] **Party members nobody plays.** Each game ran them by itself, so they stood in different places on each PC, and a character jumped on the other screen when a player switched to them. From alpha 9 on, the host's game decides where they stand outside battle. Not yet checked in the game. *Found in testing*
+- [x] **Party members nobody plays.** Each game ran them by itself, so they stood in different places on each PC, and a character jumped on the other screen when a player switched to them. From alpha 9 on, the host's game decides where they stand outside battle. Passed on two real PCs. While the host runs they can trail by 2 to 3 units. *Found in testing*
 - [ ] **People, traffic and animals.** *Suggested*
 - [ ] **The Regalia and chocobos.** *Suggested*
 - [ ] **Item pickups, treasure and shops.** Decide what is shared and what each player keeps. *Suggested*
