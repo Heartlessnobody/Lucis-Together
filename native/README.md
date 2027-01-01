@@ -2,7 +2,7 @@
 
 `dinput8.dll` replaces the separate `LucisTogether.exe`. FFXV loads it from the game folder, and it talks to the Flagrum mod from inside the game process. It works with the 1.9.1 mod, and with mod 2.0 either player can control any of the four characters.
 
-Tested in the real game (Steam build 6575095) with a scripted second player on the same PC: hosting, joining, joining again, the lobby, walking, turning and jumping, and with mod 2.0 changing character in a session, walking 250 units out of Hammerhead as Gladiolus and finishing a fight as him. With mod 2.0 and no second player, all four characters could be played, all 12 companion pairs followed commands, and a companion walked and was placed up to 100 units away. Still open: two real PCs, and characters other than Noctis may not jump.
+Tested in the real game (Steam build 6575095) with a scripted second player on the same PC: hosting, joining, joining again, the lobby, walking, turning and jumping, and with mod 2.0 changing character in a session, walking 250 units out of Hammerhead as Gladiolus and finishing a fight as him. With mod 2.0 and no second player, all four characters could be played, all 12 companion pairs followed commands, and a companion walked and was placed up to 100 units away. Alpha 10 also passed on two real PCs. Still open: characters other than Noctis may not jump.
 
 ## Install and remove
 
@@ -36,7 +36,7 @@ To remove it, close the game and delete `dinput8.dll` and the `LucisTogether*` f
 
 The mod reports the party, the player and the companion in a status vector (tag 6817421), and the companion's rotation in another (tag 6917421). Six groups of inbox commands, each plus the game's player number, ask for a character (999900), change to one directly (999905), pick the companion (999910), send the game's own switch event (999915), make the full change (999920) or the party change (999930, feature bit 128). FFXV ignored the first in every live test, so the DLL uses it only with an older 2.0 script. "Changing character" below gives the order it tries them in.
 
-Feature bit 4096 says that the script reports where all four party members stand, and takes orders for the two nobody plays (`src/Members.ps1`, which lists the tags and orders). It is a loop of its own, so its phase need not match the main one. The host's game should get no such orders: its AI decides, and the friend's game follows. Leave a member's order idle for one update and the game's AI has that member again, where it stands. The AI hold lasts about 42 s, as for the companion, so skip one order now and then. Checked in `tests/GraphSim.py` only, not yet in the game.
+Feature bit 4096 says that the script reports where all four party members stand, and takes orders for the two nobody plays (`src/Members.ps1`, which lists the tags and orders). It is a loop of its own, so its phase need not match the main one. The host's game should get no such orders: its AI decides, and the friend's game follows. Leave a member's order idle for one update and the game's AI has that member again, where it stands. The AI hold lasts about 42 s, as for the companion, so skip one order now and then. Passed on two real PCs in alpha 9.
 
 ## Inside the game's own menus (needs the co-op menu mod)
 
