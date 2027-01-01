@@ -211,14 +211,15 @@ static int rosterRules() {
     for (unsigned seed = 1; seed <= 3000; seed++) if (!swaps(seed)) return 1;
     return 0;
 }
-// After a character change the companion is put beside the friend at once. At any other time he walks there.
+// After a character change the companion is put beside the friend at once, unless he is only a few steps off.
+// At any other time he walks there.
 static int placedAfterChange() {
-    for (bool change : {false, true}) {
-        Motion m; m.canPlace = true; float d[3]; Pose me{}, friend_{}, companion{}; friend_.a[0] = 30; companion.a[0] = 25;
+    for (float off : {2.f, 5.f}) for (bool change : {false, true}) {
+        Motion m; m.canPlace = true; float d[3]; Pose me{}, friend_{}, companion{}; friend_.a[0] = 30; companion.a[0] = 30 - off;
         for (int i = 0; i < 5; i++) { friend_.seq = i + 1; friend_.ms = 1000 + i * 100; m.receive(friend_, friend_.ms, i == 0); }
         if (change) m.newCompanion();
-        CHECK(m.move(me, companion, 6, nullptr, 1450, d)); CHECK((d[1] > PlaceLow) == change);
-        if (change) { const float put[3]{d[0], d[1], d[2]}; companion.a[0] = 30; CHECK(m.move(me, companion, 7, put, 1500, d) && d[1] == Hold && !m.fresh); }
+        CHECK(m.move(me, companion, 6, nullptr, 1450, d)); CHECK((d[1] > PlaceLow) == (change && off > 3));
+        if (change && off > 3) { const float put[3]{d[0], d[1], d[2]}; companion.a[0] = 30; CHECK(m.move(me, companion, 7, put, 1500, d) && d[1] == Hold && !m.fresh); }
     }
     return 0;
 }

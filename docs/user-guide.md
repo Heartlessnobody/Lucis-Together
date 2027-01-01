@@ -142,7 +142,7 @@ Switching needs all four characters in your party. The new character keeps their
 - **Avoid** cars, cutscenes, slopes and ledges.
 - **Don't save.**
 - If the connection drops for a moment, it comes back by itself.
-- Party members nobody plays act on their own in each game, so they can stand in different places on your two screens.
+- In battle, party members nobody plays act on their own in each game, so they can stand in different places on your two screens. Outside battle, alpha 9 keeps them in the same places.
 
 ## Stop and remove
 
