@@ -437,5 +437,5 @@ if sys.argv[1:]: # only these parts
     print('FAILED: ' + '; '.join(failed) if failed else 'PASSED: ' + ' '.join(sys.argv[1:])); sys.exit(bool(failed))
 unit()
 with ThreadPoolExecutor() as pool:
-    for f in [pool.submit(singles), pool.submit(short), pool.submit(lambda: (linked(), lobby(), lobby(MOD2), menus()))]: f.result()
+    for f in [pool.submit(singles), pool.submit(short), pool.submit(lambda: (linked(), lobby(), lobby(MOD2), menus(), debug()))]: f.result()
 print('\n%s (%s)' % ('FAILED: ' + '; '.join(failed) if failed else 'ALL PASSED', tmp)); sys.exit(bool(failed))
