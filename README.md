@@ -2,7 +2,7 @@
 
 Two-player co-op for **Final Fantasy XV Windows Edition** on Steam. Each of you runs your own copy of the game, plays one of the four friends, and sees the other move in both games.
 
-**Status: early alpha (2.0 alpha 7).** It works in the real game on one PC with a simulated second player. The first tests on two real PCs have started, and what they find goes in the [to-do list](TODO.md).
+**Status: early alpha (2.0 alpha 7).** Alpha 7 passed its first test on two real PCs over a home network. What the tests find goes in the [to-do list](TODO.md).
 
 [Download](https://github.com/Heartlessnobody/Lucis-Together/releases) · [Install](#install-and-play) · [What doesn't work yet](#what-doesnt-yet) · [To-do list](TODO.md) · [User guide](docs/user-guide.md) · [Troubleshooting](docs/user-guide.md#troubleshooting)
 
@@ -12,16 +12,16 @@ Two-player co-op for **Final Fantasy XV Windows Edition** on Steam. Each of you 
 
 - **Seeing each other** stand, walk, run, turn and jump.
 - **Four characters.** Either player can switch between Noctis, Gladiolus, Ignis and Prompto, outside battle.
-- **Distance.** You can go about 100 units apart. Farther than that, the game's AI plays your friend's character until you meet again.
+- **Distance.** You can go far apart. Where your game has no ground loaded that far out, the game's AI plays your friend's character until you meet again.
 - **Co-op menu** on F10, for mouse, keyboard or controller, with an invite code to connect.
-- **Game menus.** The link stays up while one of you is in a menu, and the other can read that.
+- **No pausing.** Your game keeps running behind the main menu, map, Esc menu and tips, so your friend can play on.
 
 ## What doesn't yet
 
-- Fights, enemies, quests, items and saves are not shared. Each game keeps its own.
+- Only the test enemy you call with **F9** (from alpha 9) is shared. Other fights, enemies, quests, items and saves are separate in each game.
 - Characters other than Noctis may not jump.
 - Party members nobody plays can stand in different places on your two screens.
-- Testing on two real PCs has only just started.
+- Two real PCs have only been tested on one home network. ZeroTier and Tailscale are untested.
 
 ## Install and play
 
@@ -85,7 +85,7 @@ The goal is a world that is fully synced to the host. The [to-do list](TODO.md) 
 | Walking around together | In alpha 7 |
 | Switching characters | In alpha 7 |
 | Test on two real PCs | First tests done, more to come |
-| Fighting one enemy together | Works on two real PCs with one test enemy, in the code after alpha 7 |
+| Fighting one enemy together | Works on two real PCs with one test enemy, comes with alpha 9 |
 | Sharing ordinary enemies | In development |
 | Joining from the main menu, in the host's world | In development, [pull request 15](https://github.com/Heartlessnobody/Lucis-Together/pull/15) |
 | Time of day | In development |

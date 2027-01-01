@@ -2,7 +2,7 @@
 """Packs the player ZIP: package.py <LucisTogether-2.0.fmod> <output.zip>. Run build.sh first."""
 import hashlib, os, sys, zipfile
 here = os.path.dirname(os.path.abspath(__file__))
-MOD = '77869641c8847059a6ed2d29e7a7d1f494abd0df1a273796bf37a5c16eb8a1ad'
+MOD = 'a084cb51237a810fb2dd108e621a78f9f03332202a91c03c78b00160bf6f4c99'
 mod = open(sys.argv[1], 'rb').read()
 if hashlib.sha256(mod).hexdigest() != MOD: sys.exit('This is not the mod built for this version. If you rebuilt it from src/Graph.ps1, update MOD.')
 text = open(os.path.join(here, 'PLAYER.txt'), encoding='ascii').read().replace('\n', '\r\n').encode()

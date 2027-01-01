@@ -52,6 +52,7 @@ int wmain(int c, wchar_t** v) {
     a.state = State::Holding; a.ack = 800; status.set(a); shot(L"9-panel-weak");
     a.state = State::FriendAway; a.ack = 215; status.set(a); shot(L"14-friend-in-menu");
     a.state = State::Lost; a.live = false; status.set(a); shot(L"10-panel-lost");
+    a.state = State::Left; status.set(a); shot(L"15-friend-left");
     a.state = State::NoScript; status.set(a); toggle(); shot(L"11-no-mod");
     toggle(); a.state = State::Off; status.set(a); menus.pretend(Menus::Main); shot(L"12-main-menu-entry");
     a.state = State::Linked; a.live = true; status.set(a); SetCursorPos(h * 200 / 720, h * 346 / 720); menus.pretend(Menus::Esc); shot(L"13-esc-menu-entry");

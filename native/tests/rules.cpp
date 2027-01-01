@@ -201,8 +201,25 @@ static int rosterRules() {
     CHECK(r.theirs() == 0); r.peer(true, false, -1, -1, t + 4000); CHECK(!r.can(0, why, 96, t + 4000) && r.theirs() == 0);               // an older host is Noctis
     r.peer(false, false, -1, -1, t + 5000); CHECK(r.theirs() == 0); r.peer(true, true, 3, 3, t + 6000); r.peer(false, true, 3, 3, t + 7000); CHECK(r.theirs() == 3); r.end(); CHECK(r.theirs() == -1); // the menu keeps him while the signal is gone
     r.begin(false); r.script(0, 1, 15, false, t); CHECK(r.theirs() == -1);
+    // The party change leaves the friend's character alone for 0.3 s only. FFXV's own switch still gets 2 s.
+    for (int way : {int(Roster::Party), int(Roster::Switch)}) {
+        const int wait = way == Roster::Party ? 300 : 2000;
+        r.begin(true); r.events(true); r.parties(true); r.only(way); r.script(0, 1, 15, false, t); r.pick(2, t); r.sent(r.command(t), t); r.script(2, 1, 15, false, t + 200);
+        r.script(2, 1, 15, false, t + 100 + wait); CHECK(!r.steady()); r.script(2, 1, 15, false, t + 200 + wait); CHECK(r.steady());
+    }
     CHECK(character(2) == Roster::Ignis && character(3) == Roster::Prompto && character(-1) == -1);
     for (unsigned seed = 1; seed <= 3000; seed++) if (!swaps(seed)) return 1;
+    return 0;
+}
+// After a character change the companion is put beside the friend at once. At any other time he walks there.
+static int placedAfterChange() {
+    for (bool change : {false, true}) {
+        Motion m; m.canPlace = true; float d[3]; Pose me{}, friend_{}, companion{}; friend_.a[0] = 30; companion.a[0] = 25;
+        for (int i = 0; i < 5; i++) { friend_.seq = i + 1; friend_.ms = 1000 + i * 100; m.receive(friend_, friend_.ms, i == 0); }
+        if (change) m.newCompanion();
+        CHECK(m.move(me, companion, 6, nullptr, 1450, d)); CHECK((d[1] > PlaceLow) == change);
+        if (change) { const float put[3]{d[0], d[1], d[2]}; companion.a[0] = 30; CHECK(m.move(me, companion, 7, put, 1500, d) && d[1] == Hold && !m.fresh); }
+    }
     return 0;
 }
 // Names, distances and angles for the lobby.
@@ -333,7 +350,7 @@ int main(int c, char** v) {
     CHECK(!decodeInvite("LT8-10.0.0.1-AAAAAAAAAAAAAAAAAAAAAA==", ip, back));
     CHECK(!decodeInvite("LT9-10.0.0.1-AAAA", ip, back));
     CHECK(wrap(181) == -179 && wrap(-181) == 179);
-    if (fights() || rosterRules() || trips() || words() || stories() || names()) return 1;
+    if (fights() || rosterRules() || placedAfterChange() || trips() || words() || stories() || names()) return 1;
     puts("PASS character rules, trips to a friend, 3000 random sessions settle, atomic inbox write, fault recovery, invites, wording, names, controller, a shared save, 400 shared fights with loss, delay and healing");
     return 0;
 }

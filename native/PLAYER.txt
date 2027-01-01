@@ -12,12 +12,14 @@ WHAT WORKS
   from a copy of the host's save. The friend's own saves stay closed.
   After loading it, they are taken to the host. The screen is dark while the
   land there loads.
-  You can walk up to about 100 metres apart. Farther than that, the
-  character that stands in for your friend goes back to being a normal
-  party member until you meet again.
+  You can walk far apart. Where your game has no ground loaded that far
+  out, the character that stands in for your friend goes back to being a
+  normal party member until you meet again.
   Press F9 when you stand near each other to fight one enemy together.
   It appears in both games and shares its health and position. F9 again
   calls it off. This part is new and barely tested.
+  Menus, the map and tips do not pause the game during a session, so
+  enemies can still hit you while you are in one.
 WHAT DOES NOT
   Quests do not stay in step while you play. The friend starts from a copy
   of the host's save. When the stories drift apart, the friend asks for the
@@ -127,8 +129,9 @@ YOU BOTH NEED
   If Windows asks about FFXV and the network, click Allow. The host
   needs this.
 
-  After Leave session, the host chooses Host a session again and sends a new code.
-  The friend can join again without restarting the game.
+  If the friend chooses Leave session, they can join again with the same code,
+  without restarting the game. If the host leaves, that code stops working. The
+  host chooses Host a session again and sends a new one.
 
 
 5. STOP AND REMOVE
@@ -174,8 +177,8 @@ IF SOMETHING GOES WRONG
       and allow FFXV (ffxv_s.exe). With ZeroTier or Tailscale, tick Public
       as well as Private if Private alone does not help.
   "Exploring apart"
-      You are more than 100 metres apart. The friend can press F10 and
-      choose Go to your friend, or walk towards each other. The
+      Your friend is farther away than your game loads the ground. The
+      friend can press F10 and choose Go to your friend, or walk towards each other. The
       bar shows the distance and direction. Up on its dial is the way your character faces.
   Jumps or turns look wrong
       Make a text file named LucisTogether.ini next to dinput8.dll with:
