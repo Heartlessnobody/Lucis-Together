@@ -2,7 +2,7 @@
 
 **The end goal: the world is fully synced to the host.** Both players see the same enemies, fights, time of day and story, and the host's game decides.
 
-Last updated January 1, 2027, during the first tests on two real PCs with alpha 7. More will be added as the tests go on.
+Last updated January 1, 2027, after the test of alpha 9 on two real PCs. More will be added as the tests go on.
 
 - `[ ]` not started, `[~]` in progress, `[x]` done
 - *Found in testing*: seen in the real game
@@ -14,13 +14,13 @@ Last updated January 1, 2027, during the first tests on two real PCs with alpha 
 
 ## Fix in what already works
 
-- [~] **Position after a character switch.** For up to about 3 seconds, the other player stood 3 to 16 units off. Alpha 9 takes hold of the character after 0.3 seconds instead of 2 and puts them in place at once. Not yet checked in the game. *Found in testing*
+- [x] **Position after a character switch.** For up to about 3 seconds, the other player stood 3 to 16 units off. Alpha 9 takes hold of the character after 0.3 seconds instead of 2 and puts them in place at once. Passed on two real PCs. *Found in testing*
 - [ ] **Weapon display.** Gladiolus's still says "Daggers" after switching back from Ignis. *Found in testing*
 - [ ] **Health panel.** It still showed Noctis as leader for a player who was Prompto. *Found in testing*
 - [ ] **Gladiolus can't jump.** *Found in testing*
 - [~] **Short dropouts while running.** When the friend sprinted, the menu left "Together" several times for up to 2 seconds. The link was fine: the character starts to run a little late and catches up. Alpha 9 says so only if it lasts. A friend who sprints can still be a few units ahead of the character you see. *Found in testing*
 - [ ] **The friend's real health.** The bar shows only a name and a distance. *Found in testing*
-- [~] **Leaving a session.** Alpha 9 tells the other player "Your friend left", where they read "Lost contact" before. Not yet checked in the game. Closing the whole game still reads as lost contact. *Found in testing*
+- [x] **Leaving a session.** Alpha 9 tells the other player "Your friend left", where they read "Lost contact" before. Passed on two real PCs. Closing the whole game still reads as lost contact. *Found in testing*
 - [ ] **Inviting again.** The host had to leave and host again to get a new invite. A friend who left can use the old one while the host stays in the session. *Found in testing*
 - [x] **Tips and menus.** The main menu, map, Esc menu, quest list and tip boxes no longer pause the game during a session. All passed in the real game on one PC.
   - [~] Dialog windows, such as choices. Built and passed in tests, but none came up in the real game.
@@ -47,7 +47,7 @@ Last updated January 1, 2027, during the first tests on two real PCs with alpha 
 - [~] **Time of day.** Both PCs follow the host's clock. Each game runs its own now, and the main menu and tips stop it. From the same save, loaded about 10 minutes apart, one game read 23:00 and the other 19:00, so the two players met different enemies. *Found in testing*
 - [ ] **Weather.** *Suggested*
 - [ ] **Resting.** Camps and hotels move time forward and give out experience, so both players need to rest together. *Suggested*
-- [~] **Party members nobody plays.** Each game ran them by itself, so they stood in different places on each PC, and a character jumped on the other screen when a player switched to them. From alpha 9 on, the host's game decides where they stand outside battle. Not yet checked in the game. *Found in testing*
+- [x] **Party members nobody plays.** Each game ran them by itself, so they stood in different places on each PC, and a character jumped on the other screen when a player switched to them. From alpha 9 on, the host's game decides where they stand outside battle. Passed on two real PCs. While the host runs they can trail by 2 to 3 units. *Found in testing*
 - [ ] **People, traffic and animals.** *Suggested*
 - [ ] **The Regalia and chocobos.** *Suggested*
 - [ ] **Item pickups, treasure and shops.** Decide what is shared and what each player keeps. *Suggested*
