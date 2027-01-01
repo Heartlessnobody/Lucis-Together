@@ -1,7 +1,8 @@
 // The time of day. The guest's clock follows the host's, and the host's is never touched.
 //
 // Both games run their clocks at the same speed, so from the same save little is left to do.
-// They drift apart while one of them loads, and when the host rests. A large difference is set
+// They drift apart while one of them loads, when the host rests, and by up to a game minute
+// in a fight: in the real game the host's clock lost 45 game seconds there while its script ran on. A large difference is set
 // at once. A small one is worked off by stopping or rushing the guest's clock for a few seconds,
 // so the sky does not jump. While the host's game stands still, so does its clock, and the guest
 // ends up waiting for it. The script half is src/Clock.ps1. This file has no Windows calls.
@@ -14,8 +15,8 @@ struct ClockOrder { int number; float value; };
 
 class Clock {
     enum Run : uint8_t { Normal, Stopped, Rushed };
-    static constexpr float Jump = 10 / 60.f, Off = 1 / 60.f, Near = 10 / 3600.f; // hours of game time
-    static constexpr float Rush = 128;       // game seconds a second, about four times the normal speed
+    static constexpr float Jump = 10 / 60.f, Off = 20 / 3600.f, Near = 10 / 3600.f; // hours of game time. Two linked games read up to 9 s apart when nothing is wrong
+    static constexpr float Rush = 64;        // game seconds a second, twice the normal speed, so that it does not overshoot
     Run run_{}; int64_t again_{}, jumpAt_{}; int jumps_{}, frees_{};
     bool set(Run want, int64_t now, ClockOrder& o) {
         if (want != run_) { run_ = want; frees_ = want == Normal ? 2 : 0; }
