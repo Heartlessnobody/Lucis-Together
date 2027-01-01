@@ -3,6 +3,9 @@
 // the first page, y is 1 while the game is paused, and z counts the writes. The mod
 // also keeps a vector that says whether a session runs: the menus pause the game
 // only while its x is 0. Without the mod nothing is found and nothing is written.
+// Small tip boxes are drawn by the program alone, and no script hears them open. So
+// during a session this file looks for one that holds the pause, takes that pause over
+// and asks the mod's permanent script to let go of it. See tip().
 #pragma once
 #include "bridge.h"
 
@@ -11,16 +14,23 @@ class Menus {
 public:
     enum Kind { Nothing, Main, Esc, Map };
 private:
-    static constexpr float TagMain = 7643517, TagEsc = 7643617, TagMap = 7643717, TagSession = 7743629;
+    static constexpr float TagMain = 7643517, TagEsc = 7643617, TagMap = 7643717, TagBeat = 7643817, TagAsk = 7643917, TagSession = 7743629;
     static constexpr int MaxSpots = 256, Stale = 500, MaxScans = 6;
     static constexpr size_t Chunk = 256 * 1024;
     struct Spot { uint8_t* at; float tag; float w; int64_t changed; int flips; };
+    // Offsets in ffxv_s.exe (Steam build 6575095): the pointer to the pause manager, and the first
+    // function of a tip box that is checked. In the manager: the counter and the tip box. In the tip
+    // box: 1 while this tip holds the pause. The program lowers the counter at closing only if it is 1.
+    static constexpr size_t Manager = 0x45E0090, TipMethod = 0x12B89C0, Counter = 0xF4, Tip = 0x1E8, Method = 0x58, Holds = 0x258;
     // In the image's data section, which the scan leaves out. See Bridge.
     alignas(16) uint8_t buffer_[Chunk + 16]; Spot spots_[MaxSpots]; int count_;
-    std::atomic<bool> stop_, session_, asked_; std::atomic<int> open_, top_; bool halted_;
+    std::atomic<bool> stop_, session_, asked_; std::atomic<int> open_, top_; bool halted_; float asking_; int looks_;
     static int64_t now() { return int64_t(GetTickCount64()); }
 
+    static bool count(float x) { return x >= 0 && x < 1048576 && x == float(int(x)); }
     static float tagOf(const Vec& v) {
+        if (v.w == TagAsk) return count(v.x) && v.y == 0 && v.z == 0 ? TagAsk : 0;
+        if (v.w == TagBeat || v.w == TagBeat + 1) return count(v.x) && (v.y == 0 || v.y == 1) && v.z >= 0 && v.z < 16777216 ? TagBeat : 0;
         if ((v.x != 0 && v.x != 1) || (v.y != 0 && v.y != 1) || !(v.z >= 0 && v.z < 16777216)) return 0;
         for (float t : {TagMain, TagEsc, TagMap}) if (v.w == t || v.w == t + 1) return t;
         return v.w == TagSession && v.y == 0 && v.z == 0 ? TagSession : 0;
@@ -42,24 +52,58 @@ private:
         });
         std::memset(buffer_, 0, sizeof buffer_);
         for (int i = 0; i < count_; i++) for (int j = 0; j < had; j++) if (old[j].at == spots_[i].at && old[j].tag == spots_[i].tag) spots_[i] = old[j]; // it has proved itself
-        int n[4]{}; for (int i = 0; i < count_; i++) n[spots_[i].tag == TagMain ? 0 : spots_[i].tag == TagEsc ? 1 : spots_[i].tag == TagMap ? 2 : 3]++;
-        log("Menu scan in %lld ms: main=%d esc=%d map=%d session=%d", static_cast<long long>(now() - begin), n[0], n[1], n[2], n[3]);
+        int n[6]{}; for (int i = 0; i < count_; i++) { const float t = spots_[i].tag; n[t == TagMain ? 0 : t == TagEsc ? 1 : t == TagMap ? 2 : t == TagSession ? 3 : t == TagBeat ? 4 : 5]++; }
+        log("Menu scan in %lld ms: main=%d esc=%d map=%d session=%d beat=%d ask=%d", static_cast<long long>(now() - begin), n[0], n[1], n[2], n[3], n[4], n[5]);
     }
     // Changes only a vector that is still exactly the mod's, and only its x.
-    static bool put(uint8_t* at, float x) {
-        alignas(16) Vec was{1 - x, 0, 0, TagSession}, want{x, 0, 0, TagSession}, seen;
+    static bool put(uint8_t* at, float tag, float from, float x) {
+        alignas(16) Vec was{from, 0, 0, tag}, want{x, 0, 0, tag}, seen;
         if (!(reinterpret_cast<uintptr_t>(at) & 15)) return lt_swap(at, &was, &want) == 1;
         return lt_copy(&seen, at, 16) && !std::memcmp(&seen, &was, 16) && lt_store12(at, &want) == 1;
+    }
+    template <class T> static bool read(const uint8_t* at, T& to) { return lt_copy(&to, at, sizeof to) != 0; }
+    // The tip box that holds the pause now, or null. Everything is checked, so another build of the game finds nothing.
+    static uint8_t* heldTip() {
+        const auto base = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr)); uint8_t *m = nullptr, *tip = nullptr, **methods = nullptr, *method = nullptr, holds = 0; int counter = 0;
+        return read(base + Manager, m) && m && read(m + Counter, counter) && counter > 0 && read(m + Tip, tip) && tip && !(reinterpret_cast<uintptr_t>(tip) & 7) && read(tip, methods) && methods &&
+            read(reinterpret_cast<uint8_t*>(methods) + Method, method) && method == base + TipMethod && read(tip + Holds, holds) && holds == 1 ? tip : nullptr;
+    }
+    // Changes the one byte from 1 to 0, and only if nothing around it changes at the same time.
+    static bool takeOver(uint8_t* tip) {
+        uint8_t* const at = tip + Holds; uint8_t* const line = reinterpret_cast<uint8_t*>(reinterpret_cast<uintptr_t>(at) & ~uintptr_t(15));
+        alignas(16) uint8_t was[16], want[16]; if (!lt_copy(was, line, 16) || was[at - line] != 1) return false;
+        std::memcpy(want, was, 16); want[at - line] = 0; return lt_swap(line, was, want) == 1;
+    }
+    // The permanent script's beat, if exactly one is going.
+    const Spot* beating() const { const Spot* one = nullptr; for (int i = 0; i < count_; i++) if (spots_[i].tag == TagBeat && spots_[i].flips > 1 && now() - spots_[i].changed < Stale) { if (one) return nullptr; one = &spots_[i]; } return one; }
+    // A tip box stops the game, and the co-op script with it. The program raised the pause counter and will lower it at
+    // closing only if the tip's byte is still 1. Clear the byte, so lowering is ours to do, and ask the script to do it once.
+    // Requests are numbered: the script lowers once when x is one more than the number in its beat, which then goes up. The
+    // script never writes the request, because a value it kept for that would look like the request itself to the scan.
+    // Once asked it is never taken back: with the byte cleared, nobody else would lower the counter.
+    void ask(float x) { for (int i = 0; i < count_; i++) if (Vec v; spots_[i].tag == TagAsk && lt_copy(&v, spots_[i].at, 16) && tagOf(v) == TagAsk && v.x != x) put(spots_[i].at, TagAsk, v.x, x); }
+    void tip() {
+        int asks = 0; for (int i = 0; i < count_; i++) asks += spots_[i].tag == TagAsk;
+        const Spot* const beat = beating(); Vec b; const bool heard = beat && lt_copy(&b, beat->at, 16) && tagOf(b) == TagBeat;
+        if (asking_ > 0) {
+            if (asks && !(heard && b.x == asking_) && !(heard && b.x + 1 < asking_)) return; // not answered yet, and not a new script either
+            log(asks && b.x == asking_ ? "Tip: the game runs on behind it" : "Tip: the script went away before it answered"); asking_ = 0;
+        }
+        ask(0); // also the copies that no script reads
+        uint8_t* const t = session_ && asks && heard ? heldTip() : nullptr;
+        if (!t) { looks_ = 0; return; }
+        if (++looks_ < 2 || !takeOver(t)) return; // the byte may be set a moment before the counter goes up
+        looks_ = 0; asking_ = b.x + 1; ask(asking_);
     }
     bool sample() { // false when a menu that worked is gone, as after loading a save
         const float x = session_ ? 1.f : 0.f; int64_t t = now(); int kept = 0, open = Nothing, top = Nothing; bool lost = false, wrote = false, halted = false;
         for (int i = 0; i < count_; i++) {
             Spot s = spots_[i]; Vec v;
             if (!lt_copy(&v, s.at, 16) || tagOf(v) != s.tag) { lost |= s.flips > 0; continue; }
-            if (s.tag == TagSession) { if (v.x != x) wrote |= put(s.at, x); }
-            else {
+            if (s.tag == TagSession) { if (v.x != x) wrote |= put(s.at, TagSession, v.x, x); }
+            else if (s.tag != TagAsk) {
                 if (v.w != s.w) { s.w = v.w; s.changed = t; s.flips++; }
-                if (s.flips > 1 && t - s.changed < Stale) { open = s.tag == TagMain ? Main : s.tag == TagEsc ? Esc : Map; halted |= v.y == 1; if (v.x == 1 && open != Map) top = open; } // a stopped loop is a closed menu
+                if (s.tag != TagBeat && s.flips > 1 && t - s.changed < Stale) { open = s.tag == TagMain ? Main : s.tag == TagEsc ? Esc : Map; halted |= v.y == 1; if (v.x == 1 && open != Map) top = open; } // a stopped loop is a closed menu
             }
             spots_[kept++] = s;
         }
@@ -68,14 +112,15 @@ private:
         open_ = open; top_ = top; if (wrote) log("Menus keep the game running: %s", x > 0 ? "yes" : "no");
         return !lost;
     }
-    bool alive() const { for (int i = 0; i < count_; i++) if (spots_[i].flips > 1) return true; return false; }
+    bool alive() const { for (int i = 0; i < count_; i++) if (spots_[i].tag != TagBeat && spots_[i].flips > 1) return true; return false; } // a menu has been open
 public:
     void run() {
         int64_t next = now() + 8000, gap = 10000; int scans = 0; bool known = false;
         while (!stop_) {
             Sleep(50);
-            if (asked_.exchange(false) && !alive()) { next = now(); gap = 10000; scans = 0; }
+            if (asked_.exchange(false) && !(alive() && beating())) { next = now(); gap = 10000; scans = 0; }
             if (!sample()) { known = false; next = now() + 5000; gap = 10000; scans = 0; }
+            tip();
             // The first opening may create more of the mod's vectors, so look once more after it.
             if (!known && alive()) { known = true; next = now() + 3000; scans = 0; }
             if (next && now() >= next) { scan(); scans++; next = known || scans >= MaxScans ? 0 : now() + gap; gap = std::fmin(gap * 2, 120000); }
