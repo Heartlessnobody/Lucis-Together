@@ -112,7 +112,7 @@ static class Tests {
                 q=host.other;
                 q.a[0]=h.a[0];q.a[2]=h.a[2]+30;h.a[4]=0;gladio.a[0]=h.a[0];gladio.a[2]=h.a[2];
                 Check(host.Move(h,gladio,336,null)[1]>10 && host.follow==PartyLink.State.CatchingUp,"no place command: walk back to a far friend");
-                q.a[2]=h.a[2]+200;
+                host.reach=100;q.a[2]=h.a[2]+200;
                 Check(host.Move(h,gladio,337,null)==null && host.follow==PartyLink.State.Apart && host.away=="Friend 200 units ahead",host.away);
                 h.a[4]=180;host.Move(h,gladio,338,null);
                 Check(host.away=="Friend 200 units behind you",host.away);

@@ -197,7 +197,9 @@ sealed class PartyLink : IDisposable {
     public enum State{Following,CatchingUp,Apart,Blocked}
     public State follow=State.Following;
     public bool canPlace;          // the installed script has the place command
-    public float reach=100;        // how far from the player the companion may go
+    public float reach=1900;       // tested to 1980: how far from the player the companion may go
+    float limit=1e9f;              // where the ground ran out. Forgotten after two minutes
+    long limitAt;
     long checkAt=-1, nearAt=-1, placedAt=-1, retryAt=-1, strayAt=-1;
     float markX, markZ;
     int stuck, tries;
@@ -232,7 +234,8 @@ sealed class PartyLink : IDisposable {
         if(!connected || other.battle)return Leave(local,replica,prior,now);
         float x=other.a[0]-replica.a[0],z=other.a[2]-replica.a[2];
         float dx=other.a[0]-local.a[0],dz=other.a[2]-local.a[2];
-        float edge=follow==State.Apart?reach*0.85f:reach;
+        if(now-limitAt>120000)limit=1e9f;
+        float edgeAt=Math.Min(reach,limit),edge=follow==State.Apart?edgeAt*0.85f:edgeAt;
         if(dx*dx+dz*dz>edge*edge){
             follow=State.Apart;retryAt=-1;tries=0;away=Directions(local);
             return Leave(local,replica,prior,now);
@@ -245,12 +248,16 @@ sealed class PartyLink : IDisposable {
         else if(checkAt<0){checkAt=now;markX=replica.a[0];markZ=replica.a[2];}
         else if(now-checkAt>=1000){
             float mx=replica.a[0]-markX,mz=replica.a[2]-markZ;
-            stuck=mx*mx+mz*mz<1?stuck+1:0;
+            stuck=mx*mx+mz*mz<1 || drop>12?stuck+1:0; // or falling: no ground under him
             checkAt=now;markX=replica.a[0];markZ=replica.a[2];
         }
-        bool lost=!settling && (placing || lag>most*most || stuck>=(canPlace?2:10));
+        bool lost=!settling && (placing || lag>most*most || tries>0 && drop>12 || stuck>=(canPlace?2:10));
         if(now<retryAt || lost && (!canPlace || tries>=3)){
-            if(now>=retryAt)retryAt=now+10000;
+            if(now>=retryAt){
+                retryAt=now+10000;
+                float d=(float)Math.Sqrt(dx*dx+dz*dz);
+                if(d>100){limit=d*0.9f;limitAt=now;} // probably not loaded that far out
+            }
             tries=0;follow=State.Blocked;away="Companion can't reach your friend yet";
             return Leave(local,replica,prior,now);
         }
