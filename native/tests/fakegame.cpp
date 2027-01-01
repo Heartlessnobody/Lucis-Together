@@ -54,8 +54,9 @@ struct Fight {
     void open(int h, int m) { hits = h; most = m; side.create(0, false, lite ? 4 : 6); }
     void remove() { beats = 0; alive = false; health = taken = 0; dying = 0; }
     const float* held = nullptr; // whom the battle area belongs to. The real game ends the battle about a second after it dies. Taking it away may not end it
+    bool keep = false; // as when the last to die is not the one the area belongs to: the battle goes on
     void tick(Actor& own, Actor* cast, int player, bool fighting) {
-        if (!battle) held = nullptr, lonely = 0; else if (held && *held <= 0 && ++lonely > 10) { puts("AREA gone"); battle = false; }
+        if (!battle) held = nullptr, lonely = 0; else if (!keep && held && *held <= 0 && ++lonely > 10) { puts("AREA gone"); battle = false; }
         if (alive && health > 0) health = fmin(most, health + regen); // seen in the real game: about 5 per update
         const Vec spot = side.get(2), in = side.get(3); const int n = int(in.y);
         if (!fresh && (spot.w != Spot + (phase ^ 1) || in.w != Order + (phase ^ 1))) violation("fight tag", in);
@@ -208,10 +209,10 @@ static DWORD WINAPI menuThread(void* opens) { // each menu: closed, first page, 
 
 // The places of src/World.ps1, with ordinary enemies that a battle near the player holds.
 struct Places {
-    struct Foe { bool alive; float x, y, z, health, most, taken, id; int origin; int go; } *focused = nullptr;
+    struct Foe { bool alive; float x, y, z, health, most, taken, id; int origin; int go; int dead = 0; } *focused = nullptr;
     Side side; Foe wild[3]{}, *in[8]{}, made[8]{}; int phase = 0, loading = 0, goal = 0, moves = 0, hurts = 0, removed = 0, created = 0; float born = 0, index = 0, place = 0, id = 0, where[3]{}; bool fresh = true;
     static float tag(int i) { return i < 40 ? 7611001.f + i % 5 * 10000 + i / 5 * 20 : 7661001.f + (i - 40) * 10000; }
-    bool stubborn = true; int hit = -1; bool next = false; float force = 0, until = 0; // the player here hurts one of them
+    int bodies = 0; /* a beaten enemy stays this many updates */ bool stubborn = true; int hit = -1; bool next = false; float force = 0, until = 0; // the player here hurts one of them
     void open(int count, float shift) { side.create(0, false, 43); for (int k = 0; k < count; k++) wild[k] = {true, 105.f + 6 * k + shift, 73, 206, 800, 800, 0, 50925, 1, 0}; }
     void tick(bool battle) {
         if (next && hit >= 0 && hit < 2 && wild[hit].health <= 0) hit++;
@@ -234,10 +235,10 @@ struct Places {
         }
         if (!fresh && o.y == 4) { if (!in[int(o.x)]) violation("focus", o); else focused = in[int(o.x)]; }
         if (focused && focused->origin == 1) focused = nullptr;
-        focus.most = focused && focused->health > 0 && focused->alive ? focused->most : 0; focus.health = focus.most ? focused->health : 0; if (focus.most) focus.left = &focused->health;
+        focus.most = focused && (focused->health > 0 || focused->dead < bodies) && focused->alive ? focused->most : 0; focus.health = focus.most ? focused->health : 0; if (focus.most) focus.left = &focused->health;
         if (!fresh && (o.y == 2 || o.y == 3)) { goal = int(o.z); if (goal < 0 || goal > 7 || in[goal] || loading) violation("create", o); id = o.y == 2 ? o.x : in[int(o.x)] ? in[int(o.x)]->id : 0; where[0] = s.x; where[1] = s.y; where[2] = s.z; made[goal].origin = int(o.y); loading = 10; born = 1; }
         if (loading && !--loading) { made[goal] = {true, where[0], where[1], where[2], 800, 800, 0, id, made[goal].origin, 1}; in[goal] = &made[goal]; born = 2; created++; }
-        for (int k = 0; k < 8; k++) if (in[k] && (!in[k]->alive || in[k]->health <= 0)) in[k] = nullptr; else if (in[k] && in[k]->go) in[k]->x += .1f;
+        for (int k = 0; k < 8; k++) if (in[k] && (!in[k]->alive || (in[k]->health <= 0 && ++in[k]->dead > bodies))) in[k] = nullptr; else if (in[k] && in[k]->go) in[k]->x += .1f;
         for (int k = 0; k < 8; k++) {
             const Foe* f = in[k]; const float t = float(phase);
             side.put(k * 5, f ? Vec{f->health, f->most, f->taken, tag(k * 5) + t} : Vec{0, 0, 0, tag(k * 5) + t});
@@ -316,8 +317,8 @@ int main(int c, char** v) {
     Actor cast[4] = {{100, 73, 200, 37}, {102, 73, 200, 0}, {101, 73, 202, 0}, {99, 73, 202, 0}};
     Actor &noctis = cast[0], &gladio = cast[1];
     bool joined = false; Side side; side.create(6517421, misalign, mod2 ? 7 : 5);
-    static Places places; if (option(c, v, "--world", 0)) { places.open(int(option(c, v, "--wild", 3)), float(option(c, v, "--shift", 0))); places.hit = int(option(c, v, "--hit-wild", -1)); places.force = float(option(c, v, "--force", 0)); places.until = float(option(c, v, "--until", 0)); places.next = option(c, v, "--next", 0); }
-    Fight fight; if (const int hits = option(c, v, "--hits", 0)) fight.open(hits, option(c, v, "--health", 1000)); fight.regen = option(c, v, "--regen", 0); fight.stubborn = option(c, v, "--stubborn", 0); fight.shy = option(c, v, "--shy", 0); fight.drift = option(c, v, "--drift", 0); fight.seed = option(c, v, "--seed", 0); fight.ordinary = option(c, v, "--ordinary", 0);
+    static Places places; if (option(c, v, "--world", 0)) { places.open(int(option(c, v, "--wild", 3)), float(option(c, v, "--shift", 0))); places.hit = int(option(c, v, "--hit-wild", -1)); places.force = float(option(c, v, "--force", 0)); places.until = float(option(c, v, "--until", 0)); places.next = option(c, v, "--next", 0); places.bodies = int(option(c, v, "--bodies", 0)); }
+    Fight fight; fight.keep = option(c, v, "--keep", 0); if (const int hits = option(c, v, "--hits", 0)) fight.open(hits, option(c, v, "--health", 1000)); fight.regen = option(c, v, "--regen", 0); fight.stubborn = option(c, v, "--stubborn", 0); fight.shy = option(c, v, "--shy", 0); fight.drift = option(c, v, "--drift", 0); fight.seed = option(c, v, "--seed", 0); fight.ordinary = option(c, v, "--ordinary", 0);
     Sky sky; if (const int at = option(c, v, "--clock", 0)) sky.open(at); sky.deaf = option(c, v, "--deaf-clock", 0); sky.rest = option(c, v, "--rest", 0);
     Party group; if (features & 4096) { group.seed = option(c, v, "--seed", 0); group.along = option(c, v, "--along", 0); group.open(); }
     bool fresh = true; int phase = 0, ticks = 0, commands = 0, challenges = 0, placed = 0, switchAt = -1, reloadAt = reload * 10; const int leave = option(c, v, "--leave", 0) * 10; // load the save again this often, and walk out of the outpost
