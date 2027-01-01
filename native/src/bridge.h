@@ -225,10 +225,11 @@ class Bridge {
         }
         if (mode_ != Mode::Join) return;
         const bool news = link_->groupNew; link_->groupNew = false; const GroupMsg& g = link_->group;
-        const bool steady = link_->connected() && roster.steady(); groupSeq_++;
+        // From the moment the new player is known. The wait that roster.steady() adds is for the friend's character only.
+        const bool steady = link_->connected() && roster.me() >= 0 && roster.want() == roster.me() && !roster.refreshing() && roster.lane() != roster.me(); groupSeq_++;
         for (int k = 0; k < 4; k++) {
             // Never the player, and never the friend's character: that one is the companion of the main loop.
-            if (!steady || !here(k) || !(g.here >> k & 1) || k == roster.me() || k == roster.lane()) { letGo(k); continue; }
+            if (!steady || !here(k) || !(g.here >> k & 1) || k == roster.me() || k == roster.lane() || k == roster.standIn()) { letGo(k); continue; }
             if (!led_[k]) { if (!news) continue; led_[k] = true; walk_[k].canPlace = true; walk_[k].jumps = link_->motion.jumps; walk_[k].turns = link_->motion.turns; walk_[k].newCompanion(); }
             if (news) walk_[k].receive(Pose{g.ms, g.seq, g.battle, {g.at[k][0], g.at[k][1], g.at[k][2], 0, g.at[k][3], 0}}, t, !walk_[k].valid);
             const Pose stands{t, groupSeq_, false, {mate_[k].v.x, mate_[k].v.y, mate_[k].v.z, 0, 0, 0}};

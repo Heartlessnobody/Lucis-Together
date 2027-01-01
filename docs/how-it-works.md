@@ -92,6 +92,8 @@ An invite looks like `LT9-<address>-<key>`. The address is the host's private IP
 
 **Info message, `LTI1`, 123 bytes, about once a second:** the player's name, character, and whether their game is in a menu or loading (paused for 1.2 seconds or more) or they left on purpose. It is signed the same way. Version 1.9.1 of the old overlay ignores it.
 
+**Party message, `LTP1`, 148 bytes, about ten times a second, from the host only:** where the host's four party members stand and face. The guest's game steers the two nobody plays there, by the same rules as the friend's character. It is signed the same way, and older versions ignore it.
+
 Rules that keep the link safe:
 
 - Only private addresses are accepted: `10.x`, `172.16.x` to `172.31.x`, `192.168.x`, and `100.64.x` to `100.127.x`, plus this PC itself.

@@ -45,7 +45,7 @@ Last updated January 1, 2027, during the first tests on two real PCs with alpha 
 - [~] **Time of day.** Both PCs follow the host's clock. Each game runs its own now, and the main menu and tips stop it. From the same save, loaded about 10 minutes apart, one game read 23:00 and the other 19:00, so the two players met different enemies. *Found in testing*
 - [ ] **Weather.** *Suggested*
 - [ ] **Resting.** Camps and hotels move time forward and give out experience, so both players need to rest together. *Suggested*
-- [ ] **Party members nobody plays.** Each game runs them by itself, so they stand in different places on each PC. *Found in testing*
+- [~] **Party members nobody plays.** Each game ran them by itself, so they stood in different places on each PC, and a character jumped on the other screen when a player switched to them. From alpha 9 on, the host's game decides where they stand outside battle. Not yet checked in the game. *Found in testing*
 - [ ] **People, traffic and animals.** *Suggested*
 - [ ] **The Regalia and chocobos.** *Suggested*
 - [ ] **Item pickups, treasure and shops.** Decide what is shared and what each player keeps. *Suggested*
