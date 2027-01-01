@@ -362,7 +362,7 @@ def lobby(new=()): # new: mod 2.0, and the characters are picked by clicking
         # A Wine prefix has one desktop, so each screen needs its own.
         for d in (A[1:], B[1:]): subprocess.run(['cp', '-a', os.environ['HOME'] + '/.wine', tmp + '/wine' + d], check=True)
         time.sleep(1); screens += [subprocess.Popen(['openbox', '--sm-disable'], env=dict(env, DISPLAY=d), stderr=subprocess.DEVNULL) for d in (A, B)] # focus needs a window manager
-        h, j = (Game(('picker-' if new else 'lobby-') + n, 'Menus=1', '--seconds', 85 if new else 52, '--window', 720, '--seed', s, '--walk', 0, '--menus', 0, *new, display=d) for n, d, s in (('host', A, 0), ('join', B, 2)))
+        h, j = (Game(('picker-' if new else 'lobby-') + n, 'Menus=1', '--seconds', 85 if new else 52, '--window', 720, '--seed', s, '--walk', 0, '--menus', 0, '--tips', 1, *new, display=d) for n, d, s in (('host', A, 0), ('join', B, 2)))
         time.sleep(6)
         for d in (A, B): x(d, 'mousemove', 60, 650, 'click', 1) # the virtual desktop does not focus a new window by itself
         check(until(h, 'BAR shown') and until(j, 'BAR shown') and 'LOBBY open' not in h.sofar() + j.sofar(), 'a hint names the key once the game has focus, and the lobby stays closed'); shot(A, 'hint')
@@ -409,6 +409,11 @@ def lobby(new=()): # new: mod 2.0, and the characters are picked by clicking
         check(not h.end['violations'] and not j.end['violations'], 'lobby games: no write outside the inbox and the session flag')
         flags = [re.findall(r'COOP%d (\d)' % i, g.text) for g in (h, j) for i in (0, 1)]
         check(flags[:2] == [['1', '0']] * 2 and flags[2:] == [['1']] * 2, "menus keep the game running while the session is open: %s" % flags)
+        for g, who in (h, 'host'), (j, 'guest'):
+            stops = [(a, n) for a, n in re.findall(r"(TIP|DIALOG) open[^\n]*\n(?:(?!WORLD|TIP|DIALOG)[^\n]*\n)*WORLD stops\n((?:(?!TIP|DIALOG)[^\n]*\n)*)", g.text)]
+            ran = {k: sum(a == k and 'WORLD runs' in n for a, n in stops) for k in ('TIP', 'DIALOG')}
+            check(ran['TIP'] >= 2 and ran['DIALOG'] >= 2 and len(stops) > sum(ran.values()) and ran['TIP'] == g.log.count('Tip: ') and ran['DIALOG'] == g.log.count('Dialog: '), "tips and dialogs: %s's game runs on behind them, only in the session: %s of %d" % (who, ran, len(stops)))
+            check(set(re.findall(r'TIPS (.*)', g.text)) == {'count=0 wanted=0'}, "tips and dialogs: %s's game never stays paused" % who)
     finally:
         for s in screens: s.terminate()
         for d in (A[1:], B[1:]): shutil.rmtree(tmp + '/wine' + d, ignore_errors=True)
@@ -426,7 +431,7 @@ def menus():
     try:
         subprocess.run(['cp', '-a', os.environ['HOME'] + '/.wine', tmp + '/wine75'], check=True)
         time.sleep(1); screens.append(subprocess.Popen(['openbox', '--sm-disable'], env=dict(env, DISPLAY=d), stderr=subprocess.DEVNULL))
-        g = Game('menus', 'Menus=1', '--seconds', 40, '--window', 720, '--walk', 0, '--menus', 18, '--steal', 31, display=d)
+        g = Game('menus', 'Menus=1', '--seconds', 40, '--window', 720, '--walk', 0, '--menus', 18, '--tips', 1, '--steal', 31, display=d)
         time.sleep(6); x('mousemove', 60, 650, 'click', 1); check(until('BAR shown'), 'menus: the hint shows'); x('key', '--delay', 150, OPEN, 'Down'); check(until('LOBBY open', 1, 5) and 'GAMEKEY 40' not in g.sofar(), 'menus: a key right after ' + OPEN + ' goes to the lobby'); time.sleep(.5); x('key', OPEN); check(until('LOBBY closed'), 'menus: lobby closed')
         check(until('ENTRY shown'), 'menus: entry shows in the main menu'); shown = g.sofar(); check(shown.index('MENU open 1') < shown.index('ENTRY shown'), 'menus: not before the menu opens')
         subprocess.run(['import', '-display', d, '-window', 'root', out + '/entry-main.png'], check=False)
@@ -437,7 +442,7 @@ def menus():
         check(until('STOLE', 1, 12), 'menus: the game takes the keyboard'); time.sleep(.6); x('key', 'Down'); time.sleep(.3); x('key', OPEN)
         check(until('LOBBY closed', 2, 4) and 'GAMEKEY 40' not in g.sofar(), 'menus: the lobby takes it back, so no key reaches the game'); g.done()
         check('Game menu: main, game paused' in g.log and 'Game menu: main, game running' in g.log and 'Game menu: Esc, game running' in g.log, 'menus: the log tells whether the game runs behind each menu')
-        check(not g.end['violations'] and 'COOP' not in g.text, 'menus: nothing written without a session')
+        check(not g.end['violations'] and 'COOP' not in g.text and 'TIP open' in g.text and 'the game runs on' not in g.log, 'menus: nothing written without a session')
     finally:
         for s in screens: s.terminate()
         shutil.rmtree(tmp + '/wine75', ignore_errors=True)

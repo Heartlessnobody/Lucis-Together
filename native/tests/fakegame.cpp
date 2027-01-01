@@ -2,6 +2,7 @@
 // src/Graph.ps1 (two phases, 100 ms apart) over private heap memory and prints
 // what each actor did. It has no AI, collision, animation or engine scheduling,
 // so a pass here says nothing about how the companion looks in FFXV.
+#include <io.h>
 #include <windows.h>
 #include <unknwn.h>
 #include <cmath>
@@ -201,6 +202,32 @@ static DWORD WINAPI menuThread(void* opens) { // each menu: closed, first page, 
     }
 }
 
+// One write per line, so two threads can't mix their lines.
+template <class... A> static void say(const char* form, A... a) { char line[256]; const int n = snprintf(line, sizeof line, form, a...); _write(1, line, unsigned(n)); }
+// The program's own pause, tip box and dialog window, at the real game's offsets. A tip opens every 4 s for 1.5 s, and every third one closes
+// at once. A dialog opens in between, and some open over a tip. Leaving at a count of 0 does nothing, so a count that is off leaves the world stopped.
+static uint8_t world[0x4E00000]; // no file size: it only makes the offsets exist
+static DWORD WINAPI tipThread(void*) {
+    alignas(16) static uint8_t manager[0x400], tip[0x400], settings[32]; static void *tipMethods[16], *methods[16], *holder[2];
+    const auto base = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr)); int counter = 0;
+    volatile uint8_t &holds = tip[0x258], &wanted = settings[0xD], &paused = settings[0xC]; volatile int& handle = *reinterpret_cast<int*>(tip + 0x220); handle = -1;
+    if (base + 0x45E0090 < world || base + 0x4CEDDE0 > world + sizeof world) { say("TIPS have no room\n"); return 0; }
+    tipMethods[11] = base + 0x12B89C0; *reinterpret_cast<void***>(tip) = tipMethods; *reinterpret_cast<void**>(manager + 0x1E8) = tip; *reinterpret_cast<void**>(base + 0x45E0090) = manager;
+    methods[3] = base + 0x692D3C0; methods[4] = base + 0xD8C9F0; *reinterpret_cast<void***>(settings) = methods; holder[1] = settings; *reinterpret_cast<void***>(base + 0x4CEDDD8) = holder;
+    const auto enter = [&] { if (++counter == 1) wanted = 1; }; const auto leave = [&] { if (--counter == 0) wanted = 0; else if (counter < 0) counter = 0; };
+    bool window = false; int opened = 0;
+    for (int n = 0;; n++, Sleep(10)) {
+        const int t = n % 400;
+        if (t == 200) { holds = 1; handle = ++opened; enter(); say("TIP open %d\n", opened); }
+        if (opened && t == 200 + (opened % 3 == 0 ? 6 : 150)) { handle = -1; if (holds) leave(); holds = 0; say("TIP closed\n"); }
+        const bool dialog = (t >= 20 && t < 120) || (opened % 4 == 1 && t >= 250 && t < 300); // the second kind opens over a tip
+        if (dialog != window) { window = dialog; if (dialog) enter(); else leave(); say("DIALOG %s\n", dialog ? "open" : "closed"); const Vec d{dialog ? 1.f : 0.f, float(paused), float(n), 7644017}; _mm_store_ps(&menuPage[56].x, _mm_loadu_ps(&d.x)); }
+        else if (dialog && n % 10 == 0) { const Vec d{1, float(paused), float(n), 7644017.f + float(n / 10 & 1)}; _mm_store_ps(&menuPage[56].x, _mm_loadu_ps(&d.x)); }
+        if (t == 199) say("TIPS count=%d wanted=%d\n", counter, wanted);
+        if (paused != wanted) { paused = wanted; say("WORLD %s\n", paused ? "stops" : "runs"); } // once a frame
+    }
+}
+
 int main(int c, char** v) {
     lite = option(c, v, "--lite", 0); stealAt = option(c, v, "--steal", 0);
     if (const int h = option(c, v, "--window", 0)) CreateThread(nullptr, 0, windowThread, reinterpret_cast<void*>(INT_PTR(h)), 0, nullptr);
@@ -223,6 +250,7 @@ int main(int c, char** v) {
         menuPage = static_cast<Vec*>(VirtualAlloc(nullptr, 65536, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
         menuPage[0] = menuPage[64] = {0, 0, 0, 7643517}; menuPage[8] = menuPage[72] = {0, 0, 0, 7643617}; menuPage[16] = menuPage[24] = {0, 0, 0, 7743629};
         menuPage[80] = {5, 0, 0, 7743629}; // not ours: x is neither 0 nor 1
+        if (option(c, v, "--tips", 0)) { menuPage[56] = menuPage[60] = {0, 0, 0, 7644017}; CreateThread(nullptr, 0, tipThread, nullptr, 0, nullptr); }
         CreateThread(nullptr, 0, menuThread, reinterpret_cast<void*>(INT_PTR(m)), 0, nullptr);
     }
     // Compiled template copies: right tags, never updated.
@@ -315,7 +343,7 @@ int main(int c, char** v) {
         if (ground == 73 && puppet.y < 70) puppet.y = 73;
         moveY = float(fmax(ground - puppet.y, puppet.climb - 0.05)); puppet.climb = puppet.y + moveY <= ground + .0001 ? 0 : puppet.climb - 0.1;
         FILETIME f; GetSystemTimeAsFileTime(&f);
-        printf("T %lld %d %.4f %.4f %.4f %.2f %.4f %.4f %.4f %.2f %d %d\n", ((int64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime) / 10000,
+        say("T %lld %d %.4f %.4f %.4f %.2f %.4f %.4f %.4f %.2f %d %d\n", ((int64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime) / 10000,
                joined, own.x, own.y, own.z, own.yaw, puppet.x, puppet.y, puppet.z, puppet.yaw, mod2 ? player : joined, mod2 ? lane : !joined);
         for (int frame = 0; frame < 6; frame++) { // ~60 fps
             Sleep(16); if (frame == 3 && fight.side.page) fight.tick(own, cast, mod2 ? player : joined, fighting);

@@ -52,7 +52,7 @@ A tag alone is not enough, because the game also keeps unused templates with the
 
 The command slots are the only thing it writes. It swaps in a command only while the slot still holds the idle value, so it can't overwrite something the game has changed. It installs no hooks and changes no game code.
 
-One exception is off by default: with `Menus=1` and a separate test mod, the DLL also writes one number that says whether a session is running.
+There are two exceptions. With the co-op menu mod, the DLL also writes a number that says whether a session is running. And when a tip box or dialog window pauses the game in a session, it clears the one byte that stops the world.
 
 ### Commands
 
@@ -131,5 +131,5 @@ Both games run their clocks at the same speed, so two players who start from the
 | --- | --- |
 | Characters other than Noctis may not jump | Not fully understood. As Gladiolus, holding the jump key made him bend down and get up, but no picture shows him off the ground |
 | Switching needs all four in the party | The change makes a new party that names all four. With someone away, the DLL only hands over control, and that character can't attack or jump |
-| Menus stop shared movement | The game pauses its scripts behind its main menu, map and loading screens |
+| Loading screens stop shared movement | The game stops its scripts during them. Menus, the map and tips did too, until the no-pause menus |
 | One game version only | The script comes from build 6575095, and the DLL checks that file before it starts |
