@@ -478,9 +478,10 @@ return @{a=$s1;b=$s2;puppet=$puppet;position=$position;goal=$goal;reject=$reject
 # companion's rotation to the wrong node and the DLL waited for it forever.
 $kept=@{};foreach($v in Get-Variable -Scope Script){if($v.Value -is [Xml.XmlNode] -or $v.Value -is [array] -or $v.Value -is [hashtable]){$kept[$v.Name]=$v.Value}}
 . "$PSScriptRoot/Combat.ps1"
+. "$PSScriptRoot/World.ps1"
 . "$PSScriptRoot/Clock.ps1"
-foreach($name in 'own','pos','rot','facing','inbox','echo','status','sum','reports','entries','takes','members','party','pc','inParty','isPlayer','local','rotation','split','delta','goal'){
-  if($kept.ContainsKey($name) -and ![object]::ReferenceEquals($kept[$name],(Get-Variable $name -ValueOnly))){throw "Combat.ps1 or Clock.ps1 replaced `$$name"}
+foreach($name in 'own','pos','rot','facing','inbox','echo','status','sum','reports','entries','takes','members','party','pc','inParty','isPlayer','local','rotation','split','delta','goal','stock','placeProps','isolated','start','once','wait','askCmp','forceCmp','fullCmp','groupCmp','eventCmp','laneCmp','cmp','idleCmp','faceCmp','airCmp','placeCmp','airDelta','placeTarget','zero','objects','owner'){
+  if($kept.ContainsKey($name) -and ![object]::ReferenceEquals($kept[$name],(Get-Variable $name -ValueOnly))){throw "Combat.ps1, World.ps1 or Clock.ps1 replaced `$$name"}
 }
 $lanes=@(foreach($k in 0..3){New-Lane $k})
 $kept=@{};foreach($v in Get-Variable -Scope Script){if($v.Value -is [Xml.XmlNode] -or $v.Value -is [array] -or $v.Value -is [hashtable]){$kept[$v.Name]=$v.Value}}
@@ -539,7 +540,9 @@ function Assert-Links($node,$pin,$targets){
 }
 
 Assert-Links $start out_ @($once)
-Assert-Links $wait out_ @($entries[1][0].alive,$fightA.begin,$clockA.begin)
+Assert-Links $wait out_ @($entries[1][0].alive,$fightA.begin,$wFlip,$clockA.begin)
+Assert-Links $wFlip in_ @($wait,$wWait)
+foreach($one2 in $wSlots){Assert-Links $one2.can in_ @($one2.end)}
 foreach($k in 0..3){
   $lane=$lanes[$k];$take=$takes[$k]
   Assert-Links $take.request inPin_ @($take.ask.go)

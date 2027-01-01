@@ -297,6 +297,12 @@ struct FightMsg {
     uint8_t target;                    // the party member it goes for, 1 to 4, or 0
 };
 
+// The game's own enemies, see herd.h. The same kind of message as the fight's.
+struct HerdFoe {
+    enum Stage : uint8_t { None, Alive, Dead, Gone };   // Gone: the game took it away, nobody beat it
+    uint16_t key; uint8_t stage; float character, spot[3], dealt, most;
+};
+struct HerdMsg { static constexpr int Count = 8; HerdFoe foe[Count]; };
 // The host's clock, see clock.h. Only the host sends it, in a signed message of its own.
 struct ClockMsg { float hour, day; };
 // Where the host's four party members stand, by the game's player numbers. The guest's game
@@ -320,6 +326,9 @@ class Link {
     static constexpr int Size = 114, Signed = 82;
     static constexpr uint32_t FightMagic = 0x3243544c; // LTC2
     static constexpr int FightSize = 124, FightSigned = 92;
+    static constexpr uint32_t HerdMagic = 0x3343544c; // LTC3
+    static constexpr int HerdFoeSize = 27, HerdSigned = 44 + HerdMsg::Count * HerdFoeSize, HerdSize = HerdSigned + 32;
+    int32_t herdSent_{}, herdReceived_{};
     static constexpr uint32_t ClockMagic = 0x3157544c; // LTW1
     static constexpr int ClockSize = 84, ClockSigned = 52;
     static constexpr uint32_t GroupMagic = 0x3150544c; // LTP1
@@ -393,7 +402,7 @@ class Link {
         if (!std::memcmp(b + 30, zero, 16)) return false;
         if (std::memcmp(b + 30, remote_, 16)) {
             if (connected()) return false;
-            std::memcpy(remote_, b + 30, 16); received_ = infoReceived_ = fightReceived_ = groupReceived_ = clockReceived_ = 0; clockAt = 0; groupNew = false; friendKnown = false; other = Info{}; fight = {}; fightNew = false; peers++; motion.drop();
+            std::memcpy(remote_, b + 30, 16); received_ = infoReceived_ = fightReceived_ = groupReceived_ = clockReceived_ = herdReceived_ = 0; herdNew = false; clockAt = 0; groupNew = false; friendKnown = false; other = Info{}; fight = {}; fightNew = false; peers++; motion.drop();
         }
         if (q.seq <= received_) return false;
         received_ = q.seq;
@@ -422,6 +431,23 @@ class Link {
         fightReceived_ = seq; fight = m; fightNew = true;
         return true;
     }
+    bool acceptHerd(const uint8_t* b) {
+        uint8_t mac[32];
+        if (!sign(b, mac, HerdSigned)) return false;
+        int bad = 0; for (int i = 0; i < 32; i++) bad |= mac[i] ^ b[HerdSigned + i];
+        if (bad || (b[4] != 0) == client_ || !connected() || std::memcmp(b + 8, nonce_, 16) || std::memcmp(b + 24, remote_, 16)) return false;
+        int32_t seq; std::memcpy(&seq, b + 40, 4);
+        if (seq <= herdReceived_) return false;
+        HerdMsg m{};
+        for (int i = 0; i < HerdMsg::Count; i++) {
+            HerdFoe& f = m.foe[i]; const uint8_t* p = b + 44 + i * HerdFoeSize;
+            std::memcpy(&f.key, p, 2); f.stage = p[2]; std::memcpy(&f.character, p + 3, 4); std::memcpy(f.spot, p + 7, 12); std::memcpy(&f.dealt, p + 19, 4); std::memcpy(&f.most, p + 23, 4);
+            if (f.stage > HerdFoe::Gone || !(std::fabs(f.character) < 1e9f && f.dealt >= 0 && f.dealt < 1e9f && f.most >= 0 && f.most < 1e9f)) return false;
+            for (float x : f.spot) if (!(std::fabs(x) < 1000000.f)) return false;
+        }
+        herdReceived_ = seq; herd = m; herdNew = true;
+        return true;
+    }
     bool acceptClock(const uint8_t* b) {
         uint8_t mac[32];
         if (!sign(b, mac, ClockSigned)) return false;
@@ -445,6 +471,7 @@ class Link {
         return true;
     }
 public:
+    HerdMsg herd{}; bool herdNew{};            // the friend's latest list of enemies
     ClockMsg clock{}; int64_t clockAt{};       // the host's clock and when it came, 0 for never
     GroupMsg group{}; bool groupNew{};         // the host's latest party places, taken by the bridge
     FightMsg fight{}; bool fightNew{};         // the friend's latest fight state, taken by the bridge
@@ -508,6 +535,18 @@ public:
         if (client_) send(socket_, reinterpret_cast<char*>(b), FightSize, 0);   // a lost one is replaced by the next
         else sendto(socket_, reinterpret_cast<char*>(b), FightSize, 0, reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);
     }
+    void sendHerd(const HerdMsg& m) {
+        if (!haveEndpoint_ || !connected()) return;
+        uint8_t b[HerdSize]{}; const int32_t seq = ++herdSent_;
+        std::memcpy(b, &HerdMagic, 4); b[4] = client_; std::memcpy(b + 8, remote_, 16); std::memcpy(b + 24, nonce_, 16); std::memcpy(b + 40, &seq, 4);
+        for (int i = 0; i < HerdMsg::Count; i++) {
+            const HerdFoe& f = m.foe[i]; uint8_t* p = b + 44 + i * HerdFoeSize;
+            std::memcpy(p, &f.key, 2); p[2] = f.stage; std::memcpy(p + 3, &f.character, 4); std::memcpy(p + 7, f.spot, 12); std::memcpy(p + 19, &f.dealt, 4); std::memcpy(p + 23, &f.most, 4);
+        }
+        if (!sign(b, b + HerdSigned, HerdSigned)) return;
+        if (client_) send(socket_, reinterpret_cast<char*>(b), HerdSize, 0);
+        else sendto(socket_, reinterpret_cast<char*>(b), HerdSize, 0, reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);
+    }
     void sendClock(const ClockMsg& m) {
         if (client_ || !haveEndpoint_ || !connected()) return;
         uint8_t b[ClockSize]{}; const int32_t seq = ++clockSent_;
@@ -516,7 +555,7 @@ public:
         if (sign(b, b + ClockSigned, ClockSigned)) sendto(socket_, reinterpret_cast<char*>(b), ClockSize, 0, reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);
     }
     void exchange(Pose own) {
-        uint8_t b[256];
+        uint8_t b[512];
         own.seq = ++sent_; stamp_[sent_ % 16] = now();
         if (haveEndpoint_ && pack(own, b)) {
             const int n = client_ ? send(socket_, reinterpret_cast<char*>(b), Size, 0)
@@ -544,6 +583,7 @@ public:
             if (!privateAddress(from.sin_addr.s_addr) || (!client_ && connected() && !same)) { rejected++; continue; }
             uint32_t kind = 0; if (n >= 4) std::memcpy(&kind, b, 4);
             if (n == FightSize && kind == FightMagic) { if (!same || !acceptFight(b)) rejected++; continue; }
+            if (n == HerdSize && kind == HerdMagic) { if (!same || !acceptHerd(b)) rejected++; continue; }
             if (n == ClockSize && kind == ClockMagic) { if (!same || !acceptClock(b)) rejected++; continue; }
             if (n == GroupSize && kind == GroupMagic) { if (!same || !acceptGroup(b)) rejected++; continue; }
             if (n == InfoSize) { if (!acceptInfo(b)) rejected++; continue; }

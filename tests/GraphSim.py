@@ -13,7 +13,7 @@ POS, OWN, STATUS, ECHO, INBOX, ROT, FACING = 6317421, 6517421, 6817421, 7423721,
 MOVES = ('SequenceActionActorMove', 'SequenceActionActorRotationTarget')
 AI = 'SequenceActionExecAIModeWait'
 FIGHT, PLACE, SPOT, COMMAND, TEAM, AIM = 7121521, 7221637, 7321843, 7331957, 7441871, 7551233; CLOCK, HANDS = 7823117, 7923119; BIG = 1 << 24
-VARIABLES = {'SequenceVariableInt': 0, 'SequenceVariableVector': (0., 0., 0., 0.), 'SequenceVariableFloat': 0., 'SequenceVariableObject': None, 'SequenceVariableFixid': None}
+VARIABLES = {'SequenceVariableInt': 0, 'SequenceVariableVector': (0., 0., 0., 0.), 'SequenceVariableFloat': 0., 'SequenceVariableObject': None, 'SequenceVariableFixid': None, 'SequenceVariableString': None}
 
 SAVES = (0, 1, 3, 2) # the save's numbers to player numbers: they swap Ignis and Prompto
 NAMES = ['SAVE_PLAYER_' + x for x in ('NOCTIS', 'GLADIOLUS', 'IGNIS', 'PROMPTO')]
@@ -37,10 +37,10 @@ class Sim:
         self.slots = {i: VARIABLES[k] for i, k in self.kind.items() if k in VARIABLES and i >= 1155}
         for i, k in self.kind.items(): # a fixid variable can start with a value of its own
             if k == 'SequenceVariableFixid' and i in self.slots and self.nodes[i].findtext('data_/prefix_'): self.slots[i] = self.nodes[i].findtext('data_/prefix_') + self.nodes[i].findtext('data_/value_')
+        self.enemies = {}; self.targets = {}; self.motion = BIG + 77; self.ordinary = []; self.picked = None; self.area = None; self.joins = 0; self.used = []; self.lists = collections.defaultdict(list); self.loads = self.scenes = True; self.numbers = {}; self.rewards = []; self.health = [700., 500., 200., 400.]   # number: [health, highest, position]; False: the game cannot create one
         self.slots.update({i: int(self.text(i, 'value_')) for i, k in self.kind.items() if k == 'SequenceVariableInt' and i in self.slots})
-        self.enemies = {}; self.targets = {}; self.motion = BIG + 77; self.ordinary = []; self.picked = None; self.area = None; self.joins = 0; self.used = []; self.lists = collections.defaultdict(list); self.loads = self.scenes = True; self.health = [700., 500., 200., 400.]   # number: [health, highest, position]; False: the game cannot create one
         self.day = 3.40625; self.speed = 32.; self.dayAt = 0.  # the game's clock in days, game seconds a second, and when that was
-        self.closed = {i: self.text(i, 'closed_') == 'True' for i, k in self.kind.items() if k == 'SequenceActionGate' and i >= 1155}
+        self.ids = {}; self.closed = {i: self.text(i, 'closed_') == 'True' for i, k in self.kind.items() if k == 'SequenceActionGate' and i >= 1155}
         self.read = {}; self.created = None
         self.party = {k: [100. + 10 * k, 73., 200. + 10 * k] for k in range(4)}
         self.player = 0; self.battle = False; self.pending = False; self.changing = False; self.seen = set(); self.current = 0; self.request_works = request_works
@@ -73,13 +73,16 @@ class Sim:
             return self.targets.get(self.actor(*self.one(i, 'inValue_')))
         if k == 'SequenceVariableGetInList': return self.picked
         if k == 'SequenceVariableObject': return self.slots[i] if self.slots[i] in self.enemies else None
-        if k in ('SequenceActionActorCreate', 'SequenceActionSCActorCreate'): return self.created
+        if k in ('SequenceActionActorCreate', 'SequenceActionSCActorCreate', 'SequenceActionActorCloneCreate'): return self.created
         assert k == 'SequenceActionGetPartyMembers', k
         n = MEMBERS.index(pin); return n if n in self.party else None
     def value(self, i, pin):
         k = self.kind[i]
         if k in VARIABLES: return self.actor(i, pin) if k == 'SequenceVariableObject' else self.slots[i]
         if k in ('SequenceActionActorCreate', 'SequenceActionSCActorCreate'): return self.created
+        if k in ('SequenceActionActorCloneCreate', 'SequenceVariableGetInList'): return self.actor(i, pin)
+        if k == 'SequenceOperatorSwitchValueIntToString':
+            v = self.value(*self.one(i, 'inputValuePin_')); return next((self.text(i, 'resultValue%d_' % n) for n in range(1, 12) if int(self.text(i, 'condition%d_' % n)) == v), '')
         if k == 'SequenceVariableWorldTimer': return {'hourFloat_': self.clock() % 1 * 24, 'days_': Other(self.clock())}[pin]
         if k == 'SequenceOperatorAdd': return self.value(*self.one(i, 'in1_')) + self.value(*self.one(i, 'in2_'))
         if k == 'SequenceActionActorGetStatusInt': return self.read[i]
@@ -209,14 +212,15 @@ class Sim:
         elif k in ('SequenceActionActorCreate', 'SequenceActionSCActorCreate'):
             scene = 'SC' in k; crew = self.one(i, 'spawnSets_')[0] if scene else i
             if scene: assert self.kind[crew] == 'SequenceActionSCPersonalSetting' and self.text(i, 'roleSetType_') == 'ROLE_SET_TYPE_VS0'
-            where = self.value(*self.one(i, 'position_'))[:3]; self.log.append((self.now, 'create' if scene else 'plain', self.text(crew, 'charaEntry_' if scene else 'CharaEntry_')))
+            where = self.value(*self.one(i, 'position_'))[:3]; file = self.value(*self.one(crew, 'inCharEntryPath_')) if (crew, 'inCharEntryPath_') in self.links else self.text(crew, 'charaEntry_' if scene else 'CharaEntry_'); self.log.append((self.now, 'create' if scene else 'plain', file))
             def born():
                 if not self.loads or scene and not self.scenes: self.fire(i, 'failed_'); return
-                self.created = 'enemy%d' % next(self.count); self.enemies[self.created] = [1000, 1000, list(where)]; self.fire(i, 'eachSpawned_' if scene else 'finished_')
+                self.created = 'enemy%d' % next(self.count); self.enemies[self.created] = [1000, 1000, list(where)]; self.ids[self.created] = self.numbers.get(file, BIG + 1); self.fire(i, 'eachSpawned_' if scene else 'finished_')
             self.later(1.2, born)
         elif k == 'SequenceActionActorGetStatusInt':
             who = self.actor(*self.one(i, 'inValue_'))
             if isinstance(who, tuple): self.read[i] = who[self.text(i, 'kind_') == 'STATUS_HP']; self.fire(i, 'out_'); return
+            if self.text(i, 'kind_') == 'STATUS_CHARACTER_ID': self.read[i] = self.ids[who]; self.fire(i, 'out_'); return
             assert who in self.enemies or who in self.party and self.text(i, 'kind_') == 'STATUS_HP'
             self.read[i] = self.enemies[who][['STATUS_HP', 'STATUS_HP_MAX'].index(self.text(i, 'kind_'))] if who in self.enemies else self.health[who]; self.fire(i, 'out_')
         elif k == 'SequenceActionActorSetStatusInt':
@@ -249,7 +253,11 @@ class Sim:
                 if self.joins > 0 or not self.area: self.joins -= 1; self.log.append((self.now, 'refused')); self.fire(i, 'failed_'); return
                 (who,) = self.lists[self.one(i, 'actorListIn_')[0]]; self.area.append(who); self.log.append((self.now, 'join', who)); self.fire(i, 'successed_')
         elif k == 'SequenceActionActorSetDeath':
-            who = self.actor(*self.one(i, 'inActor_')); self.enemies[who][0] = 0; self.log.append((self.now, 'kill', who)); self.fire(i, 'out_')
+            who = self.actor(*self.one(i, 'inActor_')); self.enemies[who][0] = 0; self.log.append((self.now, 'kill', who)); self.rewards.append(self.text(i, 'bGetExp_') == 'True'); self.fire(i, 'out_')
+        elif k == 'SequenceActionActorCloneCreate':
+            of = self.actor(*self.one(i, 'actorIPin_')); self.log.append((self.now, 'clone', of))
+            def copied(): self.created = 'copy%d' % next(self.count); self.enemies[self.created] = [1000, 1000, list(self.enemies[of][2])]; self.ids[self.created] = self.ids[of]; self.fire(i, 'finishedOPin_')
+            self.later(.6, copied)
         elif k == 'SequenceActionActorDelete':
             who = self.actor(*self.one(i, 'actor_')); self.log.append((self.now, 'delete', who)); self.later(.5, lambda: self.enemies.pop(who, None))
         else: raise AssertionError('unexpected action ' + k)
@@ -309,6 +317,43 @@ def fights(path):
     assert not s.fight(14, 0) and aim() == (0, 0, -1); s.ordinary = [(BIG + 5001, 340), (BIG + 5002, 90)]
     assert not s.fight(14, 1) and aim() == (5002, 90, 2) and not s.fight(14, 0) and aim() == (5001, 340, 1) and not s.fight(14, 2) and aim() == (5001, 340, -3); print("PASS survey: the game's own enemies are listed, and nothing is changed")
 
+W_ORDER, W_SPOT, W_ANSWER = 7661001, 7671001, 7681001
+def world(path):
+    s = Sim(path); s.run(5.06); at = lambda n, k: s.tagged((7611001, 7621001, 7631001)[n] + 20 * k)[1]
+    def order(x, n, z=0, spot=None):
+        t = s.now
+        if spot: s.send(*spot, tag=W_SPOT)
+        s.send(x, n, z, tag=W_ORDER); s.run(.21); return [a for a in s.since(t) if a[0] != 'free']
+    phases = {s.tagged(t + 20 * k)[0] for k in range(8) for t in (7611001, 7621001, 7631001, 7641001, 7651001)} | {s.tagged(t)[0] for t in (W_ORDER, W_SPOT, W_ANSWER)}; assert len(phases) == 1, 'places out of step'
+    assert all(at(n, k) == (0, 0, 0) for n in range(3) for k in range(8)) and not order(0, 1) and s.tagged(W_ANSWER)[1] == (-1, 0, 0)
+    for k in range(9): s.enemies['wild%d' % k] = [500 + k, 800, [100. + k, 70., 200.]]; s.ids['wild%d' % k] = BIG + 50925 + k
+    s.ordinary = ['wild%d' % k for k in range(9)]
+    assert not order(2, 1) and s.tagged(W_ANSWER)[1] == (3, 1, 0) and at(0, 0) == (502, 800, 0) and at(1, 0) == (102, 70, 200) and at(2, 0) == (50927, 30, 1)
+    assert not order(0, 1) and s.tagged(W_ANSWER)[1] == (1, 2, 0) and not order(2, 1) and s.tagged(W_ANSWER)[1] == (3, 1, 0) # the same enemy keeps its place
+    for k, n in enumerate((1, 3, 4, 5, 6, 7)): assert not order(n, 1) and s.tagged(W_ANSWER)[1] == (n + 1, k + 3, 0)
+    assert not order(8, 1) and s.tagged(W_ANSWER)[1] == (9, 0, 0) and not order(9, 1) and s.tagged(W_ANSWER)[1] == (-10, 0, 0)
+    print('PASS world: the game\'s own enemies each get a place and keep it')
+    t = s.now
+    for k in range(8): s.send(10. + k, 70, 5, tag=7641001 + 20 * k); s.send(100 + k, 1, tag=7651001 + 20 * k) # all in one update
+    s.run(.21); names = ['wild%d' % n for n in (2, 0, 1, 3, 4, 5, 6, 7)]; assert sorted(a for a in s.since(t) if a[0] != 'free') == sorted(('put', n, (10. + k, 70., 5.)) for k, n in enumerate(names))
+    assert [at(0, k) for k in range(8)] == [(500 + int(n[-1]) - 100 - k, 800, 100 + k) for k, n in enumerate(names)] and [at(1, k)[0] for k in range(8)] == [10 + k for k in range(8)]
+    s.send(100, 1, tag=7651001); s.run(.21); assert at(0, 0)[0] == 402 # repeated: no change
+    t = s.now; s.send(900, 1, tag=7651001); s.send(0, 2, tag=7651021); s.run(.21); assert [a for a in s.since(t) if a[0] != 'free'] == [('kill', 'wild2'), ('delete', 'wild0')] and at(0, 0) == (0, 800, 900)
+    s.enemies.pop('wild2'); s.run(.5); assert at(0, 0) == at(0, 1) == (0, 0, 0) and at(0, 2)[1] == 800
+    print('PASS world: all places take a move and damage in one update, and removal and death empty a place')
+    s.enemies['wild3'][0] = 500; s.send(0, 3, tag=7651061); t = s.now; s.run(.21); assert ('kill', 'wild3') in s.since(t) and s.rewards[-1:] == [False]
+    import csv, os
+    files = {int(r['number']): r['file'] for r in csv.DictReader(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../src/enemies.csv')))}
+    s.ordinary = []
+    for n, f in files.items():     # every number finds its own file
+        s.scenes = False; got = order(n, 2, 1, (7, 70, 9)); assert got == [('create', f)], (n, f, got); s.run(1.3); assert s.tagged(W_ANSWER)[1][2] == 3
+    assert order(4711, 2, 1, (7, 70, 9)) == [('create', '')]; s.run(1.3); assert not order(900000, 2, 1, (7, 70, 9)) and s.tagged(W_ANSWER)[1][2] == 3
+    print('PASS world: each of the %d known numbers finds its file' % len(files)); s.scenes = True; s.numbers = {f: BIG + n for n, f in files.items()}
+    assert order(50925, 2, 1, (7, 70, 9)) == [('create', files[50925])] and s.tagged(W_ANSWER)[1][2] == 1; s.run(1.3); assert s.tagged(W_ANSWER)[1][2] == 2 and at(0, 1) == (1000, 1000, 0) and at(1, 1) == (7, 70, 9) and at(2, 1) == (50925, 30, 2)
+    assert order(5, 3, 0) == [('clone', 'wild5')]; s.run(.8); assert at(2, 0) == (50930, 30, 3)
+    assert not order(1, 4) and s.tagged(PLACE)[1] == (7, 70, 9) and ('join', next(e for e in s.enemies if e.startswith('enemy'))) in s.fight(9) + (s.run(1), [x[1:] for x in s.log])[1]
+    s.scenes = False; order(50925, 2, 5, (7, 70, 9)); s.run(1.3); assert s.tagged(W_ANSWER)[1][2] == 3
+    print('PASS world: a character is created by its number, copied, and can be given a battle area')
 def clocks(path):
     s = Sim(path); s.run(5.06); hour = lambda: s.tagged(CLOCK)[1][0]
     def order(number, x=0.): t = s.now; s.send(x, number, tag=HANDS); s.run(.21); return [a for a in s.since(t) if a[0] != 'free']
@@ -444,5 +489,5 @@ def main(path):
     s = Sim(path); s.run(5.05); s.send(0, 999950); s.step(); s.send(0, 999919); s.step(); s.send(0, 999924); s.step(); a = s.tagged(POS)[0]; s.run(.1); assert s.tagged(POS)[0] != a and s.status() == ([0, 1, 2, 3], 0, 1)
     print('PASS unknown commands do not stop the loop')
     members(path)
-    fights(path); clocks(path)
+    fights(path); world(path); clocks(path)
 if __name__ == '__main__': main(sys.argv[1])

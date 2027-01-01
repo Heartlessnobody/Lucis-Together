@@ -31,8 +31,8 @@ Last updated January 1, 2027, after the test of alpha 10 on two real PCs. More w
 ## Fights
 
 - [x] **One shared enemy.** F9 creates it in both games. Health and position stayed together on two real PCs. See [pull request 7](https://github.com/Heartlessnobody/Lucis-Together/pull/7).
-  - [ ] A PC that is paused by a tip or menu falls behind. Decide whether the enemy should wait. *Found in testing*
-- [~] **Ordinary enemies.** The enemies the game creates by itself are separate on each PC. At night an Iron Giant appeared by one game's own rules, so one player can meet an enemy the other doesn't have. Being worked on. *Found in testing*
+  - [ ] A PC that is paused by a tip or menu falls behind. Nothing should pause the game in co-op, so the enemy won't wait. Until that works, a paused PC has to catch up afterwards. *Found in testing*
+- [~] **Ordinary enemies.** The enemies the game creates by itself are separate on each PC. At night an Iron Giant appeared by one game's own rules, so one player can meet an enemy the other doesn't have. Sharing them worked on two real PCs. Being finished: battle mode sometimes stayed on for half a minute after the last enemy fell. *Found in testing*
 - [ ] **One fight for both.** A fight on one PC doesn't start on the other. Until it ends, movement isn't shared and the friend acts as an ordinary party member. *Found in testing*
 - [ ] **Attack timing.** The moment of each swing isn't synced, for players or enemies.
 - [ ] **Death handling.** A player who goes down can be revived, instead of getting a game over. When Noctis went into the danger state, nothing in the log showed that the friend was told. *Found in testing*
