@@ -208,6 +208,8 @@ int main(int c, char** v) {
     if (const int t = option(c, v, "--title", 0)) { puts("TITLE"); Sleep(DWORD(t) * 1000); puts("LOADED"); }
     if (ties) { tie(15 & ~party, cast); here = 15; }
     Fight fight; if (const int hits = option(c, v, "--hits", 0)) fight.open(hits, option(c, v, "--health", 1000)); fight.regen = option(c, v, "--regen", 0); fight.stubborn = option(c, v, "--stubborn", 0); fight.shy = option(c, v, "--shy", 0); fight.drift = option(c, v, "--drift", 0); fight.seed = option(c, v, "--seed", 0); fight.ordinary = option(c, v, "--ordinary", 0);
+    // --scene: FFXV is in its event mode for this many seconds after the load, and for 4 s after each trip. A trip that starts in it leaves it on.
+    int sceneTo = option(c, v, "--scene", 0) * 10; const bool keeps = option(c, v, "--keeps", 0) != 0;
     bool joined = false; Side side; side.create(6517421, misalign, mod2 ? 7 : 5);
     bool fresh = true; int phase = 0, ticks = 0, commands = 0, challenges = 0, placed = 0, switchAt = -1, reloadAt = reload * 10; const int leave = option(c, v, "--leave", 0) * 10; // load the save again this often, and walk out of the outpost
     float moveX = 0, moveY = 0, moveZ = 0, lastX = 0, lastZ = 0; double moved = 0; int gliding = 0;
@@ -242,14 +244,15 @@ int main(int c, char** v) {
         side.put(2, {0, float(own.yaw), 0, 8439513.f + phase});
         side.put(3, {in.x, in.y, in.z, 7423721.f + phase});
         side.put(4, {0, -4567123, 0, 7543381.f + phase});
-        if (mod2) { side.put(5, {float(features), n < away && n > away - 15 ? 0.f : float(features & 512 ? here + 16 * party : here), float((n < away && n > away - 15 ? 0 : 1 << player) | 16 * (lane + 1)), 6817421.f + phase}); side.put(6, {0, float(puppet.yaw), 0, 6917421.f + phase}); }
+        const bool scene = n < sceneTo;
+        if (mod2) { side.put(5, {float(features + (features & 8192 && !scene ? 1024 : 0)), n < away && n > away - 15 ? 0.f : float(features & 512 ? here + 16 * party : here), float((n < away && n > away - 15 ? 0 : 1 << player) | 16 * (lane + 1)), 6817421.f + phase}); side.put(6, {0, float(puppet.yaw), 0, 6917421.f + phase}); }
         ticks++; fresh = false;
         moveX = moveY = moveZ = 0; bool push = false;
         if (lane != player) stale = 0;
         const int code = mod2 && in.y >= 999900 && in.y < 999960 ? int(in.y) - 999900 : -1;
         int nextLane = lane;
         const bool go = mod2 && in.y > 1040000;
-        if (go) { if (fighting || changeAt >= 0) violation("go", in); if (goBack >= 0) violation("too soon", in); else { goTo = in; goAt = n + 12; goBack = n + 900; saving = false; blocks++; printf("GOING %.2f %.2f %.2f\n", in.x, in.y, in.z); } }
+        if (go) { if (fighting || changeAt >= 0) violation("go", in); if (goBack >= 0) violation("too soon", in); else { goTo = in; goAt = n + 12; goBack = n + 900; if (scene) printf("CUT SHORT\n"); sceneTo = scene || keeps ? 1 << 30 : n + 220; saving = false; blocks++; printf("GOING %.2f %.2f %.2f\n", in.x, in.y, in.z); } }
         else if (code >= 40) { // set the party
             const int to = code - 40;
             if (!(features & 512) || code == 56) violation("party", in);
@@ -262,7 +265,7 @@ int main(int c, char** v) {
             if (code < 37) { const int who = code - 33; printf("FREE %d\n", who); if (!fighting && who != player && (here & party) >> who & 1) { tied &= ~(1 << who); besideAt[who] = n + 8; } }
             else if (code == 39) { tied |= 2; puts("TIED 1"); } else { puts("PARK"); if (ties) tie(code == 37 ? 14 : 4, cast); }
         }
-        else if (code >= 25 && code < 30) { if (!(features & 64) || code > (features & 4096 ? 28 : 27)) violation("save", in); if (code < 27) { saving = code == 26; blocks++; } else if (code == 28) { puts("SAVED"); if (option(c, v, "--story", 0)) ::story(true); } else puts("SHOWN"); }
+        else if (code >= 25 && code < 30) { if (!(features & 64) || code > (features & 8192 ? 29 : features & 4096 ? 28 : 27)) violation("save", in); if (code < 27) { saving = code == 26; blocks++; } else if (code == 29) { puts("FREED"); sceneTo = 0; } else if (code == 28) { puts("SAVED"); if (option(c, v, "--story", 0)) ::story(true); } else puts("SHOWN"); }
         else if (code >= 10 && code < 15) { if (code < 14) nextLane = code - 10; else violation("lane", in); }
         else if (code >= 0) {
             const int to = code % 5; const bool direct = code >= 5 && code < 15, event = code >= 15, full = code >= 20 && code < 25, group = code >= 30;

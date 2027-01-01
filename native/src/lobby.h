@@ -281,7 +281,7 @@ class Lobby {
         case CopyB: copy(); break;
         case BackB: show(false); break;
         case GoB: goToFriend(); show(false); break;
-        case EndB: say(story.on() ? "Leave this session? To get back to your own saves, close FFXV and start it again as usual." : view_.moved ? "Leave this session? FFXV doesn't save after you were taken to your friend. Restart it before you play alone." : "Leave this session? Your friend stops seeing you, and joining again needs a new invite.", Quit); break;
+        case EndB: say(story.on() ? "Leave this session? To get back to your own saves, close FFXV and start it again as usual." : view_.moved ? "Leave this session? You were taken to your friend, so don't save now. Restart FFXV before you play alone." : "Leave this session? Your friend stops seeing you, and joining again needs a new invite.", Quit); break;
         case StoryB: askStory(); break;
         case Yes: { const int was = asking_; box_[0] = 0; asking_ = Told; focus_ = started_ ? BackB : HostB; if (was == Give) giveStory(); else if (was == Restart) playStory(); else disconnect(); break; }
         case No: closeBox(); break;

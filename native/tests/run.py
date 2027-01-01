@@ -135,11 +135,12 @@ def singles():
         'olddirect': Game('olddirect', 'Mode=swap', '--seconds', 125, '--walk', 0, '--mod2', 1, '--features', 11),
         'leave': Game('leave', 'Mode=leave\nHeldKey=1', '--seconds', 250, '--walk', 0, '--mod2', 1, '--leave', 80, '--stuck', 130, '--undo', 1),
         'leave1': Game('leave1', 'Mode=leave', '--seconds', 45, '--walk', 0, '--leave', 60, '--stuck', 130),
-        'go': Game('go', 'Mode=go', '--seconds', 420, '--walk', 0, '--mod2', 1, '--features', 6655),
+        'go': Game('go', 'Mode=go', '--seconds', 430, '--walk', 0, '--mod2', 1, '--features', 14847, '--scene', 20),
+        'go-hidden': Game('go-hidden', 'Mode=go', '--seconds', 430, '--walk', 0, '--mod2', 1, '--features', 14847, '--keeps', 1),
         'go-stuck': Game('go-stuck', 'Mode=go', '--seconds', 390, '--walk', 0, '--mod2', 1, '--features', 6655, '--refuse', 2),
-        'party': Game('party', 'Mode=party', '--seconds', 180, '--walk', 0, '--mod2', 1, '--features', 6911),
-        'party1': Game('party1', 'Mode=party', '--seconds', 80, '--walk', 0, '--mod2', 1, '--features', 6911, '--party', 1),
-        'picky': Game('picky', 'Mode=party', '--seconds', 240, '--walk', 0, '--mod2', 1, '--features', 6911, '--picky', 1),
+        'party': Game('party', 'Mode=party', '--seconds', 180, '--walk', 0, '--mod2', 1, '--features', 15103),
+        'party1': Game('party1', 'Mode=party', '--seconds', 80, '--walk', 0, '--mod2', 1, '--features', 15103, '--party', 1),
+        'picky': Game('picky', 'Mode=party', '--seconds', 240, '--walk', 0, '--mod2', 1, '--features', 15103, '--picky', 1),
         'party0': Game('party0', 'Mode=party', '--seconds', 14, '--walk', 0, '--mod2', 1),
         'absent': Game('absent', 'Mode=swap', '--seconds', 80, '--walk', 0, '--mod2', 1, '--party', 11),
         'oldmod': Game('oldmod', 'Mode=swap', '--seconds', 14, '--walk', 0),
@@ -185,6 +186,8 @@ def singles():
     check(g['picky'].log.count('the other way, ok') == 3 and 'the other way' not in g['party'].log, 'party: the second way brings back whoever the first did not')
     check('STOP: this mod cannot change the party' in g['party0'].log and 'SET' not in g['party0'].text, 'party: refuses a mod without the commands')
     x = g['go']; print('     ' + '\n     '.join(re.findall(r'GO.*', x.log))); check(x.end['trips'] == 4 and 'that is a stop' in x.log and x.log.count(', ok') == 3 and 'playing Gladiolus' in x.log and 'GO DONE' in x.log and not x.end['violations'], 'go: three trips on one PC, the last with a stop, then a change of character')
+    check('CUT SHORT' not in x.text and x.log.index('SHOT go-0') < x.log.index('TRAVEL: going') and 'FREED' not in x.text and x.text.count('GOING') == 4 and 'waiting, FFXV shows a scene' in x.log and x.log.count('FFXV shows its displays,') == 4, "go: the first trip waits until FFXV has shown the loaded save")
+    x = g['go-hidden']; check('GO DONE' in x.log and x.text.count('FREED') == 4 and x.log.count("with the mod's help") == 4 and 'STILL HIDES' not in x.log and not x.end['violations'], 'go: brings the displays and the menu back when FFXV leaves them hidden')
     x = g['go-stuck']; check('TRAVEL FAILED' in x.log and 'STOP: trip 1 found no ground' in x.log and 'GO 2' not in x.log and x.end['saving'] == 1, 'go: stops after a trip that fails')
     x = g['absent']; check('SWAP Prompto refused: Prompto is not in your party' in x.log and 'SWAPS DONE: 3 of 4 changes' in x.log, 'swap: a missing party member is refused')
     check('STOP: the 2.0 mod is not loaded' in g['oldmod'].log and g['oldmod'].end['commands'] == 0, 'swap: says when the old mod is loaded')
@@ -249,20 +252,20 @@ def changed():
           'a joiner who freezes outside Hammerhead is taken again and walks on to %.0f, and the host sees Gladio up to the 100-unit limit, %.0f' % (max(own), max(seen)))
     h = Game('mixed-host', 'Mode=host\nCharacter=ignis\nInvite=' + INVITE, '--seconds', 40, *new); j = Game('mixed-join', 'Mode=join\nInvite=' + INVITE, '--seconds', 40, '--seed', 2)
     h.done(); j.done(); check(cast(h) == (3, 1) and cast(j) == (1, 0), 'a joiner with the 1.9.1 mod still links with a host on 2.0'); follows(h, j, 'mixed mods')
-go = [*new, '--features', 6655]
+go = [*new, '--features', 14847]
 def trip(name, seconds, hostArgs, joinArgs): # the joiner starts later than the host
     h = Game(name + '-host', 'Mode=host\nInvite=' + INVITE, '--seconds', seconds + 22, '--at-x', 20900, '--at-z', 13800, '--walk', 0, *hostArgs)
     j = Game(name + '-join', 'Mode=join\nInvite=' + INVITE, '--seconds', seconds, '--seed', 2, '--title', 14, '--walk', 0, *joinArgs); h.done(); j.done(); print('     ' + '\n     '.join(re.findall(r'TRAVEL.*|Joined before.*|Friend found before.*', j.log))); return h, j
 def travel():
     """The second player joins at the main menu, loads a save far away, and is taken to the host."""
-    h, j = trip('title', 60, go, go)
+    h, j = trip('title', 70, go, go)
     check('Friend found before a save is loaded' in j.log and 'Friend is in a menu or loading' in h.log, 'main menu: both games see each other before the save is loaded')
     check(j.end['trips'] == 1 and 'WENT 1 21000.00 73.2' in j.text and j.text.count('SHOWN') == 1 and 'PLAYING' not in j.text.split('WENT')[0], 'main menu: taken to the host once, and before becoming Gladio')
     check(j.end['saving'] == 0 and j.end['blocks'] >= 2, 'main menu: saving is off, and switched off again after the trip'); settled('after the trip', h, j, (0, 1)); follows(h, j, "host's Gladio"); follows(j, h, "joiner's Noctis")
 def detour():
     h, j = trip('title-again', 330, [*new], [*go, '--refuse', 1]) # the host has alpha 5
     check(j.end['trips'] == 1 and 'WENT 0 ' in j.text and 'was not moved' in j.log, 'if the area is not loaded anew the player is moved, and an alpha 5 host works'); settled('after the second try', h, j, (0, 1))
-    h, j = trip('title-anew', 85, go, [*go, '--refuse', 3]); check(j.end['trips'] == 1 and 'WENT 1 ' in j.text and j.end['saving'] == 0, 'the trip also works if the script is loaded anew with the area'); settled('after the script came back', h, j, (0, 1))
+    h, j = trip('title-anew', 95, go, [*go, '--refuse', 3]); check(j.end['trips'] == 1 and 'WENT 1 ' in j.text and j.end['saving'] == 0, 'the trip also works if the script is loaded anew with the area'); settled('after the script came back', h, j, (0, 1))
 def refused():
     h, j = trip('title-fail', 420, go, [*go, '--refuse', 2]); check(j.end['trips'] == 0 and j.end['saving'] == 1 and 'TRAVEL FAILED' in j.log and cast(j) == (1, 0) and not j.end['violations'], 'if no way works, saving is back on and the player plays on as Gladio')
     h, j = trip('title-story', 45, [*new, '--features', 6399], go); check(j.end['blocks'] == 0 and 'story area' in j.log and cast(j) == (1, 0), 'nobody is taken into a story area')
@@ -281,7 +284,7 @@ def interop():
     peak = max(r[7] for r in x.rows); held = [round(r[9]) % 360 for r in x.rows]; yaws = {a for a, b in zip(held, held[8:]) if a == b} # headings kept for 0.8 s
     check('PEER DONE' in t and peak > 73.9 and len({0, 90, 180, 270} & {round(y / 10) * 10 % 360 for y in yaws}) >= 3, 'live check script: jump +%.2f, headings %s' % (peak - 73, sorted(yaws)))
     rises = [float(r) for r in re.findall('SEEN the player rise ([0-9.]+)', t)]; check(len(rises) >= 4 and all(.8 < r < 1.5 for r in rises), 'live check script: it reports the player\'s own jumps: %s' % rises)
-still = [*new, '--walk', 0]; keeps = ['--features', 6911]
+still = [*new, '--walk', 0]; keeps = ['--features', 15103]
 def pact(name, seconds, hostIni, joinIni, hostArgs, joinArgs, mod=keeps):
     h = Game(name + '-host', 'Mode=host\n' + hostIni + '\nInvite=' + INVITE, '--seconds', seconds, *still, *mod, *hostArgs); j = Game(name + '-join', 'Mode=join\n' + joinIni + '\nInvite=' + INVITE, '--seconds', seconds, '--seed', 2, *still, *mod, *joinArgs)
     h.done(); j.done(); print('     ' + '\n     '.join('%s %s' % (who, l) for who, g in (('host:', h), ('join:', j)) for l in re.findall(r'PARTY.*|Playing.*', g.log))); return h, j

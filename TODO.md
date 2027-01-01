@@ -55,7 +55,7 @@ Last updated January 1, 2027, during the first tests on two real PCs with alpha 
 - [ ] **Start the game together.**
 - [ ] **Load together.** Whenever a save is loaded in co-op, including after a game over, both players load into that same save.
 - [ ] **Shared cutscenes.** Both players watch them together, and vote to skip them.
-- [~] **Join from the main menu, in the host's world.** [Pull request 15](https://github.com/Heartlessnobody/Lucis-Together/pull/15). Loading a co-op save worked on one PC. Taking the friend to the host doesn't work reliably yet.
+- [~] **Join from the main menu, in the host's world.** [Pull request 15](https://github.com/Heartlessnobody/Lucis-Together/pull/15). Loading a co-op save worked on one PC. Taking the friend to the host worked on one PC, over short and long ways, but in one of two runs the health display and the main menu were gone afterwards. A fix waits for its test in the game.
 - [~] **Play from a copy of the host's save.** Also in pull request 15. Not tried with a save from another Steam account.
 - [~] **Keep the friend's character in chapters without them.** [Pull request 16](https://github.com/Heartlessnobody/Lucis-Together/pull/16). Off by default, and the first test in the game passed only in part.
 - [ ] **Quests and story progress.** They start equal from a copied save, but don't stay in step.

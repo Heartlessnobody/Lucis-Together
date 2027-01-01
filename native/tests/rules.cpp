@@ -259,7 +259,18 @@ static int trips() {
         CHECK(!wait(700) && v.note(t) && wait(400) && d[0] == b[0] && d[1] > 1080000); v.sent(d[1], t); a[0] = b[0]; a[1] = 30.25f; a[2] = b[2]; CHECK(!wait(50)); a[1] = 30; CHECK(wait(30) && v.landed() && v.trips() == 1 && !v.pending());
         v = Travel{}; a[0] = 21930; v.ask(); CHECK(wait(200)); v.sent(d[1], t); CHECK(!v.lost(t + 299000) && v.lost(t + 300000) && !v.lost(t + 400000)); s.me = me; s.friend_ = peer; // the script never came back
     }
-    s.able = false; v = Travel{}; v.ask(); CHECK(!wait(40) && !v.pending());
+    { // FFXV's event mode: wait for its end, and end it when it stays after the trip
+        float a[3] = {20000, 73, 13750}; s.me = a; s.scene = true; v = Travel{}; v.ask(); CHECK(!wait(400) && v.note(t) && v.pending()); s.scene = false; CHECK(!wait(90) && wait(60)); v.sent(d[1], t);
+        const auto land = [&] { std::memcpy(a, peer, 12); a[1] = peer[1] + .25f; CHECK(!wait(50)); a[1] = peer[1]; CHECK(wait(30) && d[1] == Travel::Shown && v.watching()); while (v.guarding()) v.sent(Travel::Guard, t); return 0; };
+        if (land()) return 1;
+        CHECK(!wait(5) && !v.watching());                     // FFXV showed its displays by itself
+        a[0] = 20000; v.ask(); CHECK(wait(1200)); v.sent(d[1], t); s.scene = true; if (land()) return 1;
+        CHECK(!wait(110) && wait(20) && d[1] == Travel::Free && wait(1)); v.sent(d[1], t); CHECK(!wait(35) && v.watching()); s.scene = false; CHECK(!wait(5) && !v.watching());
+        a[0] = 20000; v.ask(); CHECK(wait(1200)); v.sent(d[1], t); s.scene = true; if (land()) return 1;
+        int asked = 0; for (int i = 0; i < 600; i++) if (wait(1)) { CHECK(d[1] == Travel::Free); v.sent(d[1], t); asked++; } CHECK(asked == 3 && !v.watching()); // and not for ever
+        a[0] = 20000; v.ask(); CHECK(!wait(1700) && wait(200)); s.scene = false; s.me = me;
+    }
+    s.able = false; v = Travel{}; v.ask(); CHECK(!wait(110) && !v.pending());
     return 0;
 }
 // Who is brought back into the party, when, and what is left behind.

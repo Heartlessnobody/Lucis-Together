@@ -248,7 +248,9 @@ $echo=New-VectorSlot
 # each, plus 16 times the same bits for the game's party list. Z: the controlled member's bit, plus 16 * (1 + the companion's number).
 # Feature bits: 1 = place command, 2 = character swap, 4 = shared fight, 8 = the companion's rotation, tag 6917421,
 # 128 = the party change, 64 = the save block, 512 = the party commands and the party list, 2048 = the go commands, 4096 = the save command. 256 is added at run time on the main map (Leide, Duscae and Cleigne).
-$features=6911
+# 8192 = the report of FFXV's event mode: 1024 is added at run time while it is off. In that mode FFXV hides
+# its displays and its menu. It is on in cutscenes, and while an area is loaded until the game is shown.
+$features=15103
 $status=New-VectorSlot
 $world=New-VectorSlot
 $map=New-TestNode 'Black.Sequence.Action.WorldMap.SequenceActionGetWorldMapType' $isolated
@@ -256,6 +258,7 @@ $onMap=New-VectorWrite (New-ConstVector 256 0 0) out_ $world
 # A side branch: if this node ever answers nothing, the loops below still run.
 Connect-Pins $wait out_ $map in_
 Connect-Pins $map LUCHIL_ $onMap in_
+$calm=New-VectorSlot
 $sum=New-VectorSlot
 $bits=@(foreach($k in 0..3){@{party=New-ConstVector 0 (1 -shl $k) 0;player=New-ConstVector 0 0 (1 -shl $k)}})
 # Who stands in the world and who is in the party are two things. In a live test the health
@@ -271,10 +274,17 @@ $listings=@(foreach($k in 0..3){
   $listing
 })
 function New-StatusReport($phase) {
-  $first=New-VectorWrite (New-SumVector (New-SumVector $sum get_ $world get_) outputPin_ $listed get_) outputPin_ $sum
+  $first=New-VectorWrite (New-SumVector (New-SumVector (New-SumVector $sum get_ $world get_) outputPin_ $calm get_) outputPin_ $listed get_) outputPin_ $sum
   $clear=New-VectorWrite (New-ConstVector 0 0 0) out_ $listed
   Connect-Pins $first out_ $clear in_
   Connect-Pins $clear out_ $partyList inPin_
+  # Another side branch. Its answer is part of the next report.
+  $unsure=New-VectorWrite (New-ConstVector 0 0 0) out_ $calm
+  $mode=New-TestNode 'Black.Sequence.Action.Level.LevelMode.SequenceActionGetLevelMode' ($isolated+'<blackLevelMode_ value="1" type="enum">BLM_EVENT</blackLevelMode_>')
+  $isCalm=New-VectorWrite (New-ConstVector 1024 0 0) out_ $calm
+  Connect-Pins $first out_ $unsure in_
+  Connect-Pins $unsure out_ $mode checkMode_
+  Connect-Pins $mode falsePin_ $isCalm in_
   $previous=$null
   foreach($k in 0..3){
     foreach($test in @($inParty[$k],$bits[$k].party),@($isPlayer[$k],$bits[$k].player)){
@@ -328,6 +338,7 @@ $guardCmp=New-CommandComparison 999925
 $allowCmp=New-CommandComparison 999926
 $shownCmp=New-CommandComparison 999927
 $saveCmp=New-CommandComparison 999928
+$freeCmp=New-CommandComparison 999929
 $askCmp=@(foreach($k in 0..3){New-CommandComparison (999900+$k)})
 $forceCmp=@(foreach($k in 0..3){New-CommandComparison (999905+$k)})
 $fullCmp=@(foreach($k in 0..3){New-CommandComparison (999920+$k)})
@@ -386,6 +397,13 @@ $shown=New-ControlGate $false
 # 999928: an ordinary save at this moment, set up as when the player goes to the training arena.
 $keepNow=New-TestNode 'Black.Sequence.Action.Save.SequenceActionSave' ($isolated+'<save_type_ value="0" type="enum">SAVE_TYPE_STAY</save_type_><restartPointId_ type="Fixid" />')
 Connect-Pins $pc actor_ $keepNow actor_
+# 999929: leaves the event mode, as FFXV's own script does after it has loaded an area anew, and allows the
+# menu, as its script does when it returns the party to a dungeon's entrance. For when FFXV has not done so itself.
+$endScene=New-TestNode 'Black.Sequence.Action.Level.LevelMode.SequenceActionSetLevelModeNew' ($isolated+'<blackLevelMode_ value="1" type="enum">BLM_EVENT</blackLevelMode_><eventModeLayer_ value="0" type="enum">BEML_BASE</eventModeLayer_><eventId_ type="Fixid" /><pcControlFlag_ type="bool">False</pcControlFlag_><cameraFadeFlag_ type="bool">False</cameraFadeFlag_><isEnableMotionBlur_ type="bool">False</isEnableMotionBlur_><isNeedToShowRegalia_ type="bool">False</isNeedToShowRegalia_><preparedFadeInFrame_ type="int">-1</preparedFadeInFrame_><fadeOutFrame_ type="int">-1</fadeOutFrame_><fadeInFrame_ type="int">-1</fadeInFrame_><isEnableSkip_ type="bool">False</isEnableSkip_><eventSkipFadeOutFrame_ type="int">20</eventSkipFadeOutFrame_><eventSkipFadeInFrame_ type="int">20</eventSkipFadeInFrame_>')
+$menuOn=New-TestNode 'Black.Sequence.Action.Level.System.SequenceActionSetSystemToggle' ($isolated+'<systemToggle_ value="51" type="enum">SYSTEM_TOGGLE_ITEM_MENU</systemToggle_><flag_ type="bool">True</flag_>')
+$freeing=New-ControlGate $false
+Connect-Pins $freeing out_ $endScene disablePin_
+Connect-Pins $freeing out_ $menuOn in_
 $goFail=New-Delay 90
 Connect-Pins $goShow out_ $light in_
 foreach($gate in $goShow,$goEnd){Connect-Pins $goFail out_ $gate activateAndClose_}
@@ -656,7 +674,7 @@ function New-Phase($phase) {
       $from=$isTake;$pin='false_'
     }
   }
-  foreach($save in @($guardCmp,$block,'forbid_'),@($allowCmp,$allow,'permit_'),@($shownCmp,$shown,'in_'),@($saveCmp,$keepNow,'in_')){
+  foreach($save in @($guardCmp,$block,'forbid_'),@($allowCmp,$allow,'permit_'),@($shownCmp,$shown,'in_'),@($saveCmp,$keepNow,'in_'),@($freeCmp,$freeing,'in_')){
     $isSave=New-Branch $save[0] out_
     Connect-Pins $from $pin $isSave in_
     Connect-Pins $isSave true_ $save[1] $save[2]
@@ -794,6 +812,8 @@ foreach($node in $goFloat,$goWeigh){Assert-Links $node actor_ @($pc)}
 Assert-Links $goShow activateAndClose_ @($goFail,$shown)
 Assert-Links $light in_ @($goShow,$shown)
 Assert-Links $keepNow actor_ @($pc)
+Assert-Links $endScene disablePin_ @($freeing)
+if($endScene.SelectSingleNode('enablePin_')){throw 'The mod may never start an event mode'}
 if($actual[[int]$keepNow.objectIndex].SelectNodes('in_/connections_/reference').Count -ne 8){throw 'Only the eight lanes may save'}
 if($actual[[int]$allow.objectIndex].SelectNodes('permit_/connections_/reference').Count -ne 8){throw 'Only the eight lanes may allow saving again'}
 foreach($move in @($goThere,$goDown)+$goParty){Assert-Links $move position_ @($goSpot)}
