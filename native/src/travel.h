@@ -60,7 +60,7 @@ public:
         ticks_++;
         if (stage_ == Stage::Going) return arrive(s, t);
         if (ticks_ < Settle) return false;                 // let the save settle first
-        if (s.able && s.live && s.mine == Where::Elsewhere && s.theirs == Where::Elsewhere && gap(s.me, s.friend_) <= Far) { end(); return false; } // together in a story area already
+        if (s.able && s.live && s.mine == Where::Elsewhere && (s.theirs == Where::Elsewhere || s.theirs == Where::Unknown) && gap(s.me, s.friend_) <= Far) { end(); return false; } // together in a story area already. Unknown: an older version does not say
         if (const char* no = refusal(s)) {
             if (!s.able) { end(); return false; }          // the older mod: alpha 5's way of joining
             if (!s.live) return false;

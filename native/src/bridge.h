@@ -202,7 +202,7 @@ class Bridge {
             const unsigned y = unsigned(state_.v.y); here_ = y & 15;
             if (y >> 4) { list_ = y >> 4; listAt_ = seq_; } else if (seq_ - listAt_ > 20) list_ = 0; // an answer that comes late may miss a report
             const int before = roster.me(); roster.events(events_); roster.parties(parties_);
-            if (roster.script(me, lane, here_, own_.battle, started, list_)) { if (link_) link_->motion.newCompanion(); demo_.newCompanion(); }
+            if (roster.script(me, lane, ready(me), own_.battle, started, list_)) { if (link_) link_->motion.newCompanion(); demo_.newCompanion(); }
             if (roster.me() != before) log("Playing %s, companion %s, here %u, party %u", Roster::name(roster.me()), Roster::name(lane), here_, list_);
             roster.check(started); if (!travel_.pending()) unstick(started);
             if (canGo_) where_ = int(state_.v.x) & 256 ? Where::Map : Where::Elsewhere;
@@ -314,13 +314,15 @@ class Bridge {
         if (!travel_.pending()) taken_ = roster.want();
         return go;
     }
+    // Who can be played or moved. While the mod may bring people back, somebody who stands here outside the party is not: chapter 13 has tied him to a spot.
+    unsigned ready(int me) const { return keepParty && canParty_ && list_ && !party_.stopped() ? here_ & (list_ | (me >= 0 ? 1u << me : 0)) : here_; }
     // Both players' characters stay in the party. Returns the command to send now, or 0.
     float keep(int64_t t) {
         if (!keepParty) return 0;
         const bool live = link_->connected() && placed_ && !(link_->friendKnown && link_->other.away);
         const int theirs = roster.standIn(), mine = roster.me() == theirs ? Roster::Unknown : roster.me();
         party_.players(mode_ == Mode::Join ? theirs : mine, mode_ == Mode::Join ? mine : theirs);
-        const int want = roster.want(); const bool gone = want >= 0 && !(here_ >> want & 1); // a change to somebody who is not here waits for him, so he must not wait for it
+        const int want = roster.want(); const bool gone = want >= 0 && !(ready(roster.me()) >> want & 1); // a change to somebody who is not ready waits for him, so he must not wait for it
         const float y = party_.tick({list_, here_, roster.me(), own_.battle, modded_ && canParty_, live && (want == roster.me() || gone) && !travel_.holding()}, t); // a trip that cannot start does not hold it up
         const int c = party_.returned(t); if (c >= 0 && mode_ == Mode::Join) roster.again(c, t);
         return y;

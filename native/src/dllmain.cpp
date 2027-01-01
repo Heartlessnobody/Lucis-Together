@@ -152,8 +152,8 @@ DWORD WINAPI work(void*) {
     }
     if (!link_.open(join, ip, key)) { log("STOP: could not open the network socket (%d)", WSAGetLastError()); return 0; }
     startLink(join);
-    if (const int after = GetPrivateProfileIntW(L"LucisTogether", L"EndAfter", 0, ini)) { // tests: leave the session after this many seconds, as the menu does
-        session = CreateThread(nullptr, 0, bridgeThread, nullptr, 0, nullptr); Sleep(DWORD(after) * 1000); endSession(); return 0;
+    if (const int after = GetPrivateProfileIntW(L"LucisTogether", L"EndAfter", 0, ini)) { // tests: leave the session this many seconds after a save has loaded, as the menu does
+        session = CreateThread(nullptr, 0, bridgeThread, nullptr, 0, nullptr); while (roster.me() < 0) Sleep(200); Sleep(DWORD(after) * 1000); endSession(); return 0;
     }
     bridge.run();
     return 0;

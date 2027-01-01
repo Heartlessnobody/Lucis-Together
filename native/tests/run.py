@@ -130,9 +130,9 @@ def singles():
         'leave1': Game('leave1', 'Mode=leave', '--seconds', 45, '--walk', 0, '--leave', 60, '--stuck', 130),
         'go': Game('go', 'Mode=go', '--seconds', 290, '--walk', 0, '--mod2', 1, '--features', 2555),
         'go-stuck': Game('go-stuck', 'Mode=go', '--seconds', 390, '--walk', 0, '--mod2', 1, '--features', 2555, '--refuse', 2),
-        'party': Game('party', 'Mode=party', '--seconds', 130, '--walk', 0, '--mod2', 1, '--features', 2811),
+        'party': Game('party', 'Mode=party', '--seconds', 180, '--walk', 0, '--mod2', 1, '--features', 2811),
         'party1': Game('party1', 'Mode=party', '--seconds', 80, '--walk', 0, '--mod2', 1, '--features', 2811, '--party', 1),
-        'picky': Game('picky', 'Mode=party', '--seconds', 180, '--walk', 0, '--mod2', 1, '--features', 2811, '--picky', 1),
+        'picky': Game('picky', 'Mode=party', '--seconds', 240, '--walk', 0, '--mod2', 1, '--features', 2811, '--picky', 1),
         'party0': Game('party0', 'Mode=party', '--seconds', 14, '--walk', 0, '--mod2', 1),
         'absent': Game('absent', 'Mode=swap', '--seconds', 80, '--walk', 0, '--mod2', 1, '--party', 11),
         'oldmod': Game('oldmod', 'Mode=swap', '--seconds', 14, '--walk', 0),
@@ -276,16 +276,30 @@ def kept():
     check('PARTY: changed' in h.log and h.end['party'] == 1 and 'PARTY: put back' in h.log and h.text.count('SET') == 2 and h.text.count('LEAVE') == h.end['here'] == 1 and not h.end['violations'] and not j.end['violations'], "Gladio leaves during the session: he comes back, and goes again when it ends")
     h, j = pact('stood', 60, KEEP + '\nEndAfter=45', KEEP, ['--solo', 22], []) # out of the party, but still standing there, as in the live test
     check('PARTY: changed' in h.log and h.end['party'] == 1 and h.end['here'] == 15 and h.text.count('SET') == 2 and 'LEAVE' not in h.text and not h.end['violations'] and not j.end['violations'], 'Gladio leaves the party but not the spot: he is taken back into it, and the bodies of the story stay')
+def tied():
+    """Chapter 13 ties the companions to a spot instead of taking them away."""
+    h, j = pact('tied', 65, KEEP + '\nEndAfter=50', KEEP, ['--party', 1, '--tied', 1], ['--party', 1, '--tied', 1])
+    check(all('FREE 1' in g.text and g.text.count('FREE') == 1 and 'Gladiolus is free' in g.log and not g.end['violations'] for g in (h, j)) and j.end['party'] == 3, 'tied in chapter 13: Gladio is untied on both PCs, before anybody plays him')
+    check('Playing Gladiolus' in j.log, 'tied: the joiner plays him')
+    check('PARK' in h.text and h.end['party'] == 1 and h.text.index('PARK') > h.text.rindex('SET'), 'tied: the chapter gets them back when the session ends')
 def staged():
     h, j = pact('staged', 70, KEEP + '\nTestSolo=1\nEndAfter=60', KEEP + '\nTestSolo=1', [], []) # a full party on both, sent away by the test itself
     check(all('SOLO: Noctis is alone now' in g.log and 'PARTY: changed' in g.log and g.text.count('LEAVE') >= 3 and not g.end['violations'] and not g.end['saving'] for g in (h, j)) and j.end['party'] == j.end['here'] == 3, 'two PCs, staged solo chapter: Gladio is sent away and comes back on both'); settled('staged solo chapter', h, j, (0, 1))
     check('PARTY: put back' in h.log and h.end['party'] == h.end['here'] == 1, 'staged solo chapter: the host is alone again after leaving')
+def scripted():
+    """The one-PC live check: a staged solo chapter with a scripted friend, without the menu."""
+    for mine, theirs in (('join', 'host'), ('host', 'join')):
+        x = Game('scripted-' + mine, 'Mode=%s\nInvite=%s\nEndAfter=100\nTestSolo=1\n%s' % (mine, INVITE, KEEP), '--seconds', 125, *still, *keeps); time.sleep(4)
+        t = subprocess.run(['mono', tmp + '/Peer.exe', 'live', theirs, INVITE, '30'], stdout=subprocess.PIPE, text=True).stdout; x.done()
+        print('     ' + '\n     '.join(re.findall('SOLO.*|PARTY.*|Playing.*|Asked.*|Friend.*', x.log)) + '\n' + t)
+        party = 3 if mine == 'join' else 1                  # whoever plays Gladio cannot leave him behind
+        check('PARTY: changed' in x.log and ('Playing Gladiolus' in x.log) == (mine == 'join') and x.end['party'] == x.end['here'] == party and x.end['moved'] > 3 and not x.end['violations'], 'scripted friend, %s: %s' % (mine, x.end))
 def insists():
     h, j = pact('insist', 95, KEEP, KEEP, ['--solo', 20, '--insist', 9], []); check(h.text.count('SET') == 3 and h.end['party'] == 1 and 'does not let Gladiolus in' in h.log and not h.end['violations'], 'the story insists: the mod stops after three tries')
 def unasked():
     h, j = pact('unasked', 40, '', '', ['--party', 1], ['--party', 1]); check('SET' not in h.text + j.text and h.end['party'] == 1, 'the party is never changed unless KeepParty=1 is set')
     h, j = pact('oldscript', 40, KEEP, KEEP, ['--party', 1], ['--party', 1], ['--features', 123]); check('SET' not in h.text + j.text, 'a mod without the party commands never gets one')
-LINKED = {'kept': kept, 'staged': staged, 'insists': insists, 'unasked': unasked, 'basics': basics, 'apart': apart, 'walls': walls, 'chosen': chosen, 'changed': changed, 'travel': travel, 'detour': detour, 'refused': refused, 'interop': interop}
+LINKED = {'kept': kept, 'staged': staged, 'tied': tied, 'scripted': scripted, 'insists': insists, 'unasked': unasked, 'basics': basics, 'apart': apart, 'walls': walls, 'chosen': chosen, 'changed': changed, 'travel': travel, 'detour': detour, 'refused': refused, 'interop': interop}
 def linked():
     """Two linked games at a time. They all use UDP port 41771, so each group gets its own network namespace and Wine server."""
     ps = []

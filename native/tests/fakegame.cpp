@@ -142,6 +142,8 @@ int main(int c, char** v) {
     // --picky: the first way to set the party brings no bodies. --bare: story scripts take the bodies too. Otherwise the people they remove stay where they are, as FFXV's own party change leaves them.
     // --solo: the second from which the story leaves only --solo-party. --insist: how often it takes them out again.
     const bool bare = option(c, v, "--bare", 0), picky = option(c, v, "--picky", 0); bool bring = true; int besideAt[4]{}; int party = option(c, v, "--party", 15), here = party, partyTo = 0, partyAt = -1, insist = option(c, v, "--insist", 0), insistAt = -1; const int story = option(c, v, "--solo", 0), storyParty = option(c, v, "--solo-party", 1);
+    // --tied: whoever the story takes out of the party is moved to a far spot and tied there, as in chapter 13. Nothing moves him until he is untied.
+    const bool ties = option(c, v, "--tied", 0); int tied = 0; const auto tie = [&](int who, auto& all) { for (int i = 1; i < 4; i++) if (who >> i & 1) { tied |= 1 << i; all[i].x = 60; all[i].z = 160; printf("TIED %d\n", i); } };
     const int menuAt = option(c, v, "--menu-at", 0), menuTo = option(c, v, "--menu-to", 0), deaf = option(c, v, "--deaf", 0); // deaf: the second from which every change is ignored
     int player = option(c, v, "--player", 0), stale = 0, lane = 1, changeAt = -1, changeTo = 0;
     Actor cast[4] = {{100, 73, 200, 37}, {102, 73, 200, 0}, {101, 73, 202, 0}, {99, 73, 202, 0}};
@@ -151,6 +153,7 @@ int main(int c, char** v) {
     // --refuse: 1, the first way does nothing. 2, no way works. 3, the first way loads the script anew as well.
     const int refuse = option(c, v, "--refuse", 0); int goAt = -1, goBack = -1, goLand = -1, trips = 0, blocks = 0; bool saving = true; Vec goTo{};
     if (const int t = option(c, v, "--title", 0)) { puts("TITLE"); Sleep(DWORD(t) * 1000); puts("LOADED"); }
+    if (ties) { tie(15 & ~party, cast); here = 15; }
     bool joined = false; Side side; side.create(6517421, misalign, mod2 ? 7 : 5);
     bool fresh = true; int phase = 0, ticks = 0, commands = 0, challenges = 0, placed = 0, switchAt = -1, reloadAt = reload * 10; const int leave = option(c, v, "--leave", 0) * 10; // load the save again this often, and walk out of the outpost
     float moveX = 0, moveY = 0, moveZ = 0, lastX = 0, lastZ = 0; double moved = 0; int gliding = 0;
@@ -200,6 +203,11 @@ int main(int c, char** v) {
             else if (!fighting && changeAt < 0 && ((to | 1) >> player & 1)) { bring = !picky || !(to & 1); partyTo = to | 1; partyAt = n + 8; }
             if (code < 56) printf("SET %d\n", to);
         }
+        else if (code >= 34 && code < 40) {
+            if (!(features & 512)) violation("party", in);
+            if (code < 37) { const int who = code - 33; printf("FREE %d\n", who); if (!fighting && who != player && (here & party) >> who & 1) { tied &= ~(1 << who); besideAt[who] = n + 8; } }
+            else if (code == 39) { tied |= 2; puts("TIED 1"); } else { puts("PARK"); if (ties) tie(code == 37 ? 14 : 4, cast); }
+        }
         else if (code >= 25 && code < 30) { if (!(features & 64) || code > 27) violation("save", in); if (code < 27) { saving = code == 26; blocks++; } else puts("SHOWN"); }
         else if (code >= 10 && code < 15) { if (code < 14) nextLane = code - 10; else violation("lane", in); }
         else if (code >= 0) {
@@ -209,12 +217,13 @@ int main(int c, char** v) {
             else if (!fighting && !(deaf && n >= deaf * 10) && to != player && changeAt < 0 && (live && full ? false : group ? parties : event ? events : direct ? directs : requests)) { changeTo = to; changeAt = n + (event ? 30 : direct ? 5 : 15); whole = !direct || cast[to].x >= stuck; if (full) changeAt = n + 5; if (group) { party = here = 15; changeAt = n + 25; away = n + 25; } if (live && event && !group) { changeAt = n + 4; backAt = n + 18; backTo = player; } }
             printf("ASK %s %d\n", group ? "party" : full ? "full" : event ? "switch" : direct ? "direct" : "request", to);
         }
-        if (story && n == story * 10) { party = storyParty; if (bare) here = party; printf("STORY %d\n", party); }
+        if (story && n == story * 10) { party = storyParty; if (bare) here = party; if (ties) tie(15 & ~party, cast); printf("STORY %d\n", party); }
         for (int i = 0; i < 4; i++) if (besideAt[i] && n >= besideAt[i]) { besideAt[i] = 0; if (i == player) violation("played before he was placed", in); else { cast[i].x = own.x + 1.6; cast[i].y = own.y; cast[i].z = own.z; } }
         if (partyAt >= 0 && n >= partyAt) { party = partyTo; if (bring) for (int i = 0; i < 4; i++) if (party & ~here & 1 << i) { cast[i].x = own.x + 151; cast[i].y = own.y; cast[i].z = own.z - 28; besideAt[i] = n + 8; printf("FAR %d\n", i); } if (bring) here |= party; partyAt = -1; // as seen: he comes back far away, and the script places him beside the player
             printf("PARTY %d\n", party); if (insist && n > story * 10) { insist--; insistAt = n + 20; } }
         if (insistAt >= 0 && n >= insistAt) { insistAt = -1; party = storyParty; if (bare) here = party; printf("STORY %d\n", party); }
         if (menuAt && n == menuAt * 10) { changeTo = menuTo; changeAt = n; } // the game's own character menu
+        if (tied >> player & 1) violation("played while tied", in);
         if (code >= 0 || go) {}
         else if (in.y == 999999) { if (joined) violation("late join", in); else switchAt = n + 20; }
         else if (in.y > 0 && mod2 && (lane == player || !(here >> lane & 1))) { if (++stale > 1) violation("kept moving the player or nobody", in); } // the script drops these
@@ -225,7 +234,7 @@ int main(int c, char** v) {
             // One turn command ends after 0.098 s, long before a real turn is complete.
             if (in.y == 999997 || step) { const double left = remainder(atan2(in.x, in.z) * 57.29577951 - puppet.yaw, 360); puppet.yaw = remainder(puppet.yaw + fmax(-16, fmin(16, left)), 360); }
             if (in.y > 1000000) { // the ground check: no loaded ground, no move
-                if (!loaded || hypot(in.x - own.x, in.z - own.z) < loaded) { puppet.x = in.x; puppet.y = in.y - 1020000; puppet.z = in.z; puppet.climb = 0; placed++; printf("PLACE %.2f %.2f %.2f\n", in.x, in.y - 1020000, in.z); }
+                if (!(tied >> lane & 1) && (!loaded || hypot(in.x - own.x, in.z - own.z) < loaded)) { puppet.x = in.x; puppet.y = in.y - 1020000; puppet.z = in.z; puppet.climb = 0; placed++; printf("PLACE %.2f %.2f %.2f\n", in.x, in.y - 1020000, in.z); }
             } else if (in.y == 999997) {}
             else if (in.y != 999998) { moveX = in.x; moveZ = in.z; push = in.y < 3; }
         } else if (in.y < 0 && in.y != -4567123) challenges++;
@@ -247,6 +256,7 @@ int main(int c, char** v) {
         const double ground = loaded && hypot(puppet.x - own.x, puppet.z - own.z) > loaded ? -1000 : 73; // nothing to stand on out there
         if (ground == 73 && puppet.y < 70) puppet.y = 73;
         moveY = float(fmax(ground - puppet.y, puppet.climb - 0.05)); puppet.climb = puppet.y + moveY <= ground + .0001 ? 0 : puppet.climb - 0.1;
+        if (mod2 && tied >> lane & 1) moveX = moveY = moveZ = 0;
         FILETIME f; GetSystemTimeAsFileTime(&f);
         printf("T %lld %d %.4f %.4f %.4f %.2f %.4f %.4f %.4f %.2f %d %d\n", ((int64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime) / 10000,
                joined, own.x, own.y, own.z, own.yaw, puppet.x, puppet.y, puppet.z, puppet.yaw, mod2 ? player : joined, mod2 ? lane : !joined);
@@ -264,6 +274,7 @@ int main(int c, char** v) {
             if (const int up = jump ? n - jump * 10 : -1, air = again && up >= 0 ? up % (again * 10) : up; air >= 0 && air < 8) own.y = 73 + 1.05 * sin((air + frame / 6.0) / 8 * 3.14159265);
             else if (jump) own.y = 73;
         }
+        if (mod2) for (int i = 1; i < 4; i++) if (tied >> i & 1) cast[i].climb = 0;
         phase ^= 1; if (lane != nextLane) gliding = 0; lane = nextLane;
         if (changeAt >= 0 && n >= changeAt) { player = changeTo; changeAt = -1; printf("PLAYING %d\n", player); }
     }

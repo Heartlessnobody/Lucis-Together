@@ -17,6 +17,7 @@ SAVES = (0, 1, 3, 2) # the save's numbers to player numbers: they swap Ignis and
 NAMES = ['SAVE_PLAYER_' + x for x in ('NOCTIS', 'GLADIOLUS', 'IGNIS', 'PROMPTO')]
 class Sim:
     def __init__(self, path, request_works=True):
+        self.stay, self.bound, self.fixed = set(), set(), set() # may not catch up, bound, attached to a spot
         self.nodes = {}
         for e in ET.parse(path).getroot().find('objects'):
             self.nodes[int(e.get('objectIndex'))] = e
@@ -135,7 +136,14 @@ class Sim:
         elif k == 'SequenceActionControlIfGameFlagFixId':
             assert self.text(i, 'label_') == 'PLAYER_CHANGE_CHANGING' and self.text(i, 'operater_') == 'EQUAL' and self.text(i, 'value_') == '0'
             self.fire(i, 'false_' if self.changing else 'true_')
+        elif k == 'SequenceRemoteEventRequest' and self.nodes[i].find('eventId_').text.startswith('SQ_G_UELT_BIND'): self.log.append((self.now, 'park', self.text(i, 'eventId_')))
         elif k == 'SequenceRemoteEventRequest': self.event(i)
+        elif k == 'SequenceActionAIBuddyStatusChange':
+            who = self.actor(*self.one(i, 'actorPin_')); assert pin == 'inPin_' and self.text(i, 'targetBuddy_')[11:12] == 'NGPI'[who] and who != self.player; (self.stay.add if self.text(i, 'boolValue_') == 'True' else self.stay.discard)(who); self.fire(i, 'outPin_')
+        elif k == 'SequenceActionActorBind':
+            who = self.actor(*self.one(i, 'actor_')); assert who != self.player; {'bind_': self.bound.add, 'unBind_': self.bound.discard}[pin](who); self.fire(i, 'out_')
+        elif k == 'SequenceActionActorAttach':
+            who = self.actor(*self.one(i, 'self_')); assert pin == 'in_' and who not in self.bound and who != self.player and not self.links[i, 'base_']; self.fixed.discard(who); self.fire(i, 'out_')
         elif k == 'SequenceActionSetPlayerChange':
             assert pin == 'inPin_' and self.text(i, 'layer_') == 'PLAYER_CHANGE_LAYER_LEVEL'; self.locked = self.text(i, 'isEnable_') != 'True'; self.fire(i, 'outPin_')
         elif k == 'SequenceActionControlSetGameFlagFixId':
@@ -172,6 +180,7 @@ class Sim:
             if kind == 'go' and who == self.player: assert not self.weight, 'the player would fall'
             if kind == 'go' and self.text(i, 'isUseRayCheck_') == 'True': kind = 'down'; assert self.text(i, 'isForceCreateActor_EvenRayCheckNG_') == 'False'
             if kind == 'down' and self.now < self.ground: pass # it leaves the player alone
+            elif who in self.bound | self.fixed: pass
             elif who in self.party: self.party[who] = list(to[:3]); self.log.append((self.now, kind, who, to[:3]))
             self.fire(i, 'out_')
         elif k == 'SequenceActionSetAreaReStart':
@@ -337,6 +346,15 @@ def main(path):
     assert not [x for x in s.since(t) if x[0] == 'party']; s.send(0, 999943); s.step(); s.run(.3); s.status(); assert s.list == [0, 1]
     t = s.now; s.battle = True; s.send(0, 999958); s.step(); s.battle = False; s.run(.2); assert not [x for x in s.since(t) if x[0] == 'delete']
     print('PASS the party list can be emptied and filled, bodies leave only after that, whoever comes back stands beside the player, never in battle, during a switch or without the character being played')
+    # Chapter 13 ties the companions to a spot. Untied, he stands beside the player. Never the character being played, and nobody who is not in the party.
+    for who in (1, 2, 3):
+        s = Sim(path); s.run(5.35); s.party[who] = [900., 5., 900.]; s.stay, s.bound, s.fixed = {1, 2, 3}, {1, 2, 3}, {1, 2, 3}
+        s.send(0, 999941); s.step(); s.send(0, 999933 + who); s.step(); s.run(3.5); assert who in s.bound, 'untied somebody outside the party'
+        s.send(0, 999941 + (1 << who)); s.step(); s.run(4); assert s.party[who][0] == 900.; s.battle = True; s.send(0, 999933 + who); s.step(); s.battle = False; assert who in s.bound
+        s.send(0, 999933 + who); s.step(); s.run(4); assert s.stay == s.bound == s.fixed == {1, 2, 3} - {who} and abs(s.party[who][0] - s.party[0][0]) < 2 and abs(s.party[who][2] - s.party[0][2]) < 2, (who, s.party)
+        t = s.now; s.send(0, 999937); s.step(); s.send(0, 999938); s.step(); assert [x for x in s.since(t) if x[0] == 'park'] == [('park', 'SQ_G_UELT_BINDPALS'), ('park', 'SQ_G_UELT_BINDPROMPTO')]
+    s = Sim(path); s.run(5.35); s.send(0, 999939); s.step(); assert s.stay == s.bound == {1}; s.send(0, 999934); s.step(); assert not s.stay | s.bound
+    print('PASS whoever a chapter has tied to a spot is untied and placed beside the player')
     s = Sim(path); s.run(5.05); s.send(0, 999950); s.step(); s.send(0, 999919); s.step(); s.send(0, 999924); s.step(); a = s.tagged(POS)[0]; s.run(.1); assert s.tagged(POS)[0] != a and s.status() == ([0, 1, 2, 3], 0, 1)
     print('PASS unknown commands do not stop the loop')
 if __name__ == '__main__': main(sys.argv[1])

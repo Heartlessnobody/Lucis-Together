@@ -505,13 +505,54 @@ $sets=@(foreach($m in 1,3,5,7,9,11,13,15){foreach($release in 0,1){
   foreach($d in $soon){Connect-Pins $from $pin $d in_}
   @{mask=$m;cmp=(New-CommandComparison (999940+$m-$release));enter=$setBattle;from=$from;pin=$pin;change=$change}
 }})
+# Chapter 13 does not take the bodies away. It moves the companions to a spot, forbids them to catch
+# up, binds them and attaches them there. 999933 plus a companion's number undoes that with the same
+# three actions, in the order the chapter's own script uses when they return, and places him beside
+# the player. Only for somebody on the list. On somebody who was never tied it changes nothing.
+# 999939 binds Gladiolus and forbids him to catch up, so that a live test can try this anywhere.
+function New-Tie($k,[bool]$on){
+  $actor=New-TestNode 'Black.Sequence.Actor.SequenceVariableActorObject' ('<kind_ value="'+$kinds[$k]+'</kind_>')
+  $warp=New-TestNode 'Black.Sequence.Actor.AI.Buddy.SequenceActionAIBuddyStatusChange' ($isolated+'<targetBuddy_ value="'+@{1='1" type="enum">BUDDY_TYPE_GLADIOLUS';2='2" type="enum">BUDDY_TYPE_PROMPTO';3='3" type="enum">BUDDY_TYPE_IGNIS'}[$k]+'</targetBuddy_><statusType_ value="3" type="enum">PARAMETER_TYPE_CANNOTWARP</statusType_><paramSetType_ value="0" type="enum">PARAM_SET_TYPE_SET</paramSetType_><paramSetFloatType_ value="0" type="enum">PARAM_SET_FLOAT_TYPE_SET</paramSetFloatType_><paramSetOnlySetType_ value="0" type="enum">PARAM_SET_ONLYSET_TYPE_SET</paramSetOnlySetType_><paramSetListType_ value="0" type="enum">PARAM_SET_LIST_TYPE_ADD</paramSetListType_><floatValue_ type="float">0</floatValue_><boolValue_ type="bool">'+$on+'</boolValue_><buddyTypeValue_ value="0" type="enum">BUDDY_TYPE_NOCTIS</buddyTypeValue_><locationTypeValue_ value="0" type="enum">LOCATION_TYPE_WORLDMAP</locationTypeValue_><locationID_ type="Fixid" fixid="16832691">WORLDMAP</locationID_><subLocationID_ type="Fixid" /><formationTypeID_ type="Fixid" fixid="16837208">NORMAL</formationTypeID_><partyStateValue_ value="1" type="enum">PARTY_STATE_OCCUPIED</partyStateValue_><vehicleType_ value="0" type="enum">BUDDY_VEHICLE_STATE_NORMAL</vehicleType_><temperType_ value="4" type="enum">TEMPERATURE_TYPE_NUM</temperType_>')
+  $bool={param($names,$value) ($names -split ' ' | ForEach-Object {"<$($_)_ type=`"bool`">$value</$($_)_>"}) -join ''}
+  $bind=New-TestNode 'Black.Sequence.Action.Actor.SequenceActionActorBind' ($isolated+'<filterLevel_ value="0" type="enum">ABFT_DEFAULT</filterLevel_>'+(& $bool 'isScopeEnd' 'False')+(& $bool 'isCollision isBGCollisionDisable isInashaDisable isResetMove' 'True')+(& $bool 'isWeaponOff isTeleport' 'False')+(& $bool 'isActiveMask isActiveCommandMask isIkMask isResetAI isResetBody isResetAnim' 'True')+(& $bool 'noAnimBlend' 'False')+(& $bool 'resetMotionPlaybackRateScaler isResetBonamik' 'True')+'<bonamikPreRollStep_ type="int">0</bonamikPreRollStep_>'+(& $bool 'useMvBonamikPreRoll' 'False')+(& $bool 'isTrajectoryAlignDisable' 'True')+(& $bool 'isAnimRootFullControl' 'False')+(& $bool 'isResetMasts' 'True')+(& $bool 'isPresence setCanUserCommand isSoundFootDisable' 'False')+'<bgEnabledInterpolationTime_ type="float">0</bgEnabledInterpolationTime_><bgEnabledSearchGroundLength_ type="float">0.1</bgEnabledSearchGroundLength_>')
+  Connect-Pins $actor actor_ $warp actorPin_
+  Connect-Pins $actor actor_ $bind actor_
+  Connect-Pins $warp outPin_ $bind $(if($on){'bind_'}else{'unBind_'})
+  @{actor=$actor;warp=$warp;bind=$bind}
+}
+function New-MemberCheck($k){
+  $slot=(0,1,3,2)[$k]
+  New-TestNode 'Black.Sequence.Action.Level.Party.SequenceActionCheckParty' ($isolated+((0..8 | ForEach-Object {if($_ -eq $slot){'<member'+$_+'CheckType_ value="0" type="enum">CHECK_TYPE_EXIST</member'+$_+'CheckType_>'}else{'<member'+$_+'CheckType_ value="2" type="enum">CHECK_TYPE_ANY</member'+$_+'CheckType_>'}}) -join ''))
+}
+$kinds=@{1='4" type="enum">ACTOR_GLADIOLUS';2='6" type="enum">ACTOR_PROMPTO';3='5" type="enum">ACTOR_IGNIS'}
+$frees=@(foreach($k in 1,2,3){
+  $untie=New-Guard $k
+  $check=New-MemberCheck $k
+  $tie=New-Tie $k $false
+  $detach=New-TestNode 'Black.Sequence.Actor.SequenceActionActorAttach' ($isolated+'<joint_ type="Fixid" /><elementId_ type="Fixid" /><interpolateTime_ type="float">0</interpolateTime_><localRotationFlag_ type="bool">False</localRotationFlag_><offsetRotationFixFlag_ type="bool">False</offsetRotationFixFlag_><releaseOnDetach_ type="bool">False</releaseOnDetach_><useParentScale_ type="bool">False</useParentScale_><updateWhilePause_ type="bool">True</updateWhilePause_><linkageBodyMessage_ type="bool">False</linkageBodyMessage_><isCalcYOffset_ type="bool">False</isCalcYOffset_><yOffsetOriginId_ type="Fixid" /><offsetPosition_ type="float4">0,0,0,0</offsetPosition_><offsetRotation_ type="float4">0,0,0,0</offsetRotation_><isSkipPhysicsReset_ type="bool">False</isSkipPhysicsReset_><customAttach_ value="0" type="enum">AttachCustom_NONE</customAttach_><isHide_ type="bool">False</isHide_><isUseProxyWhileAttaching_ type="bool">False</isUseProxyWhileAttaching_>')
+  Connect-Pins $untie.go false_ $check inPin_
+  Connect-Pins $check conditionTruePin_ $tie.warp inPin_
+  Connect-Pins $tie.bind out_ $detach in_
+  Connect-Pins $tie.actor actor_ $detach self_
+  Connect-Pins $detach out_ $beside[$k-1].isNew open_
+  foreach($d in $soon){Connect-Pins $detach out_ $d in_}
+  @{cmp=(New-CommandComparison (999933+$k));enter=$untie.enter;check=$check;tie=$tie;detach=$detach}
+})
+# 999937 and 999938 ask chapter 13's own script to tie everybody, or only Prompto, again. Elsewhere
+# nothing listens to these events.
+$parks=@(foreach($park in @(999937,'17078240">SQ_G_UELT_BINDPALS'),@(999938,'17078239">SQ_G_UELT_BINDPROMPTO')){
+  $ask=New-TestNode 'Black.Sequence.Event.Trigger.SequenceRemoteEventRequest' ('<eventId_ type="Fixid" fixid="'+$park[1]+'</eventId_><printLog_ type="bool">False</printLog_><notifyRange_ value="0" type="enum">LOCAL_MACHINE_REMOTE_EVENT</notifyRange_>')
+  @{cmp=(New-CommandComparison $park[0]);enter=$ask}
+})
+$tieStart=New-Guard 1
+$tieOn=New-Tie 1 $true
+Connect-Pins $tieStart.go false_ $tieOn.warp inPin_
+$parks+=@{cmp=(New-CommandComparison 999939);enter=$tieStart.enter}
 # 999956 plus a companion's number takes the body away, as the story does after it has taken
 # someone out of the party. Only for somebody who is no longer on the list.
-$kinds=@{1='4" type="enum">ACTOR_GLADIOLUS';2='6" type="enum">ACTOR_PROMPTO';3='5" type="enum">ACTOR_IGNIS'}
 $gone=@(foreach($k in 1,2,3){
   $leave=New-Guard $k
-  $slot=(0,1,3,2)[$k]
-  $check=New-TestNode 'Black.Sequence.Action.Level.Party.SequenceActionCheckParty' ($isolated+((0..8 | ForEach-Object {if($_ -eq $slot){'<member'+$_+'CheckType_ value="0" type="enum">CHECK_TYPE_EXIST</member'+$_+'CheckType_>'}else{'<member'+$_+'CheckType_ value="2" type="enum">CHECK_TYPE_ANY</member'+$_+'CheckType_>'}}) -join ''))
+  $check=New-MemberCheck $k
   $body=New-TestNode 'Black.Sequence.Actor.SequenceVariableActorObject' ('<kind_ value="'+$kinds[$k]+'</kind_>')
   $delete=New-TestNode 'Black.Sequence.Action.Actor.SequenceActionActorDelete' ($isolated+'<fadeTime_ type="float">0</fadeTime_><interpMode_ value="2" type="enum">IM_SPLINE</interpMode_>')
   Connect-Pins $leave.go false_ $check inPin_
@@ -622,7 +663,7 @@ function New-Phase($phase) {
     Connect-Pins $isSave true_ $save[1] $save[2]
     $from=$isSave
   }
-  foreach($party_ in $sets+$gone){
+  foreach($party_ in $sets+$gone+$frees+$parks){
     $isSet=New-Branch $party_.cmp out_
     Connect-Pins $from $pin $isSet in_
     Connect-Pins $isSet true_ $party_.enter in_
@@ -760,6 +801,12 @@ foreach($set in $sets){
 foreach($k in 0..3){Assert-Links $list "member$((0,1,3,2)[$k])ExistPin_" @($listings[$k])}
 foreach($whom in $beside){
   Assert-Links $whom.isNew activateAndClose_ @($whom.may.go)
+}
+foreach($one in $frees){
+  Assert-Links $one.tie.warp inPin_ @($one.check)
+  Assert-Links $one.tie.bind unBind_ @($one.tie.warp)
+  Assert-Links $one.detach in_ @($one.tie.bind)
+  Assert-Links $one.detach self_ @($one.tie.actor)
 }
 foreach($one in $gone){
   Assert-Links $one.delete in_ @($one.check)
