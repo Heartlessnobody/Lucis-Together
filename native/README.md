@@ -36,6 +36,8 @@ To remove it, close the game and delete `dinput8.dll` and the `LucisTogether*` f
 
 The mod reports the party, the player and the companion in a status vector (tag 6817421), and the companion's rotation in another (tag 6917421). Six groups of inbox commands, each plus the game's player number, ask for a character (999900), change to one directly (999905), pick the companion (999910), send the game's own switch event (999915), make the full change (999920) or the party change (999930, feature bit 128). FFXV ignored the first in every live test, so the DLL uses it only with an older 2.0 script. "Changing character" below gives the order it tries them in.
 
+Feature bit 4096 says that the script reports where all four party members stand, and takes orders for the two nobody plays (`src/Members.ps1`, which lists the tags and orders). It is a loop of its own, so its phase need not match the main one. The host's game should get no such orders: its AI decides, and the friend's game follows. Leave a member's order idle for one update and the game's AI has that member again, where it stands. The AI hold lasts about 42 s, as for the companion, so skip one order now and then. Checked in `tests/GraphSim.py` only, not yet in the game.
+
 ## Inside the game's own menus (needs the co-op menu mod)
 
 A second Flagrum mod, still in testing, changes the scripts of the main menu, map, quest list, map photos and Esc menu. With it:

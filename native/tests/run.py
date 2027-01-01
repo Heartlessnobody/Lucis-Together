@@ -214,6 +214,23 @@ def basics():
     check(len(lj) == 2 and 'Friend is back' in lj[1] and 'Peer quiet' not in j.log and 'Peer quiet' not in h.log.split('Searching again')[0],
           'a menu that stops the script keeps the connection and tells the friend')
     check(back.count('peer=live') > 1 and not h.end['violations'], 'the host carries on after the menu')
+    check('The script goes on' in back and back.count('Live script found') == 0, 'the host finds the same script again without a new search')
+    h, j = pair('blip', ['--walk', 0, '--stall', 25, '--blip', 700], ['--walk', 0], 34) # a short hitch, as seen on two real PCs
+    check('Friend is in a menu' not in j.log and 'Searching again' not in h.log and 'Peer live, reconnects=0' in j.log and 'reconnects=1' not in j.log and not h.end['violations'], 'a hitch of 0.7 s is not called a menu and keeps the connection')
+def party(): # the two nobody plays stand in the same places in both games, also through character changes
+    more = [*new, '--features', 191 + 4096, '--walk', 0]
+    h = Game('party-host', 'Mode=host\nInvite=' + INVITE, '--seconds', 62, *more, '--menu-at', 42, '--menu-to', 2); j = Game('party-join', 'Mode=join\nInvite=' + INVITE, '--seconds', 62, '--seed', 2, *more, '--menu-at', 30, '--menu-to', 3)
+    h.done(); j.done(); places = [[[float(x) for x in l.split()[1:]] for l in g.text.splitlines() if l.startswith('PARTY ')] for g in (h, j)]; end = places[1][-1][0]; cast = [[(r[0], int(r[10])) for r in g.rows] for g in (h, j)]
+    for name, a, b in (('at first', end - 40000, end - 34000), ('after the joiner changed', end - 24000, end - 21500), ('after the host changed', end - 12000, end - 3000)):
+        gaps = [max(math.dist(p[1 + 2 * k:3 + 2 * k], q[1 + 2 * k:3 + 2 * k]) for k in range(4)) for p in places[1] if a < p[0] < b for q in [min(places[0], key=lambda q: abs(q[0] - p[0]))]]
+        mid = sorted(gaps)[len(gaps) // 2] if gaps else 99; check(mid < 1.2, 'party %s: all four within %.2f units of each other in the middle, %.2f at most' % (name, mid, max(gaps or [99])))
+    jumps = [max(math.dist(p[1 + 2 * k:3 + 2 * k], q[1 + 2 * k:3 + 2 * k]) for p, q in zip(r, r[1:]) if p[0] > end - 36000 for k in range(4)) for r in places]
+    check(max(jumps) < 1.5, 'party: nobody jumps on either screen when a player changes character: largest step %.2f and %.2f units' % tuple(jumps))
+    check('Party members ready' in h.log and 'PARTYSUM orders=0' in h.text and not h.end['violations'] and not j.end['violations'], "party: only the guest's game gets orders, never for a played character")
+def rejoin(): # the friend leaves and joins the same session again
+    h = Game('rejoin-host', 'Mode=host\nInvite=' + INVITE, '--seconds', 58, '--walk', 0, *new)
+    for n in (1, 2): j = Game('rejoin-join%d' % n, 'Mode=join\nInvite=' + INVITE, '--seconds', 24, '--seed', 2, *new).done()
+    h.done(); check(h.log.count('Peer live') >= 2 and 'Peer live' in j.log and not h.end['violations'], 'a friend who left joins again with the same invite'); follows(j, h, 'after joining again', 12000)
 def apart():
     h, j = pair('apart', ['--trek', 130, '--walk', 0, *new], ['--walk', 0, *new], 96)
     end = math.hypot(j.rows[-1][6] - h.rows[-1][2], j.rows[-1][8] - h.rows[-1][4]); far = max(r[2] for r in h.rows) - 100; follow = max(r[6] for r in j.rows) - 102
@@ -240,14 +257,14 @@ def changed():
     h = Game('mixed-host', 'Mode=host\nCharacter=ignis\nInvite=' + INVITE, '--seconds', 40, *new); j = Game('mixed-join', 'Mode=join\nInvite=' + INVITE, '--seconds', 40, '--seed', 2)
     h.done(); j.done(); check(cast(h) == (3, 1) and cast(j) == (1, 0), 'a joiner with the 1.9.1 mod still links with a host on 2.0'); follows(h, j, 'mixed mods')
 def herded():
-    fields = ['--world', 1, '--battle', 12, '--lasting', 1, '--walk', 0, *new]
+    fields = ['--world', 1, '--battle', 12, '--lasting', 1, '--walk', 0, '--features', 4287, *new]
     h, j = pair('herd', [*fields, '--hit-wild', 0, '--force', 9, '--shift', 0], [*fields, '--hit-wild', 1, '--force', 4, '--until', 500, '--shift', 4, '--wild', 2, '--stall', 20, '--for', 6], 45)
     wild = lambda g: [[float(v) for v in re.findall(r'-?[\d.]+', l)] for l in g.text.splitlines() if l.startswith('WILD')]
     a, b = wild(h), wild(j); print('     host', a, '\n     guest', b)
     check(a[0][0] <= 0 and b[0][0] <= 0 and 490 < a[1][0] <= 500 and abs(a[1][0] - b[1][0]) <= 8 and a[2][0] == 800 and not a[2][3] and abs(a[1][2] - b[1][2]) < 1.1 and 'created=1' in j.text and 'created=0' in h.text and 'shared with the friend: 3, only here: 0' in h.log and not h.end['violations'] and not j.end['violations'],
           'ordinary enemies: what one game hits loses the same health in the other, after a pause too, and one that only the host had is made for the guest')
 def brought():
-    fields = ['--world', 1, '--walk', 0, *new]
+    fields = ['--world', 1, '--walk', 0, '--features', 4287, *new]
     h = Game('brought-h', 'Mode=host\nInvite=' + INVITE, '--seconds', 36, '--battle', 12, '--lasting', 1, '--hits', 2, *fields); j = Game('brought-j', 'Mode=join\nInvite=' + INVITE, '--seconds', 62, '--seed', 2, '--wild', 0, '--hits', 2, *fields); h.done(); j.done()
     end = (re.search('PLACES.*', j.text) or [''])[0]; print('     guest', end)
     check('made here so far: 3, refused: 0' in j.log and 'Fight order 9, start the battle' in j.log and 'end the battle' in j.log and 'removed=3 created=3' in end and 'created=0' in h.text and not h.end['violations'] and not j.end['violations'],
@@ -266,7 +283,7 @@ def interop():
     peak = max(r[7] for r in x.rows); held = [round(r[9]) % 360 for r in x.rows]; yaws = {a for a, b in zip(held, held[8:]) if a == b} # headings kept for 0.8 s
     check('PEER DONE' in t and peak > 73.9 and len({0, 90, 180, 270} & {round(y / 10) * 10 % 360 for y in yaws}) >= 3, 'live check script: jump +%.2f, headings %s' % (peak - 73, sorted(yaws)))
     rises = [float(r) for r in re.findall('SEEN the player rise ([0-9.]+)', t)]; check(len(rises) >= 4 and all(.8 < r < 1.5 for r in rises), 'live check script: it reports the player\'s own jumps: %s' % rises)
-LINKED = {'basics': basics, 'apart': apart, 'walls': walls, 'chosen': chosen, 'changed': changed, 'herded': herded, 'brought': brought, 'interop': interop}
+LINKED = {'basics': basics, 'apart': apart, 'walls': walls, 'chosen': chosen, 'changed': changed, 'herded': herded, 'brought': brought, 'interop': interop, 'rejoin': rejoin, 'party': party}
 def linked():
     """Two linked games at a time. They all use UDP port 41771, so each group gets its own network namespace and Wine server."""
     ps = []
@@ -339,6 +356,7 @@ def lobby(new=()): # new: mod 2.0, and the characters are picked by clicking
         saved = open(h.dir + '/LucisTogether.ini', 'rb').read(); check(b'Name=Nyx' in saved.replace(b'\0', b''), 'name is remembered')
         h.done(); j.done(); lh, lj = h.log, j.log
         check('Disconnected' in lh and 'Movement' not in lh and h.end['commands'] > 20 and j.end['commands'] > 20 and 'Peer live' in lj, 'linked through the lobby, then disconnected cleanly')
+        check('Friend left' in lj and 'Peer quiet' not in lj and 'Status: 18' in lj, 'the joiner reads that the friend left, not that contact was lost')
         check(code not in lh + lj and code.split('-')[2] not in lh + lj, 'invite never logged')
         check(not h.end['violations'] and not j.end['violations'], 'lobby games: no write outside the inbox and the session flag')
         flags = [re.findall(r'COOP%d (\d)' % i, g.text) for g in (h, j) for i in (0, 1)]

@@ -5,12 +5,12 @@
 // Included by bridge.h after Slot.
 
 namespace lt {
-static constexpr float TagPlace = 7611001, TagWorldOrder = 7661001, TagWorldSpot = 7671001, TagWorldAnswer = 7681001; // src/World.ps1
+static constexpr float TagWorld = 7611001, TagWorldOrder = 7661001, TagWorldSpot = 7671001, TagWorldAnswer = 7681001; // src/World.ps1
 static constexpr int Places = HerdMsg::Count;
 // The tag of a vector of World.ps1, or 0. Five for each place, 10000 apart, and the places 20 apart.
 inline float worldTag(float w) {
-    if (w < TagPlace || w > TagWorldAnswer + 1) return 0;
-    const int d = int(w) - int(TagPlace), kind = d / 10000, k = d % 10000;
+    if (w < TagWorld || w > TagWorldAnswer + 1) return 0;
+    const int d = int(w) - int(TagWorld), kind = d / 10000, k = d % 10000;
     return kind < 5 ? k % 20 < 2 && k / 20 < Places ? w - float(k % 20) : 0 : k < 2 ? w - float(k) : 0;
 }
 
@@ -23,7 +23,7 @@ class World {
         for (int i = 0; i < count; i++) {
             Slot& s = slots[i];
             if (!worldTag(s.tag) || !s.sample() || s.flips < 3) continue;
-            const int d = int(s.tag) - int(TagPlace), k = d / 10000 < 5 ? d % 10000 / 20 * 5 + d / 10000 : Places * 5 + d / 10000 - 5;
+            const int d = int(s.tag) - int(TagWorld), k = d / 10000 < 5 ? d % 10000 / 20 * 5 + d / 10000 : Places * 5 + d / 10000 - 5;
             if (found[k]) return false; // never guess between two
             found[k] = &s;
         }

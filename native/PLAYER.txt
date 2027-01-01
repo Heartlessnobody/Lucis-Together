@@ -105,8 +105,9 @@ YOU BOTH NEED
   If Windows asks about FFXV and the network, click Allow. The host
   needs this.
 
-  After Leave session, the host chooses Host a session again and sends a new code.
-  The friend can join again without restarting the game.
+  If the friend chooses Leave session, they can join again with the same code,
+  without restarting the game. If the host leaves, that code stops working. The
+  host chooses Host a session again and sends a new one.
 
 
 5. STOP AND REMOVE
