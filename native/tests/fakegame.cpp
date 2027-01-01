@@ -148,15 +148,15 @@ template <class... A> static void say(const char* form, A... a) { char line[256]
 static uint8_t world[0x4700000]; // no file size: it only makes the offsets exist
 static DWORD WINAPI tipThread(void*) {
     alignas(16) static uint8_t manager[0x400], tip[0x400]; static void* methods[16];
-    const auto base = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr)); int& counter = *reinterpret_cast<int*>(manager + 0xF4); volatile uint8_t& holds = tip[0x258];
+    const auto base = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr)); int& counter = *reinterpret_cast<int*>(manager + 0xF4); volatile uint8_t& holds = tip[0x258]; volatile int& handle = *reinterpret_cast<int*>(tip + 0x220); handle = -1;
     if (base + 0x45E0090 < world || base + 0x45E0098 > world + sizeof world) { say("%s\n", "TIPS have no room"); return 0; }
     methods[11] = base + 0x12B89C0; *reinterpret_cast<void***>(tip) = methods; *reinterpret_cast<void**>(manager + 0x1E8) = tip; *reinterpret_cast<void**>(base + 0x45E0090) = manager;
     bool was = false; int opened = 0; float done = 0;
     for (int n = 0;; n++, Sleep(10)) {
         const int t = n % 400, life = 150;
-        if (t == 200) holds = 1;
+        if (t == 200) { holds = 1; handle = opened + 1; }
         if (t == 203) { counter++; say("TIP open %d\n", ++opened); }
-        if (opened && t == 203 + (opened % 3 == 0 ? 6 : life)) { if (holds) { holds = 0; if (counter) counter--; } say("TIP closed\n"); }
+        if (opened && t == 203 + (opened % 3 == 0 ? 6 : life)) { handle = -1; if (holds) { for (volatile int spin = 0; spin < 2000; spin = spin + 1) {} if (counter) counter--; holds = 0; } say("TIP closed\n"); }
         if (n % 10 == 0) {
             Vec ask; _mm_storeu_ps(&ask.x, _mm_load_ps(&menuPage[40].x));
             if (ask.x < 0 || ask.x > done + 1 || ask.y != 0 || ask.z != 0 || ask.w != 7643917) violation("ask", ask);

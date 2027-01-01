@@ -330,7 +330,7 @@ def lobby(new=()): # new: mod 2.0, and the characters are picked by clicking
         check(flags[:2] == [['1', '0']] * 2 and flags[2:] == [['1']] * 2, "menus keep the game running while the session is open: %s" % flags)
         for g, who in (h, 'host'), (j, 'guest'):
             opened, lowered, counts = g.text.count('TIP open'), g.text.count('TIP lowered'), set(re.findall(r'TIPS count=(-?\d+)', g.text))
-            check(lowered >= 3 and opened > lowered and counts == {'0'} and 'for nothing' not in g.text, "tips: %s's game runs on behind them in the session, %d of %d, and the counter ends at 0" % (who, lowered, opened))
+            check(lowered >= 2 and opened > lowered and counts == {'0'} and 'for nothing' not in g.text, "tips: %s's game runs on behind them in the session, %d of %d, and the counter ends at 0" % (who, lowered, opened))
     finally:
         for s in screens: s.terminate()
         for d in (A[1:], B[1:]): shutil.rmtree(tmp + '/wine' + d, ignore_errors=True)

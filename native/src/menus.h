@@ -20,11 +20,12 @@ private:
     struct Spot { uint8_t* at; float tag; float w; int64_t changed; int flips; };
     // Offsets in ffxv_s.exe (Steam build 6575095): the pointer to the pause manager, and the first
     // function of a tip box that is checked. In the manager: the counter and the tip box. In the tip
-    // box: 1 while this tip holds the pause. The program lowers the counter at closing only if it is 1.
-    static constexpr size_t Manager = 0x45E0090, TipMethod = 0x12B89C0, Counter = 0xF4, Tip = 0x1E8, Method = 0x58, Holds = 0x258;
+    // box: a number for the open tip, -1 when none is open, and a byte that is 1 while it holds the pause.
+    // At closing the program sets the number to -1, reads the byte, lowers the counter if it is 1, and clears it.
+    static constexpr size_t Manager = 0x45E0090, TipMethod = 0x12B89C0, Counter = 0xF4, Tip = 0x1E8, Method = 0x58, Handle = 0x220, Holds = 0x258;
     // In the image's data section, which the scan leaves out. See Bridge.
     alignas(16) uint8_t buffer_[Chunk + 16]; Spot spots_[MaxSpots]; int count_;
-    std::atomic<bool> stop_, session_, asked_; std::atomic<int> open_, top_; bool halted_; float asking_; int looks_;
+    std::atomic<bool> stop_, session_, asked_; std::atomic<int> open_, top_; bool halted_; float asking_; int looks_, handle_;
     static int64_t now() { return int64_t(GetTickCount64()); }
 
     static bool count(float x) { return x >= 0 && x < 1048576 && x == float(int(x)); }
@@ -62,11 +63,12 @@ private:
         return lt_copy(&seen, at, 16) && !std::memcmp(&seen, &was, 16) && lt_store12(at, &want) == 1;
     }
     template <class T> static bool read(const uint8_t* at, T& to) { return lt_copy(&to, at, sizeof to) != 0; }
-    // The tip box that holds the pause now, or null. Everything is checked, so another build of the game finds nothing.
-    static uint8_t* heldTip() {
-        const auto base = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr)); uint8_t *m = nullptr, *tip = nullptr, **methods = nullptr, *method = nullptr, holds = 0; int counter = 0;
-        return read(base + Manager, m) && m && read(m + Counter, counter) && counter > 0 && read(m + Tip, tip) && tip && !(reinterpret_cast<uintptr_t>(tip) & 7) && read(tip, methods) && methods &&
-            read(reinterpret_cast<uint8_t*>(methods) + Method, method) && method == base + TipMethod && read(tip + Holds, holds) && holds == 1 ? tip : nullptr;
+    struct Look { uint8_t *manager, *tip; int counter, handle; };
+    // The tip box that holds the pause now. Everything is checked, so another build of the game finds nothing. The counter is read first, see tip().
+    static bool heldTip(Look& l) {
+        const auto base = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr)); uint8_t **methods = nullptr, *method = nullptr, holds = 0;
+        return read(base + Manager, l.manager) && l.manager && read(l.manager + Counter, l.counter) && l.counter > 0 && read(l.manager + Tip, l.tip) && l.tip && !(reinterpret_cast<uintptr_t>(l.tip) & 7) &&
+            read(l.tip + Handle, l.handle) && l.handle != -1 && read(l.tip + Holds, holds) && holds == 1 && read(l.tip, methods) && methods && read(reinterpret_cast<uint8_t*>(methods) + Method, method) && method == base + TipMethod;
     }
     // Changes the one byte from 1 to 0, and only if nothing around it changes at the same time.
     static bool takeOver(uint8_t* tip) {
@@ -90,10 +92,15 @@ private:
             log(asks && b.x == asking_ ? "Tip: the game runs on behind it" : "Tip: the script went away before it answered"); asking_ = 0;
         }
         ask(0); // also the copies that no script reads
-        uint8_t* const t = session_ && asks && heard ? heldTip() : nullptr;
-        if (!t) { looks_ = 0; return; }
-        if (++looks_ < 2 || !takeOver(t)) return; // the byte may be set a moment before the counter goes up
-        looks_ = 0; asking_ = b.x + 1; ask(asking_);
+        Look l{};
+        if (!session_ || !asks || !heard || !heldTip(l)) { looks_ = 0; return; }
+        if (!looks_ || l.handle != handle_) { looks_ = 1; handle_ = l.handle; return; } // the same tip on two looks in a row
+        if (!takeOver(l.tip)) return;
+        looks_ = 0;
+        // The tip may have begun to close just before that. Then the program has read a 1 and lowers the counter itself.
+        if (int h = -1; !read(l.tip + Handle, h) || h == -1)
+            for (const int64_t end = now() + 20; now() < end; Sleep(1)) if (int c = 0; !read(l.manager + Counter, c) || c < l.counter) { log("Tip: it closed by itself"); return; }
+        asking_ = b.x + 1; ask(asking_);
     }
     bool sample() { // false when a menu that worked is gone, as after loading a save
         const float x = session_ ? 1.f : 0.f; int64_t t = now(); int kept = 0, open = Nothing, top = Nothing; bool lost = false, wrote = false, halted = false;
