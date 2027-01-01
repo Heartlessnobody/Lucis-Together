@@ -62,7 +62,7 @@ public:
     }
     int answer() const { return int(answer_.v.z); }
     // One order for all a time: make an enemy, or let the shared fight's orders go to the one in a place.
-    void make(const HerdMake& m) { busy_ = true; if (!ask(2, m.character, m.place, m.spot)) log("The order to make an enemy missed its update"); }
+    bool make(const HerdMake& m) { busy_ = true; if (ask(2, m.character, m.place, m.spot)) return true; log("The order to make an enemy missed its update"); return false; }
     void focus(int k) { busy_ = true; ask(4, float(k)); }
 };
 

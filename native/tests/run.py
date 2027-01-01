@@ -394,8 +394,43 @@ def menus():
         for s in screens: s.terminate()
         shutil.rmtree(tmp + '/wine75', ignore_errors=True)
 
+def debug():
+    """The co-op menu's debug page: alone first, then as the host of a session, on two screens."""
+    A, B = ':76', ':77'; screens = [subprocess.Popen(['Xvfb', d, '-screen', '0', '1400x800x24'], stderr=subprocess.DEVNULL) for d in (A, B)]
+    def x(d, *a): subprocess.run(['xdotool', *map(str, a)], env={'DISPLAY': d, 'PATH': os.environ['PATH']}, check=True, stdout=subprocess.DEVNULL)
+    def keys(d, *k): x(d, 'key', '--delay', 120, *k); time.sleep(.3)
+    def shot(d, name): subprocess.run(['import', '-display', d, '-window', 'root', os.path.join(out, name + '.png')], check=False)
+    def log(g): return open(g.dir + '/LucisTogether.log').read()
+    def until(read, text, count=1, limit=20):
+        end = time.time() + limit
+        while time.time() < end:
+            if read().count(text) >= count: return True
+            time.sleep(.1)
+        return False
+    try:
+        for d in (A, B): subprocess.run(['cp', '-a', os.environ['HOME'] + '/.wine', tmp + '/wine' + d[1:]], check=True)
+        time.sleep(1); screens += [subprocess.Popen(['openbox', '--sm-disable'], env=dict(env, DISPLAY=d), stderr=subprocess.DEVNULL) for d in (A, B)]
+        h, j = (Game('debug-' + n, '', '--seconds', t, '--window', 720, '--seed', s, '--walk', 0, '--hits', 2, '--features', 4287, '--world', 1, '--wild', 0, *new, display=d) for n, d, s, t in (('host', A, 0, 88), ('join', B, 2, 84)))
+        time.sleep(6)
+        for d in (A, B): x(d, 'mousemove', 60, 650, 'click', 1)
+        hl, jl = (lambda: log(h)), (lambda: log(j)); until(h.sofar, 'BAR shown'); until(j.sofar, 'BAR shown')
+        keys(A, OPEN); until(h.sofar, 'LOBBY open'); time.sleep(.5); x(A, 'mousemove', 200, 344, 'click', 1); check(until(hl, 'Places for 8', 1, 15), 'debug: the page finds the game without a session'); time.sleep(.6); shot(A, 'debug-page')
+        keys(A, 'Right', 'Down', 'Return', 'Return'); check(until(hl, 'Debug: Made: Small Garula', 2), 'debug: two chosen enemies are made'); check(until(hl, 'Fight order 9', 1, 10), 'debug: a battle starts around them'); time.sleep(1); shot(A, 'debug-spawned')
+        keys(A, 'Down', 'Return'); check(until(hl, 'Debug: Beating', 1, 3), 'debug: beat them'); time.sleep(3.5); keys(A, 'Up', 'Return'); check(until(hl, 'Made: Small Garula', 3), 'debug: places are free again after that')
+        keys(A, 'Down', 'Down', 'Return'); time.sleep(3.5); check(until(hl, 'end the battle', 1, 8), 'debug: remove them, and the battle ends'); alone = hl()
+        keys(A, 'Escape', 'Down', 'Return'); check(until(h.sofar, 'INVITE LT9-', 1, 6), 'debug: hosting works afterwards'); code = re.findall('INVITE (LT9-\\S+)', h.sofar())[-1]
+        keys(B, OPEN); until(j.sofar, 'LOBBY open'); time.sleep(.5); x(B, 'mousemove', 200, 218, 'click', 1); time.sleep(.3); x(B, 'type', code); time.sleep(.3); keys(B, 'Return'); check(until(jl, 'Peer live', 1, 25) and until(hl, 'Peer live', 1, 5), 'debug: a friend joins')
+        until(hl, 'Places for 8', 2, 10); until(jl, 'Places for 8', 1, 10); keys(B, 'Up', 'Return'); time.sleep(.5); shot(B, 'debug-guest'); keys(B, 'Down', 'Return')
+        keys(A, 'Up', 'Return'); time.sleep(.5); shot(A, 'debug-session'); keys(A, 'Down', 'Return'); check(until(hl, 'Debug: Made: Small Garula', 4), 'debug: the host makes one during a session')
+        check(until(jl, 'made here so far: 1, refused: 0', 1, 15), "debug: the friend's game makes the same enemy"); keys(A, 'Down', 'Down', 'Return'); check(until(jl, 'taken away: 1', 1, 12), "debug: removed by the host, it goes in the friend's game too")
+        h.done(); j.done(); places = [re.search('PLACES.*', g.text)[0] for g in (h, j)]; print('    ', places)
+        check('removed=2 created=4' in places[0] and 'removed=1 created=1' in places[1] and 'Debug: ' not in j.log and not h.end['violations'] and not j.end['violations'], 'debug: nothing else was made, and the guest cannot make any')
+    finally:
+        for s in screens: s.terminate()
+        for d in (A, B): shutil.rmtree(tmp + '/wine' + d[1:], ignore_errors=True)
+
 MOD2 = ('--mod2', 1, '--hits', 4, '--drift', 1)
-parts = {'unit': unit, 'singles': singles, 'short': short, 'linked': linked, 'lobby': lobby, 'picker': lambda: lobby(MOD2), 'menus': menus, **LINKED}
+parts = {'unit': unit, 'singles': singles, 'short': short, 'linked': linked, 'lobby': lobby, 'picker': lambda: lobby(MOD2), 'menus': menus, 'debug': debug, **LINKED}
 if sys.argv[1:]: # only these parts
     if 'WINEPREFIX' in os.environ: loopback()
     for a in sys.argv[1:]: parts[a]()
