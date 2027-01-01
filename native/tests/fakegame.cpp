@@ -202,7 +202,7 @@ int main(int c, char** v) {
     const int refuse = option(c, v, "--refuse", 0); int goAt = -1, goBack = -1, goLand = -1, trips = 0, blocks = 0; bool saving = true; Vec goTo{};
     if (const int t = option(c, v, "--title", 0)) { puts("TITLE"); Sleep(DWORD(t) * 1000); puts("LOADED"); }
     Fight fight; if (const int hits = option(c, v, "--hits", 0)) fight.open(hits, option(c, v, "--health", 1000)); fight.regen = option(c, v, "--regen", 0); fight.stubborn = option(c, v, "--stubborn", 0); fight.shy = option(c, v, "--shy", 0); fight.drift = option(c, v, "--drift", 0); fight.seed = option(c, v, "--seed", 0); fight.ordinary = option(c, v, "--ordinary", 0);
-    // --scene: FFXV is in its event mode for this many seconds after the load, and for 4 s after each trip. A trip that starts in it leaves it on.
+    // --scene: FFXV is in its event mode for this many seconds after the load, and for about a second after each trip. A trip that starts in it leaves it on.
     int sceneTo = option(c, v, "--scene", 0) * 10; const bool keeps = option(c, v, "--keeps", 0) != 0;
     bool joined = false; Side side; side.create(6517421, misalign, mod2 ? 7 : 5);
     bool fresh = true; int phase = 0, ticks = 0, commands = 0, challenges = 0, placed = 0, switchAt = -1, reloadAt = reload * 10; const int leave = option(c, v, "--leave", 0) * 10; // load the save again this often, and walk out of the outpost
@@ -246,7 +246,7 @@ int main(int c, char** v) {
         const int code = mod2 && in.y >= 999900 && in.y < 999934 ? int(in.y) - 999900 : -1;
         int nextLane = lane;
         const bool go = mod2 && in.y > 1040000;
-        if (go) { if (fighting || changeAt >= 0) violation("go", in); if (goBack >= 0) violation("too soon", in); else { goTo = in; goAt = n + 12; goBack = n + 900; if (scene) printf("CUT SHORT\n"); sceneTo = scene || keeps ? 1 << 30 : n + 220; saving = false; blocks++; printf("GOING %.2f %.2f %.2f\n", in.x, in.y, in.z); } }
+        if (go) { if (fighting || changeAt >= 0) violation("go", in); if (goBack >= 0) violation("too soon", in); else { goTo = in; goAt = n + 12; goBack = n + 900; if (scene) printf("CUT SHORT\n"); sceneTo = scene || keeps ? 1 << 30 : n + 185; saving = false; blocks++; printf("GOING %.2f %.2f %.2f\n", in.x, in.y, in.z); } }
         else if (code >= 25 && code < 30) { if (!(features & 64) || code > (features & 8192 ? 29 : features & 4096 ? 28 : 27)) violation("save", in); if (code < 27) { saving = code == 26; blocks++; } else if (code == 29) { puts("FREED"); sceneTo = 0; } else if (code == 28) { puts("SAVED"); if (option(c, v, "--story", 0)) story(true); } else puts("SHOWN"); }
         else if (code >= 10 && code < 15) { if (code < 14) nextLane = code - 10; else violation("lane", in); }
         else if (code >= 0) {
