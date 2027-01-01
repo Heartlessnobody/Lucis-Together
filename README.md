@@ -2,7 +2,7 @@
 
 Two-player co-op for **Final Fantasy XV Windows Edition** on Steam. Each of you runs your own copy of the game, plays one of the four friends, and sees the other move in both games.
 
-**Status: early alpha (2.0 alpha 9).** Alpha 9 passed its test on two real PCs over a home network. What the tests find goes in the [to-do list](TODO.md).
+**Status: early alpha (2.0 alpha 10).** Alpha 10 passed its test on two real PCs over a home network. What the tests find goes in the [to-do list](TODO.md).
 
 [Download](https://github.com/Heartlessnobody/Lucis-Together/releases) · [Install](#install-and-play) · [What doesn't work yet](#what-doesnt-yet) · [To-do list](TODO.md) · [User guide](docs/user-guide.md) · [Troubleshooting](docs/user-guide.md#troubleshooting)
 
@@ -19,6 +19,7 @@ Two-player co-op for **Final Fantasy XV Windows Edition** on Steam. Each of you 
 ## What doesn't yet
 
 - Only the test enemy you call with **F9** (from alpha 9) is shared. Other fights, enemies, quests, items and saves are separate in each game.
+- If wild enemies attack one of you while you are far apart, that game pulls your friend's character into the fight. It goes back a few seconds after the fight.
 - Characters other than Noctis may not jump.
 - In battle, party members nobody plays can stand in different places on your two screens. Outside battle, alpha 9 keeps them together.
 - Two real PCs have only been tested on one home network. ZeroTier and Tailscale are untested.
@@ -88,7 +89,7 @@ The goal is a world that is fully synced to the host. The [to-do list](TODO.md) 
 | Fighting one enemy together | Works on two real PCs with one test enemy, in alpha 9 |
 | Sharing ordinary enemies | In development |
 | Joining from the main menu, in the host's world | In development, [pull request 15](https://github.com/Heartlessnobody/Lucis-Together/pull/15) |
-| Time of day | Works on two real PCs, comes with the version after alpha 9 |
+| Time of day | In alpha 10, works on two real PCs |
 | Reviving a downed player | Planned |
 | Starting, loading and watching cutscenes together | Planned |
 | Playing the story together | In development, [pull request 16](https://github.com/Heartlessnobody/Lucis-Together/pull/16) |

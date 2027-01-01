@@ -529,8 +529,8 @@ public:
                 const int e = WSAGetLastError();
                 if (e == WSAEWOULDBLOCK) break;
                 if (e == WSAEMSGSIZE) { rejected++; continue; }
-                // Nobody is listening yet, or the network dropped. Retry next tick.
-                motion.drop(); break;
+                // Nobody is listening yet, or the network dropped. Read on: a goodbye may be waiting behind this.
+                motion.drop(); continue;
             }
             if (client_) from = endpoint_;
             const bool same = from.sin_addr.s_addr == endpoint_.sin_addr.s_addr && from.sin_port == endpoint_.sin_port;
