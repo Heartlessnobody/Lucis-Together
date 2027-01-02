@@ -18,8 +18,8 @@ WHAT WORKS
   enemies can still hit you while you are in one.
 WHAT DOES NOT
   Other enemies, quests, items and saves are not shared.
-  Party members nobody plays act on their own on each PC, so they can
-  stand in different places on your two screens.
+  In battle, party members nobody plays act on their own on each PC, so
+  they can stand in different places on your two screens.
   A character you switched to may not jump. Noctis can. Hold the key
   for a moment, because a very short tap does nothing.
   Switching changes the party in your save. Do not save during a test.
@@ -161,8 +161,10 @@ IF SOMETHING GOES WRONG
           Turns=0
       Restart the game.
   Your antivirus reports a file
-      Stop. Do not turn protection off or restore the file. Send Josh the
-      name it shows.
+      Stop. Do not turn protection off or restore the file. Report the
+      name it shows, at the address below.
 
-After a test, please both send Josh LucisTogether.log from the game
-folder. It holds positions and timings, not your invite code.
+To report a problem, open an issue at
+github.com/Heartlessnobody/Lucis-Together/issues
+and attach LucisTogether.log from both game folders. It holds positions
+and timings, not your invite code.
