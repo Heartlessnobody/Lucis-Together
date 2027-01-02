@@ -2,7 +2,7 @@
 
 Two-player co-op for **Final Fantasy XV Windows Edition** on Steam. Each of you runs your own copy of the game, plays one of the four friends, and sees the other move in both games.
 
-**Status: early alpha (2.0 alpha 10).** Alpha 10 passed its test on two real PCs over a home network. What the tests find goes in the [to-do list](TODO.md).
+**Status: early alpha. The stable version is 2.0 alpha 10,** which passed its test on two real PCs over a home network. An [experimental version](https://github.com/Heartlessnobody/Lucis-Together/pull/31) adds joining from the main menu, story companions and shared enemies, but has not run in the real game yet and can't connect to alpha 10. What the tests find goes in the [to-do list](TODO.md).
 
 [Download](https://github.com/Heartlessnobody/Lucis-Together/releases) · [Install](#install-and-play) · [What doesn't work yet](#what-doesnt-yet) · [To-do list](TODO.md) · [User guide](docs/user-guide.md) · [Troubleshooting](docs/user-guide.md#troubleshooting)
 

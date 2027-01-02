@@ -8,11 +8,14 @@ The game's panel can keep showing the old character until the next battle or pau
 
 What was tried, the next lead and what has to be read from the game's own files first are in [the health panel](../native/README.md#the-health-panel). Check a fix with two character changes, there and back, with no battle or pause in between.
 
+Josh's PC already has all the game's scripts extracted for this, in `work\story-route` (raw and XML), including `qt_ch03_0022_02.ebex.xml`. They must stay out of the repository.
+
 ## A friend pulled into a far fight
 
-When enemies attack one player while the other is far away, that game pulls the friend's character over 200 units into the fight. Start with [PR 30](https://github.com/Heartlessnobody/Lucis-Together/pull/30). Its first version failed on two PCs, because the game's battle AI called the character back at once. The new version keeps hold of him, which needs a changed mod script. Whether the real AI respects that is the open question. `Mode=far` checks it on one PC.
+When enemies attack one player while the other is far away, that game pulls the friend's character over 200 units into the fight. Start with [PR 30](https://github.com/Heartlessnobody/Lucis-Together/pull/30). Its first version failed on two PCs, because the game's battle AI called the character back at once. The new version keeps hold of him, which needs a changed mod script.
 
-[PR 31](https://github.com/Heartlessnobody/Lucis-Together/pull/31) (alpha 11) holds the first version. Don't merge it as it is.
+- **Passed on one PC** (`Mode=far`): with a simulated friend 247 units off, the friend's character was never away from them, in 551 readings on the walk, 429 in battle and 185 after. The distance was 3 units at most. It has not been tried on two PCs.
+- **To watch:** in one close fight the companions did 625 damage in about 12 seconds, then none for 44. Gladiolus once stood still for about 8 seconds with the enemy 7 to 12 units away. This was not compared with alpha 10, so the cause is unknown.
 
 ## Shared enemies
 
@@ -20,7 +23,7 @@ Start with [PR 22](https://github.com/Heartlessnobody/Lucis-Together/pull/22). A
 
 - Battle mode ending about 2 seconds after the last enemy falls.
 - The host's enemies leaving at once when the host quits.
-- A guest joining again while the same enemies are alive.
+- The same enemies coming back for a guest who leaves and joins again while they are alive.
 
 The moment of each attack, enemy targets, the friend's health and rewards are still separate on each PC.
 

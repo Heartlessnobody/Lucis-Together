@@ -8,7 +8,7 @@ Josh owns the project and decides. Written on January 1, 2027, so check the pull
 
 - **Stable: 2.0 alpha 10** ([PR 28](https://github.com/Heartlessnobody/Lucis-Together/pull/28)). Passed on two real PCs.
 - **`main`:** alpha 10, a clock fix ([PR 29](https://github.com/Heartlessnobody/Lucis-Together/pull/29)) and extra log lines ([PR 32](https://github.com/Heartlessnobody/Lucis-Together/pull/32)). Neither is in a release or tested in the real game.
-- **Experimental:** a separate branch that combines PRs 15, 16, 22 and perhaps 30. Look for it in the branch list. The combination has not run in the real game, even where its parts have.
+- **Experimental:** 2.0 experimental 1, on branch `claude/project-thread-91ybca` ([PR 31](https://github.com/Heartlessnobody/Lucis-Together/pull/31), a draft that must not be merged). It is `main` plus PRs 15, 16, 22 and 30. This build has never run in the real game. It can't link with alpha 10: its invites start with `LTX`, not `LT9`. Don't push to this branch.
 
 Read next: [how it works](docs/how-it-works.md), [development](docs/development.md) (layout, building, tests), [to-do list](TODO.md) and [open problems](docs/open-problems.md).
 
