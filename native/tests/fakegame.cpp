@@ -129,7 +129,7 @@ struct Sky {
 // The party loop: place, facing and order of each member. Those without an order wander, as the game's AI
 // does, in a way of their own in each game.
 struct Party {
-    Side side; bool holds = false, along = false; int phase = 0, orders = 0, mad = 0, seed = 0, free_[4]{9, 9, 9, 9}; bool fresh = true;
+    Side side; bool holds = false, along = false; int phase = 0, orders = 0, odd = 0, mad[4]{}, seed = 0, free_[4]{9, 9, 9, 9}; bool fresh = true;
     static constexpr float Tag[3] = {8011101, 8023101, 8035101}, Idle = -4567123;
     void open() { side.create(0, false, 12); }
     void tick(Actor* cast, int player, int lane, int party, bool fighting, bool host, bool changing, int n) {
@@ -139,7 +139,7 @@ struct Party {
             const bool ordered = !fresh && in.y != Idle; if (ordered) orders++;
             const bool refused = k == player || k == lane || !(party >> k & 1) || (fighting && !holds) || changing;
             if (ordered && host) violation("party order on the host", in);
-            if (ordered && refused && ++mad > 4) violation("party order refused too often", in); // one may cross a change
+            if (!refused) mad[k] = 0; else if (ordered && (odd++, ++mad[k] > 2)) violation("party order refused too often", in); // an order or two may cross each change
             if (ordered && in.y <= 1000000 && in.x * in.x + in.z * in.z > 0.8111f) violation("party step", in);
             if (ordered && !refused) {
                 free_[k] = 0;
@@ -494,7 +494,7 @@ int main(int c, char** v) {
     if (places.side.page) { places.side.check(); printf("PLACES moves=%d hurts=%d removed=%d created=%d\n", places.moves, places.hurts, places.removed, places.created); for (auto& w : places.wild) printf("WILD %g of %g at %g taken %g\n", double(w.health), double(w.most), double(w.x), double(w.taken)); }
     if (sky.side.page) sky.side.check();
     side.check(); if (fight.side.page) { fight.side.check(); printf("FIGHT created=%d killed=%d orders=%d local=%.0f alive=%d\n", fight.created, fight.killed, fight.orders, fight.local, fight.alive); }
-    if (group.side.page) { group.side.check(); printf("PARTYSUM orders=%d refused=%d\n", group.orders, group.mad); }
+    if (group.side.page) { group.side.check(); printf("PARTYSUM orders=%d refused=%d\n", group.orders, group.odd); }
     for (auto& t : templates) t.check();
     for (auto& t : templates) for (int i = 0; i < 5; i++) if (t.get(i).w != (i == 1 ? t.tag : marks[i]) || t.get(i).x != 0) violation("template", t.get(i));
     if (menuPage && (menuPage[80].x != 5 || menuPage[64].x != 0 || menuPage[72].x != 0)) violation("menu data", menuPage[80]);

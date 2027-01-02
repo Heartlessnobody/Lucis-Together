@@ -1,4 +1,49 @@
-LUCIS TOGETHER 2.0 ALPHA - two-player test for Final Fantasy XV
+LUCIS TOGETHER 2.0 EXPERIMENTAL 1 - test version for Final Fantasy XV
+
+READ THIS FIRST
+  THIS EXACT BUILD HAS NEVER RUN IN THE REAL GAME. It puts several new
+  parts together for the first time. They passed tests in a stand-in game
+  only, and some also passed on their own in FFXV. For normal play, use the
+  stable version, 2.0 ALPHA 10.
+
+  - BOTH players need this same ZIP. It does not connect to alpha 10, and
+    its invites (they start with LTX) do not work there.
+  - BACK UP YOUR SAVES FIRST (step 1), and only use spare saves.
+
+NEW SINCE ALPHA 10, AND HOW FAR EACH PART WAS TESTED
+  - Join from the main menu in a copy of the host's save.
+    Worked on two PCs in an earlier build.
+  - Ordinary enemies are shared. An earlier build worked on two PCs. Only
+    simulated: battle mode ending about 2 seconds after the last enemy, the
+    host's enemies leaving when the host quits, and a friend joining again
+    while the same enemies are alive.
+  - Your friend's character stays with your friend when a fight starts far
+    away. Worked on one PC with a simulated friend. Not tried on two PCs.
+  - A Debug page in the co-op menu that makes enemies for testing.
+  - Story companions: keeps both characters in the party when the story
+    sends them away. OFF unless both of you turn it on (see the end of this
+    file). Worked on two PCs in a staged chapter. Chapter 13 is untested.
+  - The time of day keeps in step better. Worked on two PCs.
+
+KNOWN PROBLEMS, AND THINGS TO WATCH FOR
+  - One PC had a blue screen during a long trip to the host. The cause is
+    not known. Save and close your other work before you test.
+  - A trip to the host can start a quest at the place where it ends.
+  - Battle mode can stay on for about 30 seconds after a fight.
+  - The health panel can show the old character after a switch. Open and
+    close the main menu to correct it.
+  - In one close fight the party stopped doing damage after about 12
+    seconds, and Gladio once stood still for about 8. We do not know if
+    this version causes it. Please tell Josh if you see it.
+
+GO BACK TO ALPHA 10 (both players)
+  a. Close FFXV.
+  b. In Flagrum, install the .fmod from the alpha 10 ZIP and enable it. It
+     takes the place of this one. Only one Lucis Together mod may be on.
+  c. Copy dinput8.dll from the alpha 10 ZIP into the game folder and
+     replace the one there. If you made LucisTogether.ini, delete it.
+  d. If a save looks wrong, restore your backup (step 1). Then make a new
+     invite, because invites from this version do not work in alpha 10.
 
 One player hosts and starts as Noctis. The other joins and starts as
 Gladio. You can both switch to any of the four characters while playing.
@@ -17,7 +62,7 @@ WHAT WORKS
   normal party member until you meet again.
   Press F9 when you stand near each other to fight one enemy together.
   It appears in both games and shares its health and position. F9 again
-  calls it off. This part is new and barely tested.
+  calls it off. Ordinary enemies near the host are shared too.
   Menus, the map and tips do not pause the game during a session, so
   enemies can still hit you while you are in one.
 WHAT DOES NOT
@@ -25,9 +70,9 @@ WHAT DOES NOT
   of the host's save. When the stories drift apart, the friend asks for the
   newest save and loads it.
   The friend cannot be taken into story areas such as Altissia.
-  Other enemies, quests, items and saves are not shared.
-  Party members nobody plays act on their own on each PC, so they can
-  stand in different places on your two screens.
+  Quests, items and rewards are not shared.
+  In battle, party members nobody plays can stand in different places on
+  your two screens.
   A character you switched to may not jump. Noctis can. Hold the key
   for a moment, because a very short tap does nothing.
   Switching changes the party in your save. Do not save during a test.
@@ -57,11 +102,13 @@ YOU BOTH NEED
 2. INSTALL (both players)
 
   a. Close FFXV.
-  b. In Flagrum, install LucisTogether-2.0.fmod and enable it. It
+  b. In Flagrum, install LucisTogether-2.0-experimental1.fmod and enable it. It
      takes the place of an older Lucis Together mod. Only one may be on.
   c. Copy dinput8.dll into the game folder, next to ffxv_s.exe.
      In Steam: right-click the game > Manage > Browse local files.
-     If a dinput8.dll is already there, stop. It belongs to another mod.
+     If one from an older Lucis Together is there, replace it. If you
+     never installed Lucis Together and one is there, stop. It belongs to
+     another mod.
   d. Do not run the old LucisTogether.exe.
 
 
@@ -186,6 +233,10 @@ IF SOMETHING GOES WRONG
           Jumps=0
           Turns=0
       Restart the game.
+  You want to try the story companions
+      Both of you make LucisTogether.ini as above, with this line under
+      [LucisTogether] and restart the game:
+          KeepParty=1
   Your antivirus reports a file
       Stop. Do not turn protection off or restore the file. Send Josh the
       name it shows.
