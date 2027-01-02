@@ -51,7 +51,7 @@ class Proxy(threading.Thread):
 def game(name, mode, address, *args):
     d = os.path.join(tmp, name); os.makedirs(d)
     for f in ('ffxv_s.exe', 'dinput8.dll'): shutil.copy(os.path.join(out, f), d)
-    open(d + '/LucisTogether.ini', 'w').write('[LucisTogether]\nCheckGame=0\nSecondCopy=1\nMode=%s\nInvite=LT9-%s-%s\n' % (mode, address, KEY))
+    open(d + '/LucisTogether.ini', 'w').write('[LucisTogether]\nCheckGame=0\nSecondCopy=1\nMode=%s\nInvite=LTX-%s-%s\n' % (mode, address, KEY))
     p = subprocess.Popen(['wine', './ffxv_s.exe', '--seconds', str(SECONDS), '--ballast', '8', *map(str, args)], cwd=d, env=env, stdout=open(d + '/out.txt', 'w'), stderr=subprocess.DEVNULL)
     return p, d
 def read(d):

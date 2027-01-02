@@ -139,21 +139,21 @@ sealed class PartyLink : IDisposable {
     // faster than that. In the game a vertical command sets an upward speed and
     // normal gravity then acts, so a jump is one push, sized for the peak the
     // peer is heading for. Steering the height on every update overshoots badly.
-    const float Gravity=9.8f;
+    const float Gravity=25, Highest=1.7f; // the recorded player jump: about 1.5 units, down again within 0.7 s
     float floor, leap, kick=0.25f; // leap: peak to reach, 0 when there is none
     int grounded;
     bool rising, airborne, measure;
     long airborneAt;
     void WatchHeight(Pose q,long gap){
         float y=q.a[1];
-        if(gap<=0 || gap>400){floor=y;grounded=0;rising=false;airborne=false;return;}
+        if(gap<=0 || gap>400 || q.battle){floor=y;grounded=0;rising=false;airborne=false;return;}
         if(airborne){
             if(measure){
                 // The first rising sample may include time on the ground. This one
                 // is all flight, so its speed tells how high the jump will go.
                 measure=false;
                 float speed=Math.Max(0,(y-other.a[1])*1000/gap-Gravity*gap/2000);
-                leap=Math.Max(0.3f,Math.Min(2.1f,Math.Max(y,other.a[1])-floor+speed*speed/(2*Gravity)));
+                leap=Math.Max(0.3f,Math.Min(Highest,Math.Max(y,other.a[1])-floor+speed*speed/(2*Gravity)));
             }
             if(y-floor>0.07f && q.ms-airborneAt<1300)return;
             airborne=false;grounded=0;rising=false;
@@ -178,8 +178,9 @@ sealed class PartyLink : IDisposable {
         float up=replica.a[1]-ground;
         top=Math.Max(top,up);
         if(now-flight<350 || up>0.1f && now-flight<2500)return;
-        // The push needed depends on frame rate. Learn it from the height reached.
-        if(top>0.15f)kick=Math.Max(0.1f,Math.Min(0.5f,kick*Math.Max(0.6f,Math.Min(1.6f,(float)Math.Sqrt(goal/top)))));
+        // The push needed depends on frame rate. Learn it from the height reached, but not
+        // from a small hop or a blocked jump: those made the next real jump far too high.
+        if(goal>=0.6f && top>0.4f*goal)kick=Math.Max(0.1f,Math.Min(0.35f,kick*Math.Max(0.6f,Math.Min(1.6f,(float)Math.Sqrt(goal/top)))));
         flight=-1;
     }
     void ForgetMotion(){
@@ -227,11 +228,11 @@ sealed class PartyLink : IDisposable {
         long now=clock.ElapsedMilliseconds;
         Fly(replica,now);
         if(local.battle)return Leave(local,replica,prior,now);
-        if(holding && paired && !other.battle){
+        if(holding && paired){
             gait="Holding";still=0;lastYaw=float.NaN;leap=0;
             return new float[]{0,Hold,0};
         }
-        if(!connected || other.battle)return Leave(local,replica,prior,now);
+        if(!connected)return Leave(local,replica,prior,now);
         float x=other.a[0]-replica.a[0],z=other.a[2]-replica.a[2];
         float dx=other.a[0]-local.a[0],dz=other.a[2]-local.a[2];
         if(now-limitAt>120000)limit=1e9f;

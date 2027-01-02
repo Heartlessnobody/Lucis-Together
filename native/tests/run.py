@@ -7,7 +7,7 @@ tmp = tempfile.mkdtemp(prefix='lt-')
 env = {'HOME': os.environ['HOME'], 'PATH': os.environ['PATH'], 'WINEDEBUG': '-all', 'WINEDLLOVERRIDES': 'dinput8=n,b'}
 if 'WINEPREFIX' in os.environ: env['WINEPREFIX'] = os.environ['WINEPREFIX']
 KEY = 'AAECAwQFBgcICQoLDA0ODw=='
-INVITE = 'LT9-127.0.0.1-' + KEY
+INVITE = 'LTX-127.0.0.1-' + KEY
 failed = []
 def check(ok, what):
     print(('ok   ' if ok else 'FAIL ') + what); ok or failed.append(what)
@@ -149,6 +149,7 @@ def singles():
         'fight': Game('fight', 'Mode=fight\nFightDelay=9', '--seconds', 80, '--battle', 4, '--ordinary', 3, '--health', 1500, '--walk', 0, '--hits', 2, '--mod2', 1),
         'plainfight': Game('plainfight', 'Mode=fight\nFightDelay=9', '--seconds', 80, '--battle', 4, '--health', 1500, '--walk', 0, '--hits', 2, '--mod2', 1, '--lite', 1),
         'tipfight': Game('tipfight', 'Mode=fight\nFightDelay=5', '--seconds', 85, '--health', 1500, '--walk', 0, '--hits', 2, '--mod2', 1, '--stall', 20, '--for', 9),
+        'world': Game('world', 'Mode=world', '--seconds', 75, '--walk', 0, '--hits', 2, '--mod2', 1, '--world', 1, '--wild', 0),
         'calm': Game('calm', 'Mode=fight\nFightDelay=5', '--seconds', 120, '--walk', 0, '--hits', 2, '--health', 4000, '--mod2', 1, '--shy', 2),
         'recovers': Game('recovers', 'Mode=fight\nFightDelay=5', '--seconds', 100, '--shy', 1, '--walk', 0, '--hits', 7, '--regen', 5, '--stubborn', 1, '--mod2', 1),
         'fightas': Game('fightas', 'Mode=fight\nFightDelay=5\nCharacter=Gladiolus', '--seconds', 80, '--walk', 0, '--hits', 2, '--health', 1500, '--mod2', 1),
@@ -159,6 +160,13 @@ def singles():
         'olddirect': Game('olddirect', 'Mode=swap', '--seconds', 125, '--walk', 0, '--mod2', 1, '--features', 11),
         'leave': Game('leave', 'Mode=leave\nHeldKey=1', '--seconds', 250, '--walk', 0, '--mod2', 1, '--leave', 80, '--stuck', 130, '--undo', 1),
         'leave1': Game('leave1', 'Mode=leave', '--seconds', 45, '--walk', 0, '--leave', 60, '--stuck', 130),
+        'go': Game('go', 'Mode=go', '--seconds', 430, '--walk', 0, '--mod2', 1, '--features', 31231, '--scene', 20),
+        'go-hidden': Game('go-hidden', 'Mode=go', '--seconds', 430, '--walk', 0, '--mod2', 1, '--features', 31231, '--keeps', 1),
+        'go-stuck': Game('go-stuck', 'Mode=go', '--seconds', 390, '--walk', 0, '--mod2', 1, '--features', 6655, '--refuse', 2),
+        'party': Game('party', 'Mode=party', '--seconds', 180, '--walk', 0, '--mod2', 1, '--features', 31487),
+        'party1': Game('party1', 'Mode=party', '--seconds', 80, '--walk', 0, '--mod2', 1, '--features', 31487, '--party', 1),
+        'picky': Game('picky', 'Mode=party', '--seconds', 240, '--walk', 0, '--mod2', 1, '--features', 31487, '--picky', 1),
+        'party0': Game('party0', 'Mode=party', '--seconds', 14, '--walk', 0, '--mod2', 1),
         'absent': Game('absent', 'Mode=swap', '--seconds', 80, '--walk', 0, '--mod2', 1, '--party', 11),
         'oldmod': Game('oldmod', 'Mode=swap', '--seconds', 14, '--walk', 0),
         'moves1': Game('moves1', 'Mode=moves', '--seconds', 72, '--walk', 0),
@@ -178,13 +186,14 @@ def singles():
     check(len(heads) == 8 and all(h[3] == 'ok' for h in heads) and all(any(abs((float(h[2]) - y + 180) % 360 - 180) < 3 for y in true) for h in heads), 'moves: turns and walks end facing the right way, as the script reports')
     check('MOVES DONE: turns PASS, jumps PASS' in m.log and ', 0 missed' in m.log and m.log.count('SHOT') == 18, 'moves: jumps reach the right height with the recorded FFXV response')
     peaks = [float(x) for x in re.findall(r'JUMP (?:jump|run)\S+ peak=(\S+)', g['strong'].log)]
-    check(peaks[0] > 1.8 and all(.8 < p < 1.35 for p in peaks[2:]), 'moves: a stronger push than recorded is learned within two jumps: ' + ' '.join(map(str, peaks)))
+    check(peaks[0] > 1.8 and all(1.1 < p < 1.95 for p in peaks[2:]), 'moves: a stronger push than recorded is learned within two jumps: ' + ' '.join(map(str, peaks)))
     f = g['fight']; trials = re.findall(r'TRIAL (\S+) (\w+): (.*)', f.log); print('     ' + '\n     '.join(' '.join(t) for t in trials))
     check([t[0] for t in trials] == ['create', 'friend-damage', 'own-damage', 'battle', 'companion', 'attack', 'steer', 'aim', 'last-hit', 'end', 'second'] and 'FIGHT DONE: PASS' in f.log and f.log.count('SHOT') == 7 and re.search('the party was hurt [1-9] more times', f.log) and 'by itself' in f.log, 'fight: the one-PC check passes against the stand-in')
     check('Ordinary enemy 3: character 5002, health 302' in f.log and 'Ordinary enemies listed: 3' in f.log, 'fight: the enemies of an ordinary battle are listed first')
     check('FIGHT created=2 killed=1' in f.text and 'alive=0' in f.text and not f.end['violations'], 'fight: two enemies created, one beaten, one removed')
     x = g['plainfight']; check([t[0] for t in re.findall(r'TRIAL (\S+) (\w+): (.*)', x.log)] == ['create', 'friend-damage', 'own-damage', 'battle', 'companion', 'steer', 'last-hit', 'end', 'second'] and 'FIGHT DONE: PASS' in x.log and 'without party health and targets' in x.log and not x.end['violations'], 'fight: the plain script, which has fewer vectors, passes too')
     x = g['tipfight']; check('The script goes on' in x.log and x.log.count('Live script found') == 1 and 'FIGHT DONE: PASS' in x.log and not x.end['violations'], 'fight: a tip that stops the script for 9 s does not need a new search')
+    x = g['world']; print('     ' + '\n     '.join(re.findall('WORLD .*', x.log))); check(list(re.findall(r'WORLD ([\w-]+) PASS:', x.log)) == ['make', 'follow', 'battle', 'alive', 'attack', 'host-beats-it', 'host-loses-it', 'calm'] and 'WORLD DONE: PASS' in x.log and 'created=2' in x.text and not x.end['violations'], 'world: with a made-up host, the missing enemies are made, follow, fight, and go when the host\'s do')
     x = g['calm']; check('TRIAL attack FAIL: it never hurt anyone in the party' in x.log and 'Fight order 12' in x.log and 'FIGHT DONE: FAIL' in x.log and x.log.count(' FAIL: ') == 1, 'fight: an enemy that never attacks fails the check, and only that step')
     x = g['recovers']; check('FIGHT DONE: PASS' in x.log and 'only after we chose its target' in x.log and 'killed=1' in x.text and not x.end['violations'], 'fight: an enemy that keeps recovering health still falls to the friend\'s last hit')
     x = g['fightas']; check('Trial: playing Gladiolus, companion Noctis' in x.log and 'FIGHT DONE: PASS' in x.log and not x.end['violations'], 'fight: the same check passes while playing Gladiolus')
@@ -198,6 +207,14 @@ def singles():
     x = g['leave']; print('     ' + '\n     '.join(re.findall('LEAVE.*(?:playing|STANDS|WALKED|NO CHANGE|PUT BACK|paused|DONE).*|.*again', x.log)))
     check(all(a in x.log for a in ('LEAVE: the game was paused', 'LEAVE 1 locked-switch: WALKED', 'LEAVE 2 full-change: WALKED', 'Gladiolus does not answer. Taking him again', 'LEAVE 3 direct-change: WALKED', 'LEAVE DONE')), 'leave: tries one way after each load, survives the tips, and takes a stuck character again')
     x = g['leave1']; check('LEAVE 1 1.9.1-join: WALKED' in x.log and 'LEAVE DONE' in x.log, 'leave: follows the 1.9.1 join')
+    for name, end in (('party', 15), ('party1', 1), ('picky', 15)):
+        x = g[name]; print('     ' + '\n     '.join(re.findall(r'PARTY.*', x.log))); check('PASS' in x.log and x.end['party'] == x.end['here'] == end and x.end['saving'] and not x.end['violations'], '%s: members go and come back, and the first party is there at the end' % name)
+    check(g['picky'].log.count('the other way, ok') == 3 and 'the other way' not in g['party'].log, 'party: the second way brings back whoever the first did not')
+    check('STOP: this mod cannot change the party' in g['party0'].log and 'SET' not in g['party0'].text, 'party: refuses a mod without the commands')
+    x = g['go']; print('     ' + '\n     '.join(re.findall(r'GO.*', x.log))); check(x.end['trips'] == 4 and 'that is a stop' in x.log and x.log.count(', ok') == 3 and 'playing Gladiolus' in x.log and 'GO DONE' in x.log and not x.end['violations'], 'go: three trips on one PC, the last with a stop, then a change of character')
+    check('CUT SHORT' not in x.text and x.log.index('SHOT go-0') < x.log.index('TRAVEL: going') and 'FREED' not in x.text and x.text.count('GOING') == 4 and 'waiting, FFXV shows a scene' in x.log and x.log.count('FFXV shows its displays,') == 4, "go: the first trip waits until FFXV has shown the loaded save")
+    x = g['go-hidden']; check('GO DONE' in x.log and x.text.count('FREED') == 4 and x.log.count("with the mod's help") == 4 and 'STILL HIDES' not in x.log and not x.end['violations'], 'go: brings the displays and the menu back when FFXV leaves them hidden')
+    x = g['go-stuck']; check('TRAVEL FAILED' in x.log and 'STOP: trip 1 found no ground' in x.log and 'GO 2' not in x.log and x.end['saving'] == 1, 'go: stops after a trip that fails')
     x = g['absent']; check('SWAP Prompto refused: Prompto is not in your party' in x.log and 'SWAPS DONE: 3 of 4 changes' in x.log, 'swap: a missing party member is refused')
     check('STOP: the 2.0 mod is not loaded' in g['oldmod'].log and g['oldmod'].end['commands'] == 0, 'swap: says when the old mod is loaded')
     check('MOVES DONE: turns NOT PROVEN, jumps PASS' in g['moves1'].log, 'moves: works with the 1.9.1 mod, which cannot report turns')
@@ -268,6 +285,24 @@ def apart():
     end = math.hypot(j.rows[-1][6] - h.rows[-1][2], j.rows[-1][8] - h.rows[-1][4]); top = max(h.rows, key=lambda r: r[2])[0]
     follow = max(r[6] for r in j.rows) - 102; home = [r[6] - r[2] for r in j.rows if abs(r[0] - top) < 3000]
     check(100 < follow < 150 and home and max(map(abs, home)) < 12 and j.text.count('PLACE') < 6 and end < .65, 'friend went 230 units away and the ground ended at 105: companion went to %.0f, was back with the player (%.0f away), then rejoined to %.2f' % (follow, max(map(abs, home)), end))
+def far_battle(): # the host walks far off and gets into a battle of their own there. Later the guest gets into one too
+    more = ['--walk', 0, '--calls', 1, '--hits', 1, '--features', 191 + 4096 + 32768, *new]
+    h, j = pair('far-battle', ['--trek', 250, '--battle', 42, '--battle-for', 12, *more], ['--battle', 50, '--battle-for', 10, *more, '--slow', 18], 75)
+    for who, x, y in (("the guest's", j, h), ("the host's", h, j)):
+        e = track(x, y, 0); off = [d for t, d in e if t > h.rows[200][0] and d > 10]
+        check(not off and len(e) > 400, "far battle: in %s game the friend's character stays with the friend, %d of %d updates away from them" % (who, len(off), len(e)))
+    check(not h.end['violations'] and not j.end['violations'], 'far battle: only allowed orders')
+def far_slow(): # an older script holds the companion for 42 s, which is fewer updates on a slower PC
+    more = ['--walk', 0, '--calls', 1, '--slow', 25, *new]
+    h, j = pair('far-slow', ['--trek', 400, *more], more, 75)
+    check(not h.text.count('CALLED') + j.text.count('CALLED') and max(r[6] for r in j.rows) > 300, "slow PC: a friend on a long walk is not called back, %.0f units out" % (max(r[6] for r in j.rows) - 100))
+def far_check(): # Mode=far, the one-PC check. It must also see the fault with a script that lets go in a battle
+    points = '350 73 200 73\n'; more = ['--seconds', 165, '--walk', 0, '--calls', 1, '--hits', 400, '--health', 1000000, *new]
+    a = Game('far-new', 'Mode=far', *more, '--features', 191 + 4096 + 32768, points=points); b = Game('far-old', 'Mode=far', *more, '--features', 191 + 4096, points=points)
+    a.done(); b.done()
+    for x in (a, b): print('     ' + '\n     '.join(re.findall('(?:FAR|STOP).*', x.log)[:14]))
+    check('FAR DONE: PASS' in a.log and not a.end['violations'], 'far check: passes while the script keeps hold of him')
+    check('FAR walk: PASS' in b.log and 'FAR battle: FAIL' in b.log and 'FAR DONE: FAIL' in b.log, 'far check: sees him being called with the older script')
 def walls():
     h, j = pair('behind-wall', ['--trek', 25, '--walk', 0, *new], ['--walk', 0, '--wall', 110, *new], 48)
     check(j.end['placed'] >= 1 and max(r[6] for r in j.rows) > 120, 'companion stuck behind a wall was placed beside the friend')
@@ -289,6 +324,53 @@ def changed():
           'a joiner who freezes outside Hammerhead is taken again and walks on to %.0f, and the host sees Gladio up to the 100-unit limit, %.0f' % (max(own), max(seen)))
     h = Game('mixed-host', 'Mode=host\nCharacter=ignis\nInvite=' + INVITE, '--seconds', 40, *new); j = Game('mixed-join', 'Mode=join\nInvite=' + INVITE, '--seconds', 40, '--seed', 2)
     h.done(); j.done(); check(cast(h) == (3, 1) and cast(j) == (1, 0), 'a joiner with the 1.9.1 mod still links with a host on 2.0'); follows(h, j, 'mixed mods')
+def herded(late=0):
+    # The guest's two stand between the host's three. Which one they pair with depends on whose game lists them first: the
+    # host's first two, or with a guest whose battle begins later the nearest, its last two. The one left over is made.
+    fields = ['--world', 1, '--lasting', 1, '--walk', 0, '--features', 4287, *new]
+    h, j = pair('herd%d' % late, [*fields, '--battle', 12, '--hit-wild', 0, '--force', 9, '--shift', 0], [*fields, '--battle', 12 + late, '--hit-wild', 1, '--force', 4, '--until', 500, '--shift', 4, '--wild', 2, '--stall', 20 + late, '--for', 6], 45 + late)
+    wild = lambda g: [[float(v) for v in re.findall(r'-?[\d.]+', l)] for l in g.text.splitlines() if l.startswith('WILD')]
+    a, b = wild(h), wild(j); print('     host', a, '\n     guest', b); s = int(b[0][0] > 0); rest = a[2 - s]; mine = a[1 + s]
+    gone, made = int(re.findall(r'taken away: (\d+)', j.log)[-1]), int(re.search(r'created=(\d+)', j.text)[1]) # one that was on its way when the guest's own turned up is taken away again
+    check(a[0][0] <= 0 and (b[0][0] <= 0 or abs(b[0][0] - a[1][0]) <= 8 and abs(b[0][2] - a[1][2]) < 1.1) and 490 < mine[0] <= 500 and abs(mine[0] - b[1][0]) <= 8 and rest[0] == 800 and not rest[3] and abs(mine[2] - b[1][2]) < 1.1 and 1 <= made <= 2 and made - gone == 1 and 'created=0' in h.text and 'shared with the friend: 3, only here: 0' in h.log and re.search(r'enemy \d: kind \d+ health (?:[1-6]\d\d|[1-9]\d?)/800 taken off [1-9]', j.log) and not h.end['violations'] and not j.end['violations'],
+          'ordinary enemies: what one game hits loses the same health in the other, after a pause too, and one that only the host had is made for the guest' + (', who lists its own later' if late else ''))
+    if late: check(s == 1, 'ordinary enemies: the nearest are paired when all are known')
+def brought():
+    fields = ['--world', 1, '--walk', 0, '--features', 4287, *new]
+    h = Game('brought-h', 'Mode=host\nInvite=' + INVITE, '--seconds', 36, '--battle', 12, '--lasting', 1, '--hits', 2, *fields); j = Game('brought-j', 'Mode=join\nInvite=' + INVITE, '--seconds', 62, '--seed', 2, '--wild', 0, '--hits', 2, *fields); h.done(); j.done()
+    end = (re.search('PLACES.*', j.text) or [''])[0]; print('     guest', end)
+    check('made here so far: 3, refused: 0' in j.log and 'Fight order 9, start the battle' in j.log and 'Native battle ended' in j.log and "Copies of the host's enemies are gone" in j.log and 'removed=3 created=3' in end and 'created=0' in h.text and not h.end['violations'] and not j.end['violations'],
+          'ordinary enemies: a guest outside the battle gets all of them and the battle too, and both end when the host leaves')
+def lasting(): # the host beats all three in turn. The guest's battle belongs to one of its copies, and must go on for the others
+    fields = ['--world', 1, '--walk', 0, '--hits', 2, '--features', 4287, *new]
+    h, j = pair('last', [*fields, '--battle', 12, '--lasting', 1, '--hit-wild', 0, '--next', 1, '--force', 14], [*fields, '--wild', 0], 50)
+    made, gone = j.text.count('AREA made'), j.text.count('AREA gone'); on = re.findall(r'^(\d+):(\d+):([\d.]+).*Native battle (started|ended)', j.log, re.M); at = [(int(a) * 3600 + int(b) * 60 + float(c), d) for a, b, c, d in on]
+    gaps = [b[0] - a[0] for a, b in zip(at, at[1:]) if (a[1], b[1]) == ('ended', 'started')]; print('     areas', made, gone, 'gaps', gaps, at)
+    check('made here so far: 3, refused: 0' in j.log and made >= 2 and len(gaps) == made - 1 and max(gaps) < 1.6 and on[-1][3] == 'ended' and clean(h, j), 'ordinary enemies: when the one that holds the battle dies, the battle goes on around the next, and ends after the last')
+def bodies(): # a beaten enemy's body lies there for half a minute. The battle may not wait for that
+    fields = ['--world', 1, '--walk', 0, '--hits', 2, '--features', 4287, '--bodies', 300, '--keep', 1, *new]
+    h, j = pair('bodies', [*fields, '--battle', 12, '--lasting', 1, '--hit-wild', 0, '--next', 1, '--force', 25], [*fields, '--wild', 0], 50)
+    at = lambda s: [int(a) * 3600 + int(b) * 60 + float(c) for a, b, c in re.findall(r'^(\d+):(\d+):([\d.]+) ' + s, j.log, re.M)]
+    alive, over = at(r'enemy \d: kind \d+ health [1-9]'), at('Native battle ended'); print('     last alive', alive[-1:], 'battle over', over)
+    check('made here so far: 3, refused: 0' in j.log and len(over) == 1 and -1 < over[0] - alive[-1] < 6 and max(at(r'enemy \d: kind \d+ health (?:0|-\d+)/'), default=0) > over[0] + 5 and clean(h, j), 'ordinary enemies: the battle ends soon after the last one falls, while the bodies still lie there')
+go = [*new, '--features', 31231]
+def trip(name, seconds, hostArgs, joinArgs): # the joiner starts later than the host
+    h = Game(name + '-host', 'Mode=host\nInvite=' + INVITE, '--seconds', seconds + 22, '--at-x', 20900, '--at-z', 13800, '--walk', 0, *hostArgs)
+    j = Game(name + '-join', 'Mode=join\nInvite=' + INVITE, '--seconds', seconds, '--seed', 2, '--title', 14, '--walk', 0, *joinArgs); h.done(); j.done(); print('     ' + '\n     '.join(re.findall(r'TRAVEL.*|Joined before.*|Friend found before.*', j.log))); return h, j
+def travel():
+    """The second player joins at the main menu, loads a save far away, and is taken to the host."""
+    h, j = trip('title', 70, go, go)
+    check('Friend found before a save is loaded' in j.log and 'Friend is in a menu or loading' in h.log, 'main menu: both games see each other before the save is loaded')
+    check(j.end['trips'] == 1 and 'WENT 1 21000.00 73.2' in j.text and j.text.count('SHOWN') == 1 and 'PLAYING' not in j.text.split('WENT')[0], 'main menu: taken to the host once, and before becoming Gladio')
+    check(j.end['saving'] == 0 and j.end['blocks'] >= 2, 'main menu: saving is off, and switched off again after the trip'); settled('after the trip', h, j, (0, 1)); follows(h, j, "host's Gladio"); follows(j, h, "joiner's Noctis")
+def detour():
+    h, j = trip('title-again', 330, [*new], [*go, '--refuse', 1]) # the host has alpha 5
+    check(j.end['trips'] == 1 and 'WENT 0 ' in j.text and 'was not moved' in j.log, 'if the area is not loaded anew the player is moved, and an alpha 5 host works'); settled('after the second try', h, j, (0, 1))
+    h, j = trip('title-anew', 95, go, [*go, '--refuse', 3]); check(j.end['trips'] == 1 and 'WENT 1 ' in j.text and j.end['saving'] == 0, 'the trip also works if the script is loaded anew with the area'); settled('after the script came back', h, j, (0, 1))
+def refused():
+    h, j = trip('title-fail', 420, go, [*go, '--refuse', 2]); check(j.end['trips'] == 0 and j.end['saving'] == 1 and 'TRAVEL FAILED' in j.log and cast(j) == (1, 0) and not j.end['violations'], 'if no way works, saving is back on and the player plays on as Gladio')
+    h, j = trip('title-story', 45, [*new, '--features', 30975], go); check(j.end['blocks'] == 0 and 'story area' in j.log and cast(j) == (1, 0), 'nobody is taken into a story area')
+    h, j = trip('title-old', 45, go, [*new]); check(j.end['blocks'] == 0 and cast(j) == (1, 0), 'the alpha 5 mod never gets the command')
 def interop():
     for role in ('join', 'host'): # shipped C# link as the other player
         mine = 'host' if role == 'join' else 'join'
@@ -302,7 +384,43 @@ def interop():
     x = Game('live-script', 'Mode=join\nInvite=' + INVITE, '--seconds', 58, '--walk', 0, '--jump', 20, '--again', 6).done(); t = c.communicate(timeout=60)[0]
     peak = max(r[7] for r in x.rows); held = [round(r[9]) % 360 for r in x.rows]; yaws = {a for a, b in zip(held, held[8:]) if a == b} # headings kept for 0.8 s
     check('PEER DONE' in t and peak > 73.9 and len({0, 90, 180, 270} & {round(y / 10) * 10 % 360 for y in yaws}) >= 3, 'live check script: jump +%.2f, headings %s' % (peak - 73, sorted(yaws)))
-    rises = [float(r) for r in re.findall('SEEN the player rise ([0-9.]+)', t)]; check(len(rises) >= 4 and all(.8 < r < 1.5 for r in rises), 'live check script: it reports the player\'s own jumps: %s' % rises)
+    rises = [float(r) for r in re.findall('SEEN the player rise ([0-9.]+)', t)]; check(len(rises) >= 4 and all(1.1 < r < 1.6 for r in rises), 'live check script: it reports the player\'s own jumps: %s' % rises)
+still = [*new, '--walk', 0]; keeps = ['--features', 31487]
+def pact(name, seconds, hostIni, joinIni, hostArgs, joinArgs, mod=keeps):
+    h = Game(name + '-host', 'Mode=host\n' + hostIni + '\nInvite=' + INVITE, '--seconds', seconds, *still, *mod, *hostArgs); j = Game(name + '-join', 'Mode=join\n' + joinIni + '\nInvite=' + INVITE, '--seconds', seconds, '--seed', 2, *still, *mod, *joinArgs)
+    h.done(); j.done(); print('     ' + '\n     '.join('%s %s' % (who, l) for who, g in (('host:', h), ('join:', j)) for l in re.findall(r'PARTY.*|Playing.*', g.log))); return h, j
+KEEP = 'KeepParty=1'
+def kept():
+    """The story leaves Noctis alone. The second player's character comes back, and goes again when the session ends."""
+    h, j = pact('solo', 50, KEEP, KEEP, ['--party', 1], ['--party', 1]) # joining in a solo chapter
+    check(h.end['party'] == 3 and j.end['party'] == 3, 'solo chapter: Gladio comes back on both PCs, and nobody else'); settled('solo chapter', h, j, (0, 1)); follows(h, j, "host's Gladio"); follows(j, h, "joiner's Noctis")
+    h, j = pact('left', 60, KEEP + '\nEndAfter=45', KEEP, ['--solo', 22, '--bare', 1], []) # he leaves during the session, then the host leaves it
+    check('PARTY: changed' in h.log and h.end['party'] == 1 and 'PARTY: put back' in h.log and h.text.count('SET') == 2 and h.text.count('LEAVE') == h.end['here'] == 1 and not h.end['violations'] and not j.end['violations'], "Gladio leaves during the session: he comes back, and goes again when it ends")
+    h, j = pact('stood', 60, KEEP + '\nEndAfter=45', KEEP, ['--solo', 22], []) # out of the party, but still standing there, as in the live test
+    check('PARTY: changed' in h.log and h.end['party'] == 1 and h.end['here'] == 15 and h.text.count('SET') == 2 and 'LEAVE' not in h.text and not h.end['violations'] and not j.end['violations'], 'Gladio leaves the party but not the spot: he is taken back into it, and the bodies of the story stay')
+def tied():
+    """Chapter 13 ties the companions to a spot instead of taking them away."""
+    h, j = pact('tied', 65, KEEP + '\nEndAfter=50', KEEP, ['--party', 1, '--tied', 1], ['--party', 1, '--tied', 1])
+    check(all('FREE 1' in g.text and g.text.count('FREE') == 1 and 'Gladiolus is free' in g.log and not g.end['violations'] for g in (h, j)) and j.end['party'] == 3, 'tied in chapter 13: Gladio is untied on both PCs, before anybody plays him')
+    check('Playing Gladiolus' in j.log, 'tied: the joiner plays him')
+    check('PARK' in h.text and h.end['party'] == 1 and h.text.index('PARK') > h.text.rindex('SET'), 'tied: the chapter gets them back when the session ends')
+def staged():
+    h, j = pact('staged', 70, KEEP + '\nTestSolo=1\nEndAfter=60', KEEP + '\nTestSolo=1', [], []) # a full party on both, sent away by the test itself
+    check(all('SOLO: Noctis is alone now' in g.log and 'PARTY: changed' in g.log and g.text.count('LEAVE') >= 3 and not g.end['violations'] and not g.end['saving'] for g in (h, j)) and j.end['party'] == j.end['here'] == 3, 'two PCs, staged solo chapter: Gladio is sent away and comes back on both'); settled('staged solo chapter', h, j, (0, 1))
+    check('PARTY: put back' in h.log and h.end['party'] == h.end['here'] == 1, 'staged solo chapter: the host is alone again after leaving')
+def scripted():
+    """The one-PC live check: a staged solo chapter with a scripted friend, without the menu."""
+    for mine, theirs in (('join', 'host'), ('host', 'join')):
+        x = Game('scripted-' + mine, 'Mode=%s\nInvite=%s\nEndAfter=100\nTestSolo=1\n%s' % (mine, INVITE, KEEP), '--seconds', 125, *still, *keeps); time.sleep(4)
+        t = subprocess.run(['mono', tmp + '/Peer.exe', 'live', theirs, INVITE, '30'], stdout=subprocess.PIPE, text=True).stdout; x.done()
+        print('     ' + '\n     '.join(re.findall('SOLO.*|PARTY.*|Playing.*|Asked.*|Friend.*', x.log)) + '\n' + t)
+        party = 3 if mine == 'join' else 1                  # whoever plays Gladio cannot leave him behind
+        check('PARTY: changed' in x.log and ('Playing Gladiolus' in x.log) == (mine == 'join') and x.end['party'] == x.end['here'] == party and x.end['moved'] > 3 and not x.end['violations'], 'scripted friend, %s: %s' % (mine, x.end))
+def insists():
+    h, j = pact('insist', 95, KEEP, KEEP, ['--solo', 20, '--insist', 9], []); check(h.text.count('SET') == 3 and h.end['party'] == 1 and 'does not let Gladiolus in' in h.log and not h.end['violations'], 'the story insists: the mod stops after three tries')
+def unasked():
+    h, j = pact('unasked', 40, '', '', ['--party', 1], ['--party', 1]); check('SET' not in h.text + j.text and h.end['party'] == 1, 'the party is never changed unless KeepParty=1 is set')
+    h, j = pact('oldscript', 40, KEEP, KEEP, ['--party', 1], ['--party', 1], ['--features', 123]); check('SET' not in h.text + j.text, 'a mod without the party commands never gets one')
 # The guest's clock follows the host's. Days are compared at matching moments.
 def sky(g): return [[float(v) for v in l.split()[1:]] for l in g.text.splitlines() if l.startswith('SKY ')]
 def off(a, b): # game seconds the guest is ahead, over time from the host's start, without whole days
@@ -331,7 +449,7 @@ def skyOdd():
     check(not orders(j) and clean(h, j), 'clock: with a host on an older mod, nothing changes')
     h, j = [x.done() for x in under('deaf', ['--clock', 1500], ['--clock', 900, '--deaf-clock', 1], 45, 45)]
     check(orders(j).count(1) == 5 and 'NOT following' in j.log and clean(h, j), 'clock: a game that ignores the new time is reported, and not asked all the time')
-LINKED = {'sky-meets': skyMeets, 'sky-rests': skyRests, 'sky-odd': skyOdd, 'basics': basics, 'apart': apart, 'walls': walls, 'chosen': chosen, 'changed': changed, 'interop': interop, 'rejoin': rejoin, 'party': party, 'party-far': party_far}
+LINKED = {'sky-meets': skyMeets, 'sky-rests': skyRests, 'sky-odd': skyOdd, 'kept': kept, 'staged': staged, 'tied': tied, 'scripted': scripted, 'insists': insists, 'unasked': unasked, 'basics': basics, 'apart': apart, 'far-battle': far_battle, 'far-slow': far_slow, 'far-check': far_check, 'walls': walls, 'chosen': chosen, 'changed': changed, 'travel': travel, 'detour': detour, 'refused': refused, 'herded': herded, 'herded-late': lambda: herded(6), 'brought': brought, 'lasting': lasting, 'bodies': bodies, 'interop': interop, 'rejoin': rejoin, 'party': party, 'party-far': party_far}
 def linked():
     """Two linked games at a time. They all use UDP port 41771, so each group gets its own network namespace and Wine server."""
     ps = []
@@ -372,7 +490,7 @@ def lobby(new=()): # new: mod 2.0, and the characters are picked by clicking
         check('Joining' not in open(j.dir + '/LucisTogether.log').read(), 'join without an invite is refused')
         click(A, 200, 250); x(A, 'type', 'Nyx'); click(B, 200, 250); x(B, 'type', 'Crowe'); time.sleep(.3)
         x(A, 'key', 'Return'); x(A, 'key', 'Up', 'Up', 'Up'); x(A, 'key', 'Return')                  # from the name to Host, with keys only
-        check(until(h, 'INVITE LT9-', 5), 'arrow keys and Enter start a session'); code = re.findall('INVITE (LT9-\\S+)', h.sofar())[-1]
+        check(until(h, 'INVITE LTX-', 5), 'arrow keys and Enter start a session'); code = re.findall('INVITE (LTX-\\S+)', h.sofar())[-1]
         x(A, 'key', 'Return'); time.sleep(.3); shot(A, 'lobby-hosting') # Copy invite has the focus
         click(B, 200, 218); x(B, 'type', 'Join me: ' + code + ' bye'); time.sleep(.3); click(B, 200, 187)
         check(until(j, 'PLAYING 1' if new else 'SWITCHED'), 'an invite with other words around it joins as Gladio'); time.sleep(6); shot(A, 'lobby-linked')
@@ -418,6 +536,84 @@ def lobby(new=()): # new: mod 2.0, and the characters are picked by clicking
         for s in screens: s.terminate()
         for d in (A[1:], B[1:]): shutil.rmtree(tmp + '/wine' + d, ignore_errors=True)
 
+def story():
+    """The joiner plays from a copy of the host's save, in a folder of its own. Two screens, two user folders, a stand-in Steam and Flagrum."""
+    A, B, C, D = ':76', ':77', ':78', ':79'; ID = '76561197960265729'; screens = [subprocess.Popen(['Xvfb', d, '-screen', '0', '1400x800x24'], stderr=subprocess.DEVNULL) for d in (A, B)]
+    def x(d, *a): subprocess.run(['xdotool', *map(str, a)], env={'DISPLAY': d, 'PATH': os.environ['PATH']}, check=True, stdout=subprocess.DEVNULL)
+    def click(d, px, py): x(d, 'mousemove', px, py); time.sleep(.2); x(d, 'click', 1); time.sleep(.3)
+    def shot(d, name): subprocess.run(['import', '-display', d, '-window', 'root', os.path.join(out, name + '.png')], check=False)
+    def read(path): return open(path, errors='replace').read() if os.path.exists(path) else ''
+    def until(path, text, limit=25):
+        end = time.time() + limit
+        while time.time() < end:
+            if text in read(path): return True
+            time.sleep(.2)
+        return False
+    def tree(top): return {os.path.relpath(os.path.join(d, f), top): (open(os.path.join(d, f), 'rb').read(), os.stat(os.path.join(d, f)).st_mtime_ns) for d, _, fs in os.walk(top) for f in fs}
+    def player(name, display, saves, args, steam=None, cloud=False, mode='lobby', again='', busy=False): # steam: what Steam Cloud keeps on this PC
+        base = os.path.join(tmp, 'story-' + name); home = base + '/home'; g = base + '/game'; os.makedirs(g + '/flagrum/runtimes/native')
+        gp = home + '/Documents/My Games/FINAL FANTASY XV/Steam/%s/savestorage/gameplay' % ID
+        for i, (data, age) in enumerate(saves):
+            os.makedirs(gp + '/slot%d' % i); p = gp + '/slot%d/gameplay0.save' % i; open(p, 'wb').write(data); os.utime(p, (time.time() - age,) * 2)
+        open(gp + '/../KeyConfig.ini', 'w').write(name); open(gp + '/universal_data.save', 'w').write(name + ' universal'); rp = home + '/Steam/userdata/1/637650/remote/gameplay/slot2'; os.makedirs(rp)
+        if steam: open(rp + '/gameplay0.save', 'wb').write(steam[0]); os.utime(rp + '/gameplay0.save', (time.time() - steam[1],) * 2)
+        for f in ('ffxv_s.exe', 'dinput8.dll', 'steam_api64.dll'): shutil.copy(os.path.join(out, f), g)
+        shutil.copy(out + '/Flagrum.exe', g + '/flagrum'); shutil.copy(out + '/steam_api64.dll', g + '/flagrum/Drautos.dll')
+        open(g + '/LucisTogether.ini', 'w').write('[LucisTogether]\nCheckGame=0\nSecondCopy=1\nName=%s\nMode=%s\n' % (name.capitalize(), mode))
+        win = lambda p: 'Z:' + p.replace('/', '\\'); e = dict(env, DISPLAY=A if display in (C, D) else display, WINEPREFIX=tmp + '/wine' + display[1:], LT_TEST_GAME=win(g), LT_TEST_ARGS=(again or '--title 9 --window 720') + ' --story 1 --autosave 1 --seconds 45 --walk 0 --mod2 1 --features 18943 --at-x 21830 --at-z 13550')
+        if cloud: e['LT_TEST_CLOUD'] = '1'
+        e['LT_TEST_OWN'] = win(rp + '/gameplay0.save')
+        if busy: e['LT_TEST_BUSY'] = win(gp + '/slot0/gameplay0.save')
+        subprocess.run(['wine', 'reg', 'add', 'HKCU\\Software\\Valve\\Steam', '/v', 'SteamPath', '/d', win(home + '/Steam').replace('\\', '/'), '/f'], env=e, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.Popen(['wine', 'cmd', '/c', 'set USERPROFILE=%s&& ffxv_s.exe --story 1 --walk 0 --mod2 1 --features 18943 %s > out.txt' % (win(home), args)], cwd=g, env=e, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return base, home, g
+    rng = random.Random(3); theirs = b'HOSTNEW ' + rng.randbytes(3000001); mine = b'MYOWN ' + rng.randbytes(50000)
+    try:
+        for d in (A[1:], B[1:], C[1:], D[1:]): subprocess.run(['cp', '-a', os.environ['HOME'] + '/.wine', tmp + '/wine' + d], check=True)
+        time.sleep(1); screens += [subprocess.Popen(['openbox', '--sm-disable'], env=dict(env, DISPLAY=d), stderr=subprocess.DEVNULL) for d in (A, B)]
+        h, hh, hg = player('nyx', A, [(b'HOSTOLD ' + rng.randbytes(90000), 9000), (b'HOSTOLD2' + rng.randbytes(90000), 700)], '--window 720 --seconds 95 --at-x 21830 --at-z 13550', (theirs, 600))
+        j, jh, jg = player('crowe', B, [(mine, 500), (b'MYSECOND' + rng.randbytes(40000), 5)], '--window 720 --title 100 --seconds 5', (b'MYCLOUD ' + rng.randbytes(20000), 400))
+        s, sh, sg = player('solo', C, [(mine, 500)], '--title 60 --seconds 3', mode='story\nTry=2', again='--title 3 --autosave 0', steam=(b'MYCLOUD ' + rng.randbytes(20000), 900)); u, uh, ug = player('busy', D, [(mine, 500)], '--title 60 --seconds 3', mode='story', again='--title 3 --autosave 0', busy=True); alone, unheld = tree(sh), tree(uh) # one PC, with the player's own save
+        before, hosts = tree(jh), tree(hh); time.sleep(6)
+        for d in (A, B): x(d, 'mousemove', 60, 650, 'click', 1)
+        time.sleep(1)
+        x(A, 'key', OPEN); x(B, 'key', OPEN)
+        check(until(hg + '/out.txt', 'LOBBY open') and until(jg + '/out.txt', 'LOBBY open'), 'story: both menus open')
+        check('SLOT0 MYOWN' in read(jg + '/out.txt'), 'story: an ordinary start opens the player\'s own saves')
+        click(A, 200, 156); check(until(hg + '/out.txt', 'INVITE LTX-', 8), 'story: hosting'); code = re.findall('INVITE (LTX-\\S+)', read(hg + '/out.txt'))[-1]
+        x(A, 'key', OPEN); click(B, 200, 218); x(B, 'type', code); time.sleep(.3); click(B, 200, 187)
+        check(until(jg + '/LucisTogether.log', 'STORY: asked the host', 15), 'story: joining at the main menu asks for the story'); time.sleep(1.5); shot(A, 'story-asked-in-play')
+        check(tree(jh) == before and not os.path.exists(jh + '/LucisTogether'), 'story: nothing is written before the host agrees')
+        x(A, 'key', OPEN); time.sleep(1); shot(A, 'story-host-asked'); shot(B, 'story-joiner-asking'); click(A, 550, 402)
+        check(until(hg + '/LucisTogether.log', 'STORY: sending a copy of the newest save, 3000009 bytes', 5), 'story: the host sends the newest save'); time.sleep(9); shot(B, 'story-ready')
+        check(not os.path.exists(jh + '/LucisTogether'), 'story: nothing is written before the joiner agrees'); click(B, 550, 402)
+        check(until(jg + '/out2.txt', 'SLOT2 HOSTNEW', 15), "story: FFXV closes by itself and opens again with the host's save in the slot it came from"); again = read(jg + '/out2.txt')
+        check('MYOWN' not in again and 'SLOT1 AUTOSAVE' in again, 'story: the player\'s own saves cannot be seen from there')
+        check(until(jg + '/LucisTogether.log', 'STORY: playing from the co-op folder') and until(jg + '/LucisTogether.log', 'Live script found', 30), 'story: joins the same session again by itself'); shot(B, 'story-playing'); time.sleep(8)
+        check('Peer live' in read(jg + '/LucisTogether.log') and 'CHANGED' not in read(jg + '/LucisTogether.log') and 'content of all 5 own files' in read(jg + '/LucisTogether.log') and 'Saves that differ: 0. Others, which FFXV may write as it closes: 0' in read(jg + '/LucisTogether.log') and 'CLOSED normally' in read(jg + '/out.txt'), 'story: linked, and the own files have their old content'); check('OWN FILE safe' in again, 'story: no program can write, delete or rename an own file, not even Steam\'s copy')
+        coop = tree(jh + '/LucisTogether'); after = {k: v for k, v in tree(jh).items() if not k.startswith('LucisTogether/')}; pre = 'Documents/My Games/FINAL FANTASY XV/Steam/%s/savestorage/' % ID
+        check(after == before and tree(hh) == hosts, 'story: no file of either player changed, not even its time')
+        check(coop[pre + 'gameplay/slot2/gameplay0.save'][0] == theirs and not pre + 'gameplay/slot0/gameplay0.save' in coop and coop[pre + 'gameplay/universal_data.save'][0] == b'crowe universal' and coop[pre + 'KeyConfig.ini'][0] == b'crowe' and not any(k.endswith('.part') for k in coop), "story: the copy is exact, and the player's own keys are kept")
+        backup = {k.split('savestorage/')[1]: v[0] for k, v in coop.items() if k.startswith('your-saves-') and '/savestorage/' in k}; check(backup == {k[len(pre):]: v[0] for k, v in before.items() if k.startswith(pre)} and any('/steam-cloud/gameplay/slot2/' in k and v[0][:7] == b'MYCLOUD' for k, v in coop.items()), 'story: the own saves were backed up first')
+        logs = read(jg + '/LucisTogether.log') + read(jg + '/LucisTogether-previous.log') + read(hg + '/LucisTogether.log'); check(code not in logs and code.split('-')[2] not in logs and ID not in logs, 'story: no invite and no Steam number in the logs')
+        check(until(sg + '/LucisTogether.log', 'STORY DONE: PASS', 60) and 'saved by the mod' in read(sg + '/LucisTogether.log') and shutil.copy(sg + '/LucisTogether-previous.log', sg + '/log1.txt') and 'SLOT0 MYOWN' in read(sg + '/out2.txt') and 'a copy of all own files' in read(sg + '/log1.txt') and {k: v for k, v in tree(sh).items() if not k.startswith('LucisTogether/')} == alone, 'story: one PC: ' + (re.findall('STORY DONE.*', read(sg + '/LucisTogether.log')) or ['nothing'])[0])
+        check('could not be protected' in read(ug + '/LucisTogether.log') and 'SLOT0 MYOWN' in read(ug + '/out2.txt') and {k: v for k, v in tree(uh).items() if not k.startswith('LucisTogether/')} == unheld, 'story: when a save cannot be locked, FFXV starts as usual')
+        check(not os.path.exists(jh + '/LucisTogether/next-start') and not os.path.exists(uh + '/LucisTogether/next-start'), 'story: the co-op folder is for one start only')
+        subprocess.run(['wineserver', '-k'], env=dict(env, WINEPREFIX=tmp + '/wine' + B[1:])); time.sleep(.5); open(jh + '/LucisTogether/next-start', 'w').write('76561197960265729\n\n\n'); os.utime(jh + '/LucisTogether/next-start', (time.time() - 400,) * 2)
+        subprocess.run(['wine', 'cmd', '/c', 'set USERPROFILE=Z:%s&& ffxv_s.exe --story 1 --seconds 1 > out3.txt' % jh.replace('/', '\\')], cwd=jg, env=dict(env, DISPLAY=B, WINEPREFIX=tmp + '/wine' + B[1:]), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+        check('SLOT0 MYOWN' in read(jg + '/out3.txt') and not os.path.exists(jh + '/LucisTogether/next-start'), 'story: the next start opens the own saves, in spite of an old request')
+        subprocess.run(['wine', 'cmd', '/c', 'set USERPROFILE=Z:%s&& ffxv_s.exe --story 1 --seconds 4 > out3.txt' % sh.replace('/', '\\')], cwd=sg, env=dict(env, DISPLAY=A, WINEPREFIX=tmp + '/wine' + C[1:]), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+        check('STOP: FFXV was restarted once already' in read(sg + '/LucisTogether.log') and 'did not close by itself' in read(sg + '/LucisTogether-previous.log') + read(sg + '/log1.txt'), 'story: the one-PC check restarts once only, by force where FFXV does not close')
+        # Steam Cloud on: refused before anything is asked or written.
+        subprocess.run(['wineserver', '-k'], env=dict(env, WINEPREFIX=tmp + '/wine' + B[1:])); time.sleep(1)
+        c, ch, cg = player('libertus', B, [(mine, 500)], '--window 720 --title 60 --seconds 3', (mine, 90), cloud=True); before = tree(ch); time.sleep(5); x(B, 'mousemove', 60, 650, 'click', 1); time.sleep(1); x(B, 'key', OPEN); until(cg + '/out.txt', 'LOBBY open')
+        click(B, 200, 218); x(B, 'type', code); time.sleep(.3); click(B, 200, 187)
+        check(until(cg + '/LucisTogether.log', 'Turn off Steam Cloud', 15), 'story: refused while Steam Cloud is on'); time.sleep(.6); shot(B, 'story-cloud'); check('asked the host' not in read(cg + '/LucisTogether.log') and tree(ch) == before, 'story: and nothing was asked or written')
+    finally:
+        for d in (A[1:], B[1:], C[1:], D[1:]): subprocess.run(['wineserver', '-k'], env=dict(env, WINEPREFIX=tmp + '/wine' + d), check=False)
+        for s in screens: s.terminate()
+        for d in (A[1:], B[1:], C[1:], D[1:]): shutil.rmtree(tmp + '/wine' + d, ignore_errors=True)
+
 def menus():
     """The co-op entry inside the game's own menus, on a third screen."""
     d = ':75'; screens = [subprocess.Popen(['Xvfb', d, '-screen', '0', '1400x800x24'], stderr=subprocess.DEVNULL)]
@@ -447,13 +643,53 @@ def menus():
         for s in screens: s.terminate()
         shutil.rmtree(tmp + '/wine75', ignore_errors=True)
 
+def debug():
+    """The co-op menu's debug page: alone first, then as the host of a session, on two screens."""
+    A, B = ':76', ':77'; screens = [subprocess.Popen(['Xvfb', d, '-screen', '0', '1400x800x24'], stderr=subprocess.DEVNULL) for d in (A, B)]
+    def x(d, *a): subprocess.run(['xdotool', *map(str, a)], env={'DISPLAY': d, 'PATH': os.environ['PATH']}, check=True, stdout=subprocess.DEVNULL)
+    def keys(d, *k): x(d, 'key', '--delay', 120, *k); time.sleep(.3)
+    def shot(d, name): subprocess.run(['import', '-display', d, '-window', 'root', os.path.join(out, name + '.png')], check=False)
+    def log(g): return open(g.dir + '/LucisTogether.log').read()
+    def until(read, text, count=1, limit=20):
+        end = time.time() + limit
+        while time.time() < end:
+            if read().count(text) >= count: return True
+            time.sleep(.1)
+        return False
+    try:
+        for d in (A, B): subprocess.run(['cp', '-a', os.environ['HOME'] + '/.wine', tmp + '/wine' + d[1:]], check=True)
+        time.sleep(1); screens += [subprocess.Popen(['openbox', '--sm-disable'], env=dict(env, DISPLAY=d), stderr=subprocess.DEVNULL) for d in (A, B)]
+        h, j = (Game('debug-' + n, '', '--seconds', t + 50, '--window', 720, '--seed', s, '--walk', 0, '--hits', 2, '--features', 4287, '--world', 1, '--wild', 0, *new, display=d) for n, d, s, t in (('host', A, 0, 88), ('join', B, 2, 84)))
+        time.sleep(6)
+        for d in (A, B): x(d, 'mousemove', 60, 650, 'click', 1)
+        hl, jl = (lambda: log(h)), (lambda: log(j)); until(h.sofar, 'BAR shown'); until(j.sofar, 'BAR shown')
+        keys(A, OPEN); until(h.sofar, 'LOBBY open'); time.sleep(.5); x(A, 'mousemove', 200, 344, 'click', 1); check(until(hl, 'Places for 8', 1, 15), 'debug: the page finds the game without a session'); time.sleep(.6); shot(A, 'debug-page')
+        keys(A, 'Right', 'Down', 'Return', 'Return'); check(until(hl, 'Debug: Made: Small Garula', 2), 'debug: two chosen enemies are made'); check(until(hl, 'Fight order 9', 1, 10), 'debug: a battle starts around them'); time.sleep(1); shot(A, 'debug-spawned')
+        keys(A, 'Down', 'Return'); check(until(hl, 'Debug: Beating', 1, 3), 'debug: beat them'); time.sleep(3.5); keys(A, 'Up', 'Return'); check(until(hl, 'Made: Small Garula', 3), 'debug: places are free again after that')
+        until(hl, 'Native battle started', 2, 6); keys(A, 'Down', 'Down', 'Return'); time.sleep(3.5); check(until(hl, 'Native battle ended', 2, 8), 'debug: remove them, and the battle ends'); alone = hl()
+        keys(A, 'Escape', 'Down', 'Return'); check(until(h.sofar, 'INVITE LTX-', 1, 6), 'debug: hosting works afterwards'); code = re.findall('INVITE (LTX-\\S+)', h.sofar())[-1]
+        keys(B, OPEN); until(j.sofar, 'LOBBY open'); time.sleep(.5); x(B, 'mousemove', 200, 218, 'click', 1); time.sleep(.3); x(B, 'type', code); time.sleep(.3); keys(B, 'Return'); check(until(jl, 'Peer live', 1, 25) and until(hl, 'Peer live', 1, 5), 'debug: a friend joins')
+        until(hl, 'Places for 8', 2, 10); until(jl, 'Places for 8', 1, 10); keys(B, 'Up', 'Return'); time.sleep(.5); shot(B, 'debug-guest'); keys(B, 'Down', 'Return')
+        keys(A, 'Up', 'Return'); time.sleep(.5); shot(A, 'debug-session'); keys(A, 'Down', 'Return'); check(until(hl, 'Debug: Made: Small Garula', 4), 'debug: the host makes one during a session')
+        check(until(jl, 'made here so far: 1, refused: 0', 1, 15), "debug: the friend's game makes the same enemy"); keys(A, 'Down', 'Down', 'Return'); check(until(jl, 'taken away: 1', 1, 12), "debug: removed by the host, it goes in the friend's game too")
+        keys(A, 'Up', 'Up', 'Return', 'Return'); check(until(jl, 'made here so far: 3, refused: 0', 1, 20) and until(jl, 'Native battle started', 2, 10), 'debug: two more, and a battle around them in the friend\'s game'); time.sleep(2)
+        keys(B, 'Up'); shot(B, 'debug-leaving'); keys(B, 'Return'); time.sleep(.4); shot(B, 'debug-leave'); keys(B, 'Up', 'Return'); check(until(jl, "Copies of the host's enemies are gone", 1, 20) and jl().count('Native battle started') == jl().count('Native battle ended'), 'debug: the friend leaves in that battle. Its copies go, and the battle ends')
+        told = lambda g: '\n       '.join(re.findall(r'.*(?:Native battle|Copies of|Left the|order \d+,|Debug: ).*', g)); print('     host alone\n      ', told(alone), '\n     guest\n      ', told(jl()))
+        x(B, 'mousemove', 200, 344, 'click', 1); check(until(jl, 'Debug page opened without a session', 1, 5) and until(jl, 'Places for 8', 2, 10), 'debug: the page works after that')
+        keys(B, 'Escape'); time.sleep(.3); x(B, 'mousemove', 200, 218, 'click', 1); time.sleep(.3); x(B, 'type', code); time.sleep(.3); keys(B, 'Return'); check(until(jl, 'Peer live', 2, 20) and until(jl, 'made here so far: 2, refused: 0', 2, 25), "debug: the friend joins again, and the same two are made again"); shot(B, 'debug-again')
+        h.done(); j.done(); places = [re.search('PLACES.*', g.text)[0] for g in (h, j)]; print('    ', places)
+        check('removed=2 created=6' in places[0] and 'removed=3 created=5' in places[1] and 'Debug: ' not in j.log and not h.end['violations'] and not j.end['violations'], 'debug: nothing else was made, and the guest cannot make any')
+    finally:
+        for s in screens: s.terminate()
+        for d in (A, B): shutil.rmtree(tmp + '/wine' + d[1:], ignore_errors=True)
+
 MOD2 = ('--mod2', 1, '--hits', 4, '--drift', 1)
-parts = {'unit': unit, 'ground': ground, 'singles': singles, 'short': short, 'clock': clock, 'linked': linked, 'lobby': lobby, 'picker': lambda: lobby(MOD2), 'menus': menus, **LINKED}
+parts = {'unit': unit, 'ground': ground, 'singles': singles, 'short': short, 'clock': clock, 'linked': linked, 'lobby': lobby, 'picker': lambda: lobby(MOD2), 'menus': menus, 'debug': debug, 'story': story, **LINKED}
 if sys.argv[1:]: # only these parts
     if 'WINEPREFIX' in os.environ: loopback()
     for a in sys.argv[1:]: parts[a]()
     print('FAILED: ' + '; '.join(failed) if failed else 'PASSED: ' + ' '.join(sys.argv[1:])); sys.exit(bool(failed))
 unit()
 with ThreadPoolExecutor() as pool:
-    for f in [pool.submit(singles), pool.submit(short), pool.submit(clock), pool.submit(ground), pool.submit(lambda: (linked(), lobby(), lobby(MOD2), menus()))]: f.result()
+    for f in [pool.submit(singles), pool.submit(short), pool.submit(clock), pool.submit(ground), pool.submit(lambda: (linked(), lobby(), lobby(MOD2), menus(), debug(), story()))]: f.result()
 print('\n%s (%s)' % ('FAILED: ' + '; '.join(failed) if failed else 'ALL PASSED', tmp)); sys.exit(bool(failed))

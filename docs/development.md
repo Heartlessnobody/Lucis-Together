@@ -90,8 +90,10 @@ Use a spare save, back up your saves, and never save during a test. Keep `LiveTe
 | `probe` | 100 round trips to the script, with no movement |
 | `demo` | Gladiolus walks a small circle |
 | `moves` | Turns, walks and jumps, with a result for each step |
+| `party` | Takes party members out and brings them back |
 | `smooth` | Checks for even walking at several speeds |
 | `ground` | Measures how far from the player the game keeps solid ground. Needs a file of points |
+| `far` | One PC, about three minutes: whether the companion stays with a friend far away while you fight. Needs the same file |
 | `short` | Changes character three times and walks out of the outpost as Gladiolus |
 | `lobby` | The normal co-op menu |
 

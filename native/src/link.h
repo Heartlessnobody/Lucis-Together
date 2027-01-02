@@ -2,6 +2,7 @@
 // Wire format and movement decisions match src/PartyLink.cs and src/Pose.cs, so
 // this DLL can play against the desktop overlay, 1.9.1 or newer.
 #pragma once
+#include "travel.h"
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
@@ -10,6 +11,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include "share.h"
 #include "trail.h"
 #include "ui_status.h"
 
@@ -40,7 +42,9 @@ class Motion {
     // In the game a vertical command sets an upward speed and normal gravity then
     // acts, so a jump is one push, sized for the peak the peer is heading for.
     // Steering the height on every update overshoots badly.
-    static constexpr float Gravity = 9.8f;
+    static constexpr float Gravity = 25, Highest = 1.7f;
+    // Recorded: the player rises about 1.5 and is down again within 0.7 s. With
+    // Earth's 9.8 every jump looked like it was heading for more than two units.
     float floorY{}, leap{}; int grounded{}; bool rising{}, airborne{}, measure{}; int64_t airborneAt{}; // leap: peak to reach, 0 for none
     int64_t flight = -1; float ground{}, top{}, goal{}; int lowered{};                       // the companion's own jump
     bool paired{}; // only a companion already following the peer is held through a gap
@@ -56,14 +60,14 @@ class Motion {
     }
     void watchHeight(const Pose& q, int64_t gap) {
         const float y = q.a[1];
-        if (gap <= 0 || gap > 400) { floorY = y; grounded = 0; rising = airborne = false; return; }
+        if (gap <= 0 || gap > 400 || q.battle) { floorY = y; grounded = 0; rising = airborne = false; return; }
         if (airborne) {
             if (measure) {
                 // The first rising sample may include time on the ground. This one
                 // is all flight, so its speed tells how high the jump will go.
                 measure = false;
                 const float speed = std::fmax(0.f, (y - other.a[1]) * 1000 / float(gap) - Gravity * float(gap) / 2000);
-                leap = std::fmax(0.3f, std::fmin(2.1f, std::fmax(y, other.a[1]) - floorY + speed * speed / (2 * Gravity)));
+                leap = std::fmax(0.3f, std::fmin(Highest, std::fmax(y, other.a[1]) - floorY + speed * speed / (2 * Gravity)));
             }
             if (y - floorY > 0.07f && q.ms - airborneAt < 1300) return;
             airborne = rising = false; grounded = 0;
@@ -81,8 +85,9 @@ class Motion {
         const float up = replica.a[1] - ground;
         top = std::fmax(top, up);
         if (now - flight < 350 || (up > 0.1f && now - flight < 2500)) return;
-        // The push needed depends on frame rate. Learn it from the height reached.
-        if (top > 0.15f) kick = std::fmax(0.1f, std::fmin(0.5f, kick * std::fmax(0.6f, std::fmin(1.6f, std::sqrt(goal / top)))));
+        // The push needed depends on frame rate. Learn it from the height reached, but not
+        // from a small hop or a blocked jump: those made the next real jump far too high.
+        if (goal >= 0.6f && top > 0.4f * goal) kick = std::fmax(0.1f, std::fmin(0.35f, kick * std::fmax(0.6f, std::fmin(1.6f, std::sqrt(goal / top)))));
         flight = -1;
     }
     // Far apart. The companion follows the peer anywhere the game keeps loaded, and
@@ -138,6 +143,7 @@ public:
     enum class State { Following, CatchingUp, Apart, Blocked } follow = State::Following;
     bool fresh{};                              // someone just changed character: put the companion in place at once
     bool canPlace{};                           // the installed script has the place command
+    bool holds{}, farFight{};                  // holds: the script keeps hold of him in a battle. farFight: it does so now
     float reach = 1900;                        // tested to 1980: how far from the player the companion may go
     float limit = 1e9f; int64_t limitAt{};     // where the ground ran out. Forgotten after two minutes
     float kick = 0.25f;                        // upward command for a one-unit jump
@@ -160,12 +166,18 @@ public:
     bool move(const Pose& local, const Pose& replica, int seq, const float* prior, int64_t now, float out[3]) {
         away[0] = 0;
         fly(replica, now);
-        if (local.battle) return leave(local, replica, prior, now, out);
-        if (holding(now) && paired && !other.battle) {
+        // In this game's own battle his AI fights beside the player, unless the friend is far off. Then the
+        // game would call him over from any distance, so keep hold of him. src/PartyLink.cs never does.
+        const float gapX = other.a[0] - local.a[0], gapZ = other.a[2] - local.a[2], gap = gapX * gapX + gapZ * gapZ;
+        farFight = local.battle && holds && valid && gap > (farFight ? 25.f * 25 : 40.f * 40);
+        if (local.battle && !farFight) return leave(local, replica, prior, now, out);
+        if (holding(now) && paired) {
             gait = "Holding"; still = 0; lastYaw = NAN; leap = 0;
             return give(out, 0, Hold, 0);
         }
-        if (!connected(now) || other.battle) return leave(local, replica, prior, now, out);
+        // The friend's battle is in their game, not in this one. Let go of the companion here
+        // and the game pulls him back to this player, hundreds of units away.
+        if (!connected(now)) return leave(local, replica, prior, now, out);
         float x = other.a[0] - replica.a[0], z = other.a[2] - replica.a[2];
         const float dx = other.a[0] - local.a[0], dz = other.a[2] - local.a[2];
         if (now - limitAt > 120000) limit = 1e9f;
@@ -266,10 +278,10 @@ inline bool decodeKey(const char* s, uint8_t key[16]) {
     }
     return n == 16;
 }
-// LT9-<private IPv4>-<base64 key>
+// LTX-<private IPv4>-<base64 key>
 inline bool decodeInvite(const char* text, uint32_t& address, uint8_t key[16]) {
     char ip[16]{};
-    if (std::strncmp(text, "LT9-", 4)) return false;
+    if (std::strncmp(text, "LTX-", 4)) return false;
     const char* dash = std::strchr(text + 4, '-');
     if (!dash || dash - text - 4 > 15) return false;
     std::memcpy(ip, text + 4, size_t(dash - text - 4));
@@ -290,6 +302,12 @@ struct FightMsg {
     uint8_t target;                    // the party member it goes for, 1 to 4, or 0
 };
 
+// The game's own enemies, see herd.h. The same kind of message as the fight's.
+struct HerdFoe {
+    enum Stage : uint8_t { None, Alive, Dead, Gone };   // Gone: the game took it away, nobody beat it
+    uint16_t key; uint8_t stage; float character, spot[3], dealt, most;
+};
+struct HerdMsg { static constexpr int Count = 8; HerdFoe foe[Count]; };
 // The host's clock, see clock.h. Only the host sends it, in a signed message of its own.
 struct ClockMsg { float hour, day; };
 // Where the host's four party members stand, by the game's player numbers. The guest's game
@@ -304,15 +322,23 @@ struct GroupMsg { int32_t seq; int64_t ms; uint8_t here; bool battle; float at[4
 // While this player's game stands still, as in a menu or while loading, wants is Away.
 // Bye: this player left on purpose. It is the last message of a session.
 // Versions that do not know Away or Bye read them as unknown.
+// Where a player is, in one more small message. Older versions drop it by its size.
 struct Info { char name[48] = ""; uint8_t character = 255, wants = 255; bool away = false, left = false; static constexpr uint8_t Away = 254, Bye = 253; };
 
 class Link {
     static constexpr uint32_t InfoMagic = 0x3149544c;           // "LTI1"
     static constexpr int InfoSize = 123, InfoSigned = 91;
+    static constexpr uint32_t WhereMagic = 0x3157544c;          // "LTW1"
+    static constexpr int WhereSize = 74, WhereSigned = 42;
+    static constexpr uint32_t NoteMagic = 0x3153544c, PieceMagic = 0x3143544c; // "LTS1" and "LTC1", see share.h
+    static constexpr int NoteSize = 118, NoteSigned = 86, PieceSize = 1103, PieceSigned = 1071;
     static constexpr uint32_t Magic = 0x3931544c, PoseMagic = 0x31544c50;
     static constexpr int Size = 114, Signed = 82;
     static constexpr uint32_t FightMagic = 0x3243544c; // LTC2
     static constexpr int FightSize = 124, FightSigned = 92;
+    static constexpr uint32_t HerdMagic = 0x3343544c; // LTC3
+    static constexpr int HerdFoeSize = 27, HerdSigned = 44 + HerdMsg::Count * HerdFoeSize, HerdSize = HerdSigned + 32;
+    int32_t herdSent_{}, herdReceived_{};
     static constexpr uint32_t ClockMagic = 0x3157544c; // LTW1
     static constexpr int ClockSize = 84, ClockSigned = 52;
     static constexpr uint32_t GroupMagic = 0x3150544c; // LTP1
@@ -323,7 +349,7 @@ class Link {
     bool haveEndpoint_{}, client_{};
     BCRYPT_ALG_HANDLE alg_{};
     uint8_t key_[16]{}, nonce_[16]{}, remote_[16]{};
-    int32_t received_{}, sent_{}, infoReceived_{}, fightReceived_{}, fightSent_{}, groupReceived_{}, groupSent_{}, clockReceived_{}, clockSent_{}; uint8_t said_[2]{255, 255};
+    int32_t received_{}, sent_{}, infoReceived_{}, whereReceived_{}, noteReceived_{}, fightReceived_{}, fightSent_{}, groupReceived_{}, groupSent_{}, clockReceived_{}, clockSent_{}; uint8_t said_[2]{255, 255};
     int64_t stamp_[16]{};
     // How many updates old an acknowledgement may be. Must stay below 16.
     static constexpr int Window = 12;
@@ -366,9 +392,63 @@ class Link {
         cleanName(reinterpret_cast<const char*>(b + 43), 48, other.name);
         return true;
     }
-    void tell(const uint8_t* b) {
-        if (client_) send(socket_, reinterpret_cast<const char*>(b), InfoSize, 0);
-        else sendto(socket_, reinterpret_cast<const char*>(b), InfoSize, 0, reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);
+    bool packWhere(uint8_t b[WhereSize]) {
+        const uint8_t zero[16]{};
+        if (!std::memcmp(remote_, zero, 16)) return false;
+        std::memset(b, 0, WhereSize);
+        std::memcpy(b, &WhereMagic, 4); b[4] = client_; std::memcpy(b + 5, remote_, 16); std::memcpy(b + 21, nonce_, 16);
+        std::memcpy(b + 37, &sent_, 4); b[41] = uint8_t(where);
+        return sign(b, b + WhereSigned, WhereSigned);
+    }
+    bool acceptWhere(const uint8_t* b) {
+        uint8_t mac[32]; uint32_t magic; int32_t seq;
+        if (!sign(b, mac, WhereSigned)) return false;
+        int bad = 0;
+        for (int i = 0; i < 32; i++) bad |= mac[i] ^ b[WhereSigned + i];
+        std::memcpy(&magic, b, 4); std::memcpy(&seq, b + 37, 4);
+        if (bad || magic != WhereMagic || (b[4] != 0) == client_ || std::memcmp(b + 5, nonce_, 16) || std::memcmp(b + 21, remote_, 16) || seq <= whereReceived_) return false;
+        whereReceived_ = seq; friendWhere = b[41] <= uint8_t(Where::Title) ? Where(b[41]) : Where::Unknown;
+        return true;
+    }
+    // Every message besides the pose starts alike and is tied to both sides' session numbers.
+    void head(uint8_t* b, uint32_t magic) { std::memcpy(b, &magic, 4); b[4] = client_; std::memcpy(b + 5, remote_, 16); std::memcpy(b + 21, nonce_, 16); }
+    bool ours(const uint8_t* b, uint32_t magic, int length) {
+        uint8_t mac[32]; uint32_t m; std::memcpy(&m, b, 4);
+        if (m != magic || !sign(b, mac, length)) return false;
+        int bad = 0;
+        for (int i = 0; i < 32; i++) bad |= mac[i] ^ b[length + i];
+        return !bad && (b[4] != 0) != client_ && !std::memcmp(b + 5, nonce_, 16) && !std::memcmp(b + 21, remote_, 16);
+    }
+    void post(const uint8_t* b, int size) {
+        if (client_) send(socket_, reinterpret_cast<const char*>(b), size, 0);
+        else sendto(socket_, reinterpret_cast<const char*>(b), size, 0, reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);
+    }
+    // Asks, answers and progress of a shared save. Older versions drop these by their size.
+    void talk() {
+        const uint8_t zero[16]{}; Note n; uint8_t b[NoteSize]{};
+        if (!std::memcmp(remote_, zero, 16) || !connected() || !share.next(client_, now(), n) || (n.kind != Note::Need && sent_ % 3)) return;
+        head(b, NoteMagic); std::memcpy(b + 37, &sent_, 4); b[41] = n.kind; std::memcpy(b + 42, &n.id, 4); std::memcpy(b + 46, &n.size, 4); std::memcpy(b + 50, &n.base, 4); std::memcpy(b + 54, n.bits, 32);
+        if (sign(b, b + NoteSigned, NoteSigned)) post(b, NoteSize);
+    }
+    bool acceptNote(const uint8_t* b) {
+        int32_t seq; std::memcpy(&seq, b + 37, 4);
+        if (!ours(b, NoteMagic, NoteSigned) || seq <= noteReceived_ || b[41] > Note::NoSave) return false;
+        noteReceived_ = seq; Note n; n.kind = Note::Kind(b[41]); std::memcpy(&n.id, b + 42, 4); std::memcpy(&n.size, b + 46, 4); std::memcpy(&n.base, b + 50, 4); std::memcpy(n.bits, b + 54, 32);
+        share.heard(client_, n);
+        if (client_ || n.kind != Note::Need || n.base > Share::Most / Share::Piece) return true;
+        uint8_t c[PieceSize]; int count = 0;
+        for (uint32_t i = 0; i < uint32_t(Share::Span) && count < Share::AtOnce; i++) {
+            const uint32_t at = n.base + i;
+            if (!(n.bits[i / 8] >> i % 8 & 1) || !share.piece(n.id, at, c + 47)) continue;
+            head(c, PieceMagic); std::memcpy(c + 37, &n.id, 4); std::memcpy(c + 41, &at, 4); c[45] = c[46] = 0; count++;
+            if (sign(c, c + PieceSigned, PieceSigned)) post(c, PieceSize);
+        }
+        return true;
+    }
+    bool acceptPiece(const uint8_t* b) {
+        uint32_t id, at; std::memcpy(&id, b + 37, 4); std::memcpy(&at, b + 41, 4);
+        if (!client_ || !ours(b, PieceMagic, PieceSigned)) return false;
+        share.arrived(id, at, b + 47); return true;
     }
     bool accept(const uint8_t* b, int size) {
         uint8_t mac[32];
@@ -386,7 +466,7 @@ class Link {
         if (!std::memcmp(b + 30, zero, 16)) return false;
         if (std::memcmp(b + 30, remote_, 16)) {
             if (connected()) return false;
-            std::memcpy(remote_, b + 30, 16); received_ = infoReceived_ = fightReceived_ = groupReceived_ = clockReceived_ = 0; clockAt = 0; groupNew = false; friendKnown = false; other = Info{}; fight = {}; fightNew = false; peers++; motion.drop();
+            std::memcpy(remote_, b + 30, 16); received_ = infoReceived_ = whereReceived_ = noteReceived_ = fightReceived_ = groupReceived_ = clockReceived_ = herdReceived_ = 0; herdNew = false; clockAt = 0; groupNew = false; friendKnown = false; other = Info{}; friendWhere = Where::Unknown; fight = {}; fightNew = false; peers++; motion.drop();
         }
         if (q.seq <= received_) return false;
         received_ = q.seq;
@@ -415,6 +495,23 @@ class Link {
         fightReceived_ = seq; fight = m; fightNew = true;
         return true;
     }
+    bool acceptHerd(const uint8_t* b) {
+        uint8_t mac[32];
+        if (!sign(b, mac, HerdSigned)) return false;
+        int bad = 0; for (int i = 0; i < 32; i++) bad |= mac[i] ^ b[HerdSigned + i];
+        if (bad || (b[4] != 0) == client_ || !connected() || std::memcmp(b + 8, nonce_, 16) || std::memcmp(b + 24, remote_, 16)) return false;
+        int32_t seq; std::memcpy(&seq, b + 40, 4);
+        if (seq <= herdReceived_) return false;
+        HerdMsg m{};
+        for (int i = 0; i < HerdMsg::Count; i++) {
+            HerdFoe& f = m.foe[i]; const uint8_t* p = b + 44 + i * HerdFoeSize;
+            std::memcpy(&f.key, p, 2); f.stage = p[2]; std::memcpy(&f.character, p + 3, 4); std::memcpy(f.spot, p + 7, 12); std::memcpy(&f.dealt, p + 19, 4); std::memcpy(&f.most, p + 23, 4);
+            if (f.stage > HerdFoe::Gone || !(std::fabs(f.character) < 1e9f && f.dealt >= 0 && f.dealt < 1e9f && f.most >= 0 && f.most < 1e9f)) return false;
+            for (float x : f.spot) if (!(std::fabs(x) < 1000000.f)) return false;
+        }
+        herdReceived_ = seq; herd = m; herdNew = true;
+        return true;
+    }
     bool acceptClock(const uint8_t* b) {
         uint8_t mac[32];
         if (!sign(b, mac, ClockSigned)) return false;
@@ -438,12 +535,14 @@ class Link {
         return true;
     }
 public:
+    HerdMsg herd{}; bool herdNew{};            // the friend's latest list of enemies
     ClockMsg clock{}; int64_t clockAt{};       // the host's clock and when it came, 0 for never
     GroupMsg group{}; bool groupNew{};         // the host's latest party places, taken by the bridge
     FightMsg fight{}; bool fightNew{};         // the friend's latest fight state, taken by the bridge
     Motion motion;
     int count{}, rejected{}, resumes{}, peers{}, ackMs = -1; // peers: sessions seen from the other side
     Info me{}, other{}; bool friendKnown{}; // other: only when friendKnown
+    Where where = Where::Unknown, friendWhere = Where::Unknown;     // Unknown: alpha 5 and older never say
     bool connected() const { return motion.connected(now()); }
     bool holding() const { return motion.holding(now()); }
     bool move(const Pose& local, const Pose& replica, int seq, const float* prior, float out[3]) { return motion.move(local, replica, seq, prior, now(), out); }
@@ -459,6 +558,7 @@ public:
         if (socket_ == INVALID_SOCKET) return false;
         BOOL on = TRUE; u_long async = 1;
         setsockopt(socket_, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<char*>(&on), sizeof on);
+        const int room = 1 << 20; setsockopt(socket_, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&room), sizeof room); // a shared save arrives in bursts
         endpoint_.sin_family = AF_INET; endpoint_.sin_port = htons(Port); endpoint_.sin_addr.s_addr = address;
         const auto* to = reinterpret_cast<sockaddr*>(&endpoint_);
         const int bad = client ? connect(socket_, to, sizeof endpoint_) : bind(socket_, to, sizeof endpoint_);
@@ -478,7 +578,7 @@ public:
         me.wants = Info::Bye; uint8_t b[InfoSize];
         for (int i = 0; i < 3 && haveEndpoint_; i++) {
             if (i) Sleep(20);
-            ++sent_; if (packInfo(b)) tell(b);
+            ++sent_; if (packInfo(b)) post(b, InfoSize);
         }
     }
     void sendGroup(const GroupMsg& m) {
@@ -501,6 +601,18 @@ public:
         if (client_) send(socket_, reinterpret_cast<char*>(b), FightSize, 0);   // a lost one is replaced by the next
         else sendto(socket_, reinterpret_cast<char*>(b), FightSize, 0, reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);
     }
+    void sendHerd(const HerdMsg& m) {
+        if (!haveEndpoint_ || !connected()) return;
+        uint8_t b[HerdSize]{}; const int32_t seq = ++herdSent_;
+        std::memcpy(b, &HerdMagic, 4); b[4] = client_; std::memcpy(b + 8, remote_, 16); std::memcpy(b + 24, nonce_, 16); std::memcpy(b + 40, &seq, 4);
+        for (int i = 0; i < HerdMsg::Count; i++) {
+            const HerdFoe& f = m.foe[i]; uint8_t* p = b + 44 + i * HerdFoeSize;
+            std::memcpy(p, &f.key, 2); p[2] = f.stage; std::memcpy(p + 3, &f.character, 4); std::memcpy(p + 7, f.spot, 12); std::memcpy(p + 19, &f.dealt, 4); std::memcpy(p + 23, &f.most, 4);
+        }
+        if (!sign(b, b + HerdSigned, HerdSigned)) return;
+        if (client_) send(socket_, reinterpret_cast<char*>(b), HerdSize, 0);
+        else sendto(socket_, reinterpret_cast<char*>(b), HerdSize, 0, reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);
+    }
     void sendClock(const ClockMsg& m) {
         if (client_ || !haveEndpoint_ || !connected()) return;
         uint8_t b[ClockSize]{}; const int32_t seq = ++clockSent_;
@@ -509,7 +621,7 @@ public:
         if (sign(b, b + ClockSigned, ClockSigned)) sendto(socket_, reinterpret_cast<char*>(b), ClockSize, 0, reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);
     }
     void exchange(Pose own) {
-        uint8_t b[256];
+        uint8_t b[1200];
         own.seq = ++sent_; stamp_[sent_ % 16] = now();
         if (haveEndpoint_ && pack(own, b)) {
             const int n = client_ ? send(socket_, reinterpret_cast<char*>(b), Size, 0)
@@ -519,10 +631,15 @@ public:
             const bool news = me.character != said_[0] || me.wants != said_[1];
             if ((news || sent_ % 10 == 0) && packInfo(b)) {
                 said_[0] = me.character; said_[1] = me.wants;
-                tell(b);
+                post(b, InfoSize);
             }
         }
-        for (int i = 0; i < 64; i++) {
+        if (haveEndpoint_ && sent_ % 10 == 5 && packWhere(b)) {
+            if (client_) send(socket_, reinterpret_cast<char*>(b), WhereSize, 0);
+            else sendto(socket_, reinterpret_cast<char*>(b), WhereSize, 0, reinterpret_cast<sockaddr*>(&endpoint_), sizeof endpoint_);
+        }
+        if (haveEndpoint_) talk();
+        for (int i = 0; i < 256; i++) {
             sockaddr_in from{}; int size = sizeof from;
             const int n = recvfrom(socket_, reinterpret_cast<char*>(b), sizeof b, 0, reinterpret_cast<sockaddr*>(&from), &size);
             if (n < 0) {
@@ -537,9 +654,13 @@ public:
             if (!privateAddress(from.sin_addr.s_addr) || (!client_ && connected() && !same)) { rejected++; continue; }
             uint32_t kind = 0; if (n >= 4) std::memcpy(&kind, b, 4);
             if (n == FightSize && kind == FightMagic) { if (!same || !acceptFight(b)) rejected++; continue; }
+            if (n == HerdSize && kind == HerdMagic) { if (!same || !acceptHerd(b)) rejected++; continue; }
             if (n == ClockSize && kind == ClockMagic) { if (!same || !acceptClock(b)) rejected++; continue; }
             if (n == GroupSize && kind == GroupMagic) { if (!same || !acceptGroup(b)) rejected++; continue; }
             if (n == InfoSize) { if (!acceptInfo(b)) rejected++; continue; }
+            if (n == WhereSize) { if (!acceptWhere(b)) rejected++; continue; }
+            if (n == NoteSize) { if (!acceptNote(b)) rejected++; continue; }
+            if (n == PieceSize) { if (!acceptPiece(b)) rejected++; continue; }
             const int32_t before = received_; uint8_t peer[16]; std::memcpy(peer, remote_, 16);
             if (!accept(b, n)) rejected++;
             if (!client_ && (received_ != before || std::memcmp(peer, remote_, 16))) { endpoint_ = from; haveEndpoint_ = true; }

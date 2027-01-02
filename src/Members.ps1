@@ -12,8 +12,8 @@
 #                   to walk, 999998 hold, 999997 turn, below 3 an air step, above 1000000 place
 #
 # An idle order lets the member go: they stay there and the game's AI takes over again. Orders are
-# refused for the player, for the companion of the main loop, for someone absent, in battle and
-# while a character change is pending. The commands that change a character or the companion
+# refused for the player, for the companion of the main loop, for someone absent and
+# while a character change is pending. In battle the DLL only sends them to members far from the player. The commands that change a character or the companion
 # let every member go first.
 $memberFeature=4096
 function New-MemberTest($source,$pin,$value,$operator){
@@ -102,7 +102,7 @@ function New-MemberPhase($phase){
     $any=New-Branch $c.any out_
     $from=New-Branch $c.from out_
     $past=New-Branch $c.past out_
-    $guard=New-Guard $k $c.reject
+    $guard=New-Guard $k $c.reject -always
     Connect-Pins $clear out_ $any in_
     Connect-Pins $any false_ $c.reject in_
     Connect-Pins $any true_ $from in_
