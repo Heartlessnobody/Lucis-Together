@@ -2,7 +2,7 @@
 
 **The end goal: the world is fully synced to the host.** Both players see the same enemies, fights, time of day and story, and the host's game decides.
 
-Last updated January 1, 2027, after the test of alpha 10 on two real PCs. More will be added as the tests go on.
+Last updated January 1, 2027. Notes on the hardest items, and where to start, are in [open problems](docs/open-problems.md).
 
 - `[ ]` not started, `[~]` in progress, `[x]` done
 - *Found in testing*: seen in the real game
@@ -16,7 +16,7 @@ Last updated January 1, 2027, after the test of alpha 10 on two real PCs. More w
 
 - [x] **Position after a character switch.** For up to about 3 seconds, the other player stood 3 to 16 units off. Alpha 9 takes hold of the character after 0.3 seconds instead of 2 and puts them in place at once. Passed on two real PCs. *Found in testing*
 - [ ] **Weapon display.** Gladiolus's still says "Daggers" after switching back from Ignis. *Found in testing*
-- [ ] **Health panel.** It still showed Noctis as leader for a player who was Prompto. *Found in testing*
+- [ ] **Health panel.** After a character change it shows the old character until a battle or a pause. What was tried, and the next lead, are in [the health panel](native/README.md#the-health-panel). *Found in testing*
 - [ ] **Gladiolus can't jump.** *Found in testing*
 - [~] **Short dropouts while running.** When the friend sprinted, the menu left "Together" several times for up to 2 seconds. The link was fine: the character starts to run a little late and catches up. Alpha 9 says so only if it lasts. A friend who sprints can still be a few units ahead of the character you see. *Found in testing*
 - [ ] **The friend's real health.** The bar shows only a name and a distance. *Found in testing*
@@ -32,7 +32,7 @@ Last updated January 1, 2027, after the test of alpha 10 on two real PCs. More w
 
 - [x] **One shared enemy.** F9 creates it in both games. Health and position stayed together on two real PCs. See [pull request 7](https://github.com/Heartlessnobody/Lucis-Together/pull/7).
   - [ ] A PC that is paused by a tip or menu falls behind. Nothing should pause the game in co-op, so the enemy won't wait. Until that works, a paused PC has to catch up afterwards. *Found in testing*
-- [~] **Ordinary enemies.** The enemies the game creates by itself are separate on each PC. At night an Iron Giant appeared by one game's own rules, so one player can meet an enemy the other doesn't have. Sharing them worked on two real PCs. Being finished: battle mode sometimes stayed on for half a minute after the last enemy fell. *Found in testing*
+- [~] **Ordinary enemies.** The enemies the game creates by itself are separate on each PC. At night an Iron Giant appeared by one game's own rules, so one player can meet an enemy the other doesn't have. An earlier build of [pull request 22](https://github.com/Heartlessnobody/Lucis-Together/pull/22) shared them on two real PCs. Later changes to it are only simulated. *Found in testing*
 - [ ] **One fight for both.** A fight on one PC doesn't start on the other. Until it ends, movement isn't shared and the friend acts as an ordinary party member. *Found in testing*
 - [ ] **Attack timing.** The moment of each swing isn't synced, for players or enemies.
 - [ ] **Death handling.** A player who goes down can be revived, instead of getting a game over. When Noctis went into the danger state, nothing in the log showed that the friend was told. *Found in testing*
@@ -58,9 +58,9 @@ Last updated January 1, 2027, after the test of alpha 10 on two real PCs. More w
 - [ ] **Start the game together.**
 - [ ] **Load together.** Whenever a save is loaded in co-op, including after a game over, both players load into that same save.
 - [ ] **Shared cutscenes.** Both players watch them together, and vote to skip them.
-- [~] **Join from the main menu, in the host's world.** [Pull request 15](https://github.com/Heartlessnobody/Lucis-Together/pull/15). Loading a co-op save worked on one PC. Taking the friend to the host works on one PC, over short and long ways, and the health display and main menu come back. Next: two PCs. Small: after the change to Gladiolus the health display can show Noctis as the leader for up to 30 seconds.
+- [~] **Join from the main menu, in the host's world.** [Pull request 15](https://github.com/Heartlessnobody/Lucis-Together/pull/15). Joining passed on two real PCs. Not in a stable version yet. A trip can start a quest where it ends.
 - [~] **Play from a copy of the host's save.** Also in pull request 15. Not tried with a save from another Steam account.
-- [~] **Keep the friend's character in chapters without them.** [Pull request 16](https://github.com/Heartlessnobody/Lucis-Together/pull/16). Off by default, and the first test in the game passed only in part.
+- [~] **Keep the friend's character in chapters without them.** [Pull request 16](https://github.com/Heartlessnobody/Lucis-Together/pull/16). Off by default. Passed on two real PCs in a staged solo chapter. Chapter 13 is untested.
 - [ ] **Quests and story progress.** They start equal from a copied save, but don't stay in step.
 - [ ] **Loading screens.** Both players wait for each other. *Suggested*
 
