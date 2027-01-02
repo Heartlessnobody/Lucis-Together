@@ -43,10 +43,10 @@ int wmain(int c, wchar_t** v) {
     if (!hint() || !IsWindowVisible(hint())) { puts("the hint did not show"); return 1; }
     shot(L"0-hint"); toggle(); pump(300);
     if (!IsWindowVisible(window())) { puts("lobby did not open"); return 1; }
-    SetWindowTextW(GetDlgItem(window(), 12), L"Josh"); shot(L"1-start");
+    SetWindowTextW(GetDlgItem(window(), 12), L"Nyx"); shot(L"1-start");
     SetWindowTextW(GetDlgItem(window(), 10), L"LTX-192.168"); click(200, 187); shot(L"2-bad-invite"); click(640, 402);
     View a; a.state = State::Waiting; status.set(a); click(200, 156); shot(L"3-host-waiting");
-    a.live = true; a.state = State::Linked; a.metres = 6; a.bearing = -50; a.ack = 215; a.friendCharacter = 1; strcpy(a.friendName, "Sam"); status.set(a); shot(L"4-host-together");
+    a.live = true; a.state = State::Linked; a.metres = 6; a.bearing = -50; a.ack = 215; a.friendCharacter = 1; strcpy(a.friendName, "Crowe"); status.set(a); shot(L"4-host-together");
     a.state = State::Apart; a.metres = 134; a.bearing = 65; a.climb = 9; status.set(a); shot(L"5-lobby-apart");
     toggle(); shot(L"6-panel-apart");
     a.state = State::Linked; a.metres = 6; a.climb = 0; a.bearing = -50; status.set(a); shot(L"7-panel-together"); pump(6500); shot(L"8-panel-settled");
@@ -59,7 +59,7 @@ int wmain(int c, wchar_t** v) {
     a.state = State::Linked; a.live = true; status.set(a); SetCursorPos(h * 200 / 720, h * 346 / 720); menus.pretend(Menus::Esc); shot(L"13-esc-menu-entry");
     // The second player: at the main menu, then far away, then on the way.
     menus.pretend(Menus::Nothing); toggle(); pump(300); click(200, 218); click(550, 402); SetWindowTextW(GetDlgItem(window(), 10), L"LTX-192.168.1.20-AAECAwQFBgcICQoLDA0ODw=="); click(200, 187);
-    View j; j.join = true; j.state = State::Title; j.fresh = true; j.live = true; j.placed = false; j.ack = 215; strcpy(j.friendName, "Josh"); status.set(j); pump(400); click(640, 402); shot(L"15-join-main-menu"); // the click closes a notice: there is no Steam here
+    View j; j.join = true; j.state = State::Title; j.fresh = true; j.live = true; j.placed = false; j.ack = 215; strcpy(j.friendName, "Nyx"); status.set(j); pump(400); click(640, 402); shot(L"15-join-main-menu"); // the click closes a notice: there is no Steam here
     { std::vector<uint8_t> save(20000); uint8_t p[Share::Piece]{}; Note n; n.kind = Note::Offer; n.id = 5; n.size = 20000; sha256(save.data(), save.size(), n.bits); share.ask(5); share.heard(true, n); for (uint32_t i = 0; i < 20; i++) share.arrived(5, i, p); }
     shot(L"18-story-ready"); click(730, 402); share.reset();
     j.state = State::Apart; j.placed = j.canGo = true; j.metres = 5200; j.bearing = 40; j.friendCharacter = 0; status.set(j); pump(300); SetCursorPos(h * 200 / 720, h * 187 / 720); shot(L"16-go-to-friend");

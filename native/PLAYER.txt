@@ -34,7 +34,7 @@ KNOWN PROBLEMS, AND THINGS TO WATCH FOR
     close the main menu to correct it.
   - In one close fight the party stopped doing damage after about 12
     seconds, and Gladio once stood still for about 8. We do not know if
-    this version causes it. Please tell Josh if you see it.
+    this version causes it. If you see it, please report it (see the end).
 
 GO BACK TO ALPHA 10 (both players)
   a. Close FFXV.
@@ -161,7 +161,7 @@ YOU BOTH NEED
      save there. It is the host's. The screen may go dark while you are taken
      to the host, and your game switches to Gladio by itself. Stay out of
      battle until then. Your own saves are locked until FFXV closes.
-     If the list shows more than one save, stop and tell Josh.
+     If the list shows more than one save, stop and report it (see the end).
      To catch up with the host's story later, choose Newest save in the
      co-op menu, go to the main menu and load the newest save.
      If you had a save loaded already and are far from the host, press F10
@@ -238,8 +238,10 @@ IF SOMETHING GOES WRONG
       [LucisTogether] and restart the game:
           KeepParty=1
   Your antivirus reports a file
-      Stop. Do not turn protection off or restore the file. Send Josh the
-      name it shows.
+      Stop. Do not turn protection off or restore the file. Report the
+      name it shows, at the address below.
 
-After a test, please both send Josh LucisTogether.log from the game
-folder. It holds positions and timings, not your invite code.
+To report a problem, open an issue at
+github.com/Heartlessnobody/Lucis-Together/issues
+and attach LucisTogether.log from both game folders. It holds positions
+and timings, not your invite code.

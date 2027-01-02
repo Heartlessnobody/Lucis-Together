@@ -6,27 +6,26 @@ This guide takes two players from nothing installed to walking around together.
 
 ## Before you start
 
-Test builds are on the [Releases page](https://github.com/Heartlessnobody/Lucis-Together/releases). You can also [build the files yourself](development.md).
+There is no public download yet. Until there is one, you have to [build the files yourself](development.md).
 
-The mod has been tested in the real game on one PC with a scripted second player. If you play on two real PCs, you are among the first to try it.
+This guide is for 2.0 alpha 10. It has been tested on two PCs, on one home network.
 
 **You both need**
 
 - Final Fantasy XV Windows Edition on Steam, build 6575095. The mod turns itself off on other versions.
 - [Flagrum](https://github.com/Kizari/Flagrum/releases) 1.6.5, the FFXV mod manager.
-- The same two mod files, from the same ZIP: `LucisTogether-2.0.fmod` and `dinput8.dll`. An older version on one PC doesn't work properly with this one.
+- The same two mod files, from the same build: `LucisTogether-2.0.fmod` and `dinput8.dll`. An older version on one PC doesn't work properly with this one.
 - A spare save on foot, outside battle, that starts as Noctis with **all four characters in the party**. Both saves should be in the same place.
 - Windowed or borderless display mode. Fullscreen can hide the co-op menu. Only windowed mode has been tested.
 
 **Know the limits**
 
 - The host starts as Noctis, and the friend who joins becomes Gladiolus. Both of you can [switch character](#switch-character).
-- Fights, enemies, quests, items and saves are not shared.
+- Ordinary enemies, quests, items and saves are not shared. Only the test enemy you call with **F9** is.
 - A character you switched to may not jump. Noctis can.
 - Switching changes the party in your save, so don't save during a test.
 - You can go far apart. The menu shows units as metres.
-
-This guide is for the 2.0 alpha 6 ZIP and newer builds. If your co-op menu opens with **F8**, you have an old test version. Ask for the new ZIP, for both PCs.
+- The time of day follows the host.
 
 ## 1. Back up your saves
 
@@ -96,7 +95,7 @@ The co-op menu has been seen to list a ZeroTier address. A full session over eit
 
 ## 4. Meet in the game
 
-1. Both of you start the game and load your spare save. A small **F10 Play together** hint shows at the top right. In alpha 6 the co-op menu opens over the title screen instead. Close it with **F10** first.
+1. Both of you start the game and load your spare save. A small **F10 Play together** hint shows at the top right.
 2. Close any tutorial tips with **E** or a left click. Press it for a moment, because a very short tap can get lost. On a new save, a QUESTS screen opens by itself after about 10 seconds. Close it with **Esc**.
 3. Stand at the same spot in both games. Inside Hammerhead is fine. Tell each other which landmark you are at.
 
@@ -138,16 +137,16 @@ Switching needs all four characters in your party. The new character keeps their
 
 - **You can split up.** Where your game has no ground loaded that far out, its AI takes over your friend's character until you meet again.
 - **The game doesn't pause during a session.** You can open the main menu, map, Esc menu, quest list and tips while your friend plays on, but enemies can still hit you. Loading screens still stop your game, and your friend then reads that you are in a menu.
-- **Fights are your own.** Movement stops being shared until the fight ends, and your friend sees no enemy. Your friend's character can be far behind by then. It links again once you are close.
-- **Stay close where wild enemies roam.** If they attack one of you while you are far apart, that game pulls your friend's character into the fight, and it seems to jump. It goes back a few seconds after the fight. A fix is being tested.
+- **Fights are your own,** except with the test enemy on **F9**. Movement stops being shared until the fight ends, and your friend sees no enemy. Your friend's character can be far behind by then. It links again once you are close.
+- **Stay close where wild enemies roam.** If they attack one of you while you are far apart, that game pulls your friend's character into the fight, and it seems to jump. It goes back a few seconds after the fight.
 - **Avoid** cars, cutscenes, slopes and ledges.
 - **Don't save.**
 - If the connection drops for a moment, it comes back by itself.
-- In battle, party members nobody plays act on their own in each game, so they can stand in different places on your two screens. Outside battle, alpha 9 keeps them in the same places.
+- In battle, party members nobody plays act on their own in each game, so they can stand in different places on your two screens. Outside battle, they follow the host's game.
 
 ## Stop and remove
 
-**End a session:** choose **Leave session** in the co-op menu. From alpha 9 on, the other player then reads "Your friend left". If the friend left, they can join again with the same code, without restarting. If the host left, the host starts a new session and sends a new code. The friend keeps their character after leaving. Loading the save again may bring Noctis back. If not, restart the game.
+**End a session:** choose **Leave session** in the co-op menu. The other player then reads "Your friend left". If the friend left, they can join again with the same code, without restarting. If the host left, the host starts a new session and sends a new code. The friend keeps their character after leaving. Loading the save again may bring Noctis back. If not, restart the game.
 
 **Stop playing:** close the game without saving. [Restore your backup](#1-back-up-your-saves) if you want to undo the autosaves.
 
@@ -222,9 +221,9 @@ Keep holding a direction for a few seconds. The mod then takes the character aga
 
 This is a known limit. Hold the jump key for a moment instead of tapping it, because a very short tap does nothing even for Noctis. If the character still doesn't jump, play Noctis.
 
-### The menu shows your friend's character as "Free"
+### The health panel shows the old character
 
-This happens in alpha 6 while the signal is gone, and in the first seconds of a session. Don't take that character. Your friend still plays them.
+This can happen after a switch. Open and close the main menu to correct it.
 
 ### "The old overlay is running"
 

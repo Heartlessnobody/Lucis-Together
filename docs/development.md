@@ -14,7 +14,7 @@
 | `src/*.cs` | The [retired overlay](desktop-overlay.md). Its link and movement code is still used by the tests |
 | `tests/` | The network simulator and the Defender scan |
 | `docs/` | The [user guide](user-guide.md), [how it works](how-it-works.md) and [open problems](open-problems.md) |
-| `AGENTS.md` | Rules and safe tasks for Codex and other coding agents |
+| `AGENTS.md` | Rules and safe tasks for AI coding agents |
 
 Read [How it works](how-it-works.md) first, and the [DLL reference](../native/README.md) for modes and settings.
 

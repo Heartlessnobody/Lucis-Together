@@ -1,14 +1,16 @@
-# Handover for Codex and other coding agents
+# For AI coding agents
 
 Lucis Together is a two-player co-op mod for Final Fantasy XV Windows Edition (Steam build 6575095). Each player runs their own game. A Flagrum mod changes one of the game's scripts, and a `dinput8.dll` in the game folder reads and steers that script, draws the co-op menu and links the two games over UDP. The goal is a world that is fully synced to the host.
 
-Josh owns the project and decides. Written on January 1, 2027, so check the pull requests for what has changed since.
+The project's owner decides what goes in. Last updated January 2, 2027, so check the pull requests for what has changed since.
 
 ## Where things stand
 
-- **Stable: 2.0 alpha 10** ([PR 28](https://github.com/Heartlessnobody/Lucis-Together/pull/28)). Passed on two real PCs.
-- **`main`:** alpha 10, a clock fix ([PR 29](https://github.com/Heartlessnobody/Lucis-Together/pull/29)) and extra log lines ([PR 32](https://github.com/Heartlessnobody/Lucis-Together/pull/32)). Neither is in a release or tested in the real game.
-- **Experimental:** a separate branch that combines PRs 15, 16, 22 and perhaps 30. Look for it in the branch list. The combination has not run in the real game, even where its parts have.
+- **Stable: 2.0 alpha 10** ([PR 28](https://github.com/Heartlessnobody/Lucis-Together/pull/28)). Passed on two real PCs. There is no public download yet.
+- **`main`:** alpha 10 plus a clock fix ([PR 29](https://github.com/Heartlessnobody/Lucis-Together/pull/29)) and extra log lines ([PR 32](https://github.com/Heartlessnobody/Lucis-Together/pull/32)).
+- **Experimental:** 2.0 experimental 1, on branch `claude/project-thread-91ybca` ([PR 31](https://github.com/Heartlessnobody/Lucis-Together/pull/31), a draft that must not be merged yet). It is `main` plus PRs 15, 16, 22 and 30, which are closed because it contains them. This build has never run in the real game. It can't link with alpha 10: its invites start with `LTX`, not `LT9`. Don't push to this branch.
+
+Work goes one item at a time, in the order of the [to-do list](TODO.md). Most of its items need the real game.
 
 Read next: [how it works](docs/how-it-works.md), [development](docs/development.md) (layout, building, tests), [to-do list](TODO.md) and [open problems](docs/open-problems.md).
 
@@ -31,7 +33,7 @@ python3 native/tests/run.py           # everything. Run this before a DLL change
 
 Work on your own branch and open a pull request against `main`. One task per pull request. In it, say what you ran and what you didn't.
 
-**Ask Josh first. Never do these on your own:**
+**Ask the owner first. Never do these on your own:**
 
 - Merge or push to `main`, rewrite history, delete branches, or push to the branches of open pull requests.
 - Change the link protocol: message names, sizes, fields, signing, the invite format or the port.
@@ -43,8 +45,8 @@ Work on your own branch and open a pull request against `main`. One task per pul
 **Always:**
 
 - Keep game files, extracted scripts, game art, built mods, logs, invite codes, IP addresses and personal details out of the repository. It is public.
-- Don't write "works" or "tested" about the real game unless Josh ran it there. Say "passes in the stand-in game".
-- Change movement rules in `src/PartyLink.cs` and `native/src/` together. `run.py unit` compares them. Movement changes need a real-game test, so leave them to Josh.
+- Don't write "works" or "tested" about the real game unless the owner says it ran there. Say "passes in the stand-in game".
+- Change movement rules in `src/PartyLink.cs` and `native/src/` together. `run.py unit` compares them. Movement changes need a real-game test, so leave them to the owner.
 
 ## Safe tasks
 
