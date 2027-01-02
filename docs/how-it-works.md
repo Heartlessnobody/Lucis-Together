@@ -13,7 +13,7 @@ flowchart LR
   DA <-->|signed UDP<br/>about 10 a second| DB
 ```
 
-Nothing else is shared. Enemies, quests, items and saves belong to each game on its own.
+The time of day, the places of the other party members and one test enemy are shared too. Everything else, such as ordinary enemies, quests, items and saves, belongs to each game on its own.
 
 This page describes mod 2.0 and the DLL on the main branch. The drawing shows the characters at the start. Both players can switch. The [DLL reference](../native/README.md) covers its modes, settings and design choices.
 

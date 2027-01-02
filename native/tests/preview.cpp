@@ -41,10 +41,10 @@ int wmain(int c, wchar_t** v) {
     if (!hint() || !IsWindowVisible(hint())) { puts("the hint did not show"); return 1; }
     shot(L"0-hint"); toggle(); pump(300);
     if (!IsWindowVisible(window())) { puts("lobby did not open"); return 1; }
-    SetWindowTextW(GetDlgItem(window(), 12), L"Josh"); shot(L"1-start");
+    SetWindowTextW(GetDlgItem(window(), 12), L"Nyx"); shot(L"1-start");
     SetWindowTextW(GetDlgItem(window(), 10), L"LT9-192.168"); click(200, 187); shot(L"2-bad-invite"); click(640, 402);
     View a; a.state = State::Waiting; status.set(a); click(200, 156); shot(L"3-host-waiting");
-    a.live = true; a.state = State::Linked; a.metres = 6; a.bearing = -50; a.ack = 215; a.friendCharacter = 1; strcpy(a.friendName, "Sam"); status.set(a); shot(L"4-host-together");
+    a.live = true; a.state = State::Linked; a.metres = 6; a.bearing = -50; a.ack = 215; a.friendCharacter = 1; strcpy(a.friendName, "Crowe"); status.set(a); shot(L"4-host-together");
     a.state = State::Apart; a.metres = 134; a.bearing = 65; a.climb = 9; status.set(a); shot(L"5-lobby-apart");
     toggle(); shot(L"6-panel-apart");
     a.state = State::Linked; a.metres = 6; a.climb = 0; a.bearing = -50; status.set(a); shot(L"7-panel-together"); pump(6500); shot(L"8-panel-settled");
